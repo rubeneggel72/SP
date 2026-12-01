@@ -1,0 +1,25 @@
+<nav class="paginacion" aria-label="Páginas">
+  <% if (pagina > 1) { %>
+    <a href="<%= paginacion.firstUrl %>">Primera</a>
+    <a href="<%= paginacion.prevUrl %>">Anterior</a>
+  <% } else { %>
+    <span class="off">Primera</span>
+    <span class="off">Anterior</span>
+  <% } %>
+  <% paginacion.items.forEach(function (item) { %>
+    <% if (item.ellipsis) { %>
+      <span class="ellipsis">…</span>
+    <% } else if (item.actual) { %>
+      <span class="actual" aria-current="page"><%= item.n %></span>
+    <% } else { %>
+      <a href="<%= item.url %>"><%= item.n %></a>
+    <% } %>
+  <% }) %>
+  <% if (pagina < paginas) { %>
+    <a href="<%= paginacion.nextUrl %>">Siguiente</a>
+    <a href="<%= paginacion.lastUrl %>">Última</a>
+  <% } else { %>
+    <span class="off">Siguiente</span>
+    <span class="off">Última</span>
+  <% } %>
+</nav>

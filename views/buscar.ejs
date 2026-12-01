@@ -1,0 +1,50 @@
+<%- include('partials/header') %>
+<div id="buscar" data-cotizacion="<%= quote._id %>">
+  <div class="encabezado">
+    <div>
+      <h1>Agregar producto</h1>
+      <p class="ayuda">Doble clic en una fila para sumarlo a «<%= quote.titulo || 'la cotización' %>». Podés agregar varios. Separá con + las palabras que tienen que aparecer todas, en Nombre, Familia o Modelo. La coma y el punto cuentan igual.</p>
+    </div>
+  </div>
+  <p id="aviso" class="estado" role="status"></p>
+  <section class="panel tabla-panel">
+    <form class="buscador" method="get">
+      <input type="search" name="q" value="<%= q %>" placeholder="matr+5,5+340" aria-label="Filtrar productos" autofocus>
+      <button class="boton" type="submit">Buscar</button>
+      <% if (q) { %><a class="boton" href="?">Limpiar</a><% } %>
+    </form>
+    <p class="meta"><%= total %> resultado<%= total === 1 ? '' : 's' %>. Página <%= pagina %> de <%= paginas %>.</p>
+    <div class="tabla-wrap alta">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Modelo</th>
+            <th>Nombre</th>
+            <th>Familia</th>
+            <th class="num">Precio est.</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (!productos.length) { %>
+            <tr><td colspan="5" class="vacio">No hay productos para mostrar.</td></tr>
+          <% } %>
+          <% productos.forEach(function (p, i) { %>
+            <tr class="producto <%= i % 2 ? 'banda' : '' %>" data-id="<%= p._id %>" title="Doble clic para agregar">
+              <td><%= p.codigo %></td>
+              <td><%= p.modelo || '—' %></td>
+              <td><%= p.nombre || '—' %></td>
+              <td><%= p.familia || '—' %></td>
+              <td class="num"><%= p.precioEst == null ? '—' : formatPrecio(p.precioEst) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% if (paginas > 1) { %>
+      <%- include('partials/paginacion') %>
+    <% } %>
+  </section>
+</div>
+<script src="/js/buscar.js"></script>
+<%- include('partials/footer') %>

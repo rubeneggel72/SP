@@ -1,0 +1,135 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Cotización</h1>
+    <p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio de venta queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/cotizaciones">Volver</a>
+    <button class="boton" type="button" id="btn-pdf">PDF</button>
+    <button class="boton" type="button" id="btn-odoo">Enviar a Odoo</button>
+    <button class="primario" type="submit" form="form-cotizacion">Guardar</button>
+    <form method="post" action="/cotizaciones/<%= quote._id %>/borrar" onsubmit="return confirm('¿Borrar esta cotización?');">
+      <button class="boton borrar" type="submit">Borrar</button>
+    </form>
+  </div>
+</div>
+<p id="estado" class="estado" role="status"></p>
+
+<form id="form-cotizacion" data-id="<%= quote._id %>">
+  <div class="ficha">
+    <label>Título
+      <input id="titulo" name="titulo" maxlength="300" value="<%= quote.titulo %>" readonly>
+    </label>
+    <label>Número de cotización
+      <input id="numero-cotizacion" name="numero" maxlength="6" placeholder="S00025" pattern="[sS][0-9]{5}" title="Formato S00025" value="<%= quote.numero || '' %>">
+    </label>
+    <label>Cliente
+      <input id="cliente" name="cliente" maxlength="300" value="<%= quote.cliente %>" readonly>
+    </label>
+    <label class="ancho">Aclaraciones
+      <textarea id="nota" name="nota" maxlength="5000" rows="3"><%= quote.nota %></textarea>
+    </label>
+  </div>
+
+  <div class="encabezado chico">
+    <h2>Ítems</h2>
+    <button class="primario" type="button" id="agregar">Agregar ítem</button>
+  </div>
+
+  <div class="panel tabla-panel">
+    <div class="tabla-wrap alta">
+      <table class="datos items">
+        <thead>
+          <tr>
+            <th class="col-cant">Cantidad</th>
+            <th>Modelo</th>
+            <th>Nombre</th>
+            <th>Familia</th>
+            <th class="num">Precio est.</th>
+            <th class="col-desc">Descripción</th>
+            <th class="num col-precio">Precio de venta</th>
+          </tr>
+        </thead>
+        <tbody id="items-body">
+          <% if (!quote.items.length) { %>
+            <tr id="vacio"><td colspan="7" class="vacio">Todavía no hay ítems. Agregá productos con el botón de arriba.</td></tr>
+          <% } %>
+          <% quote.items.forEach(function (item, i) { %>
+            <tr class="item <%= i % 2 ? 'banda' : '' %>" data-id="<%= item._id %>" data-precio-est="<%= item.precioEst == null ? '' : item.precioEst %>">
+              <td class="col-cant">
+                <button type="button" class="arrastre" draggable="true" title="Arrastrar para cambiar el orden" aria-label="Arrastrar para cambiar el orden">⋮⋮</button>
+                <input class="cant" type="number" min="0" step="0.001" value="<%= item.cantidad %>" aria-label="Cantidad" required>
+              </td>
+              <td class="modelo"><%= item.modelo || '—' %></td>
+              <td class="nombre"><%= item.nombre || '—' %></td>
+              <td class="familia"><%= item.familia || '—' %></td>
+              <td class="num est"><%= item.precioEst == null ? '—' : formatPrecio(item.precioEst) %></td>
+              <td class="col-desc">
+                <%- include('partials/ojo') %>
+                <button type="button" class="quitar" title="Quitar ítem" aria-label="Quitar ítem">×</button>
+              </td>
+              <td class="col-precio">
+                <input class="precio <%= item.precioEst != null ? 'usa-est' : '' %>" type="number" min="0" step="0.01" <% if (item.precioVenta != null) { %>value="<%= item.precioVenta %>"<% } %> <% if (item.precioEst != null) { %>placeholder="<%= formatPrecio(item.precioEst) %>"<% } %> aria-label="Precio de venta">
+              </td>
+            </tr>
+            <tr class="desc-row" hidden>
+              <td colspan="7">
+                <div class="desc-label">Descripción</div>
+                <div class="desc-text"><%= item.descripcion || 'Este producto no tiene campos con datos.' %></div>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <div class="total-linea">
+      <span>Total cotizado</span>
+      <strong id="total-cotizado">0,00</strong>
+    </div>
+  </div>
+</form>
+
+<template id="tpl-item">
+  <tr class="item" data-id="" data-precio-est="">
+    <td class="col-cant">
+      <button type="button" class="arrastre" draggable="true" title="Arrastrar para cambiar el orden" aria-label="Arrastrar para cambiar el orden">⋮⋮</button>
+      <input class="cant" type="number" min="0" step="0.001" value="1" aria-label="Cantidad" required>
+    </td>
+    <td class="modelo"></td>
+    <td class="nombre"></td>
+    <td class="familia"></td>
+    <td class="num est"></td>
+    <td class="col-desc">
+      <%- include('partials/ojo') %>
+      <button type="button" class="quitar" title="Quitar ítem" aria-label="Quitar ítem">×</button>
+    </td>
+    <td class="col-precio">
+      <input class="precio" type="number" min="0" step="0.01" aria-label="Precio de venta">
+    </td>
+  </tr>
+  <tr class="desc-row" hidden>
+    <td colspan="7">
+      <div class="desc-label">Descripción</div>
+      <div class="desc-text"></div>
+    </td>
+  </tr>
+</template>
+
+<dialog id="dlg-odoo" class="dlg-odoo">
+  <form method="dialog">
+    <h2>Enviar a Odoo</h2>
+    <p>Elegí cómo cargar los ítems. Los nuevos y las actualizaciones se reconocen por el código entre paréntesis al final de la descripción.</p>
+    <div class="opciones">
+      <button class="boton" type="submit" value="todos">Agregar todos</button>
+      <button class="boton" type="submit" value="nuevos">Agregar nuevos</button>
+      <button class="boton" type="submit" value="actualizar">Actualizar</button>
+      <button class="boton peligro" type="submit" value="reemplazar">Limpiar y cargar</button>
+      <button class="texto" type="submit" value="">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/js/ojo.js"></script>
+<script src="/js/cotizacion.js?v=12"></script>
+<%- include('partials/footer') %>

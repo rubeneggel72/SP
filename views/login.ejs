@@ -1,0 +1,17 @@
+<%- include('partials/header') %>
+<section class="panel auth">
+  <h1>Ingresar</h1>
+  <p class="lede">Descriptivos para armar cotizaciones.</p>
+  <% if (error) { %><div class="flash error"><%= error %></div><% } %>
+  <form method="post" action="/login">
+    <label>Email
+      <input type="email" name="email" value="<%= email %>" autocomplete="username" required autofocus>
+    </label>
+    <label>Contraseña
+      <input type="password" name="password" autocomplete="current-password" required>
+    </label>
+    <button class="primario" type="submit">Ingresar</button>
+  </form>
+  <p class="pie-auth">¿No tenés cuenta? <a href="/signup">Crear cuenta</a></p>
+</section>
+<%- include('partials/footer') %>

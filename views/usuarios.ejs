@@ -1,0 +1,48 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Usuarios</h1>
+    <p class="ayuda">Las cuentas nuevas quedan como usuario. Desde acá se asigna usuario, supervisor o administrador.</p>
+  </div>
+  <a class="boton" href="/signup">Nueva cuenta</a>
+</div>
+<div class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Email</th>
+          <th>Nivel</th>
+          <th>Alta</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% usuarios.forEach(function (u, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= u.email %><% if (String(u._id) === currentUser.id) { %> <em class="vos">vos</em><% } %></td>
+            <td>
+              <form class="inline" method="post" action="/usuarios/<%= u._id %>/nivel">
+                <select name="nivel" aria-label="Nivel de <%= u.email %>">
+                  <option value="usuario" <%= u.nivel === 'usuario' ? 'selected' : '' %>>Usuario</option>
+                  <option value="supervisor" <%= u.nivel === 'supervisor' ? 'selected' : '' %>>Supervisor</option>
+                  <option value="administrador" <%= u.nivel === 'administrador' ? 'selected' : '' %>>Administrador</option>
+                </select>
+                <button class="boton" type="submit">Guardar</button>
+              </form>
+            </td>
+            <td><%= formatFecha(u.createdAt) %></td>
+            <td class="acciones">
+              <% if (String(u._id) !== currentUser.id) { %>
+                <form method="post" action="/usuarios/<%= u._id %>/borrar" onsubmit="return confirm('¿Borrar este usuario? Sus cotizaciones quedan en el sistema.');">
+                  <button class="boton borrar" type="submit">Borrar</button>
+                </form>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<%- include('partials/footer') %>

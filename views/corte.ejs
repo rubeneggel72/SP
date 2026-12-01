@@ -1,0 +1,46 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= corte.nombre || ('Corte ' + corte.numero) %></h1>
+    <p class="ayuda">Podés cambiar la cantidad, el número de orden de compra y la nota. Si ese número existe en Odoo, se completan el proveedor, la fecha esperada y si la orden está confirmada.</p>
+  </div>
+  <a class="boton" href="/produccion/ordenes/<%= orden._id %>">Volver</a>
+</div>
+
+<section class="panel carga">
+  <dl class="datos-orden">
+    <div><dt>ID</dt><dd><%= corte.numero %></dd></div>
+    <div>
+      <dt>Archivo</dt>
+      <dd>
+        <% if (corte.link) { %>
+          <a class="clip" href="<%= corte.link %>" target="_blank" rel="noopener noreferrer" title="Abrir el archivo" aria-label="Abrir el archivo">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21.44 11.05l-8.49 8.49a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.82-2.83l8.48-8.48"/></svg>
+          </a>
+        <% } else { %>—<% } %>
+      </dd>
+    </div>
+    <div><dt>Nombre del archivo</dt><dd><%= corte.nombre || '—' %></dd></div>
+    <div><dt>Cantidad recibida</dt><dd class="<%= corte.recibidaClase %>"><%= corte.cantidadRecibida == null ? '—' : formatCantidad(corte.cantidadRecibida) %></dd></div>
+    <div><dt>Fecha creación</dt><dd><%= corte.createdAt ? formatFecha(corte.createdAt) : '—' %></dd></div>
+    <div><dt>Fecha esperada</dt><dd><%= corte.fechaEsperada ? formatDia(corte.fechaEsperada) : '—' %></dd></div>
+    <div><dt>Proveedor</dt><dd><%= corte.proveedor || '—' %></dd></div>
+    <div><dt>Confirmada</dt><dd class="<%= corte.confirmadaClase %>"><%= corte.confirmada == null ? '—' : (corte.confirmada ? 'Sí' : 'No') %></dd></div>
+    <div><dt>Fecha de compra</dt><dd><%= corte.fechaCompra ? formatDia(corte.fechaCompra) : '—' %></dd></div>
+  </dl>
+  <form class="ficha" method="post" action="/produccion/ordenes/<%= orden._id %>/cortes/<%= corte._id %>">
+    <label>Cantidad
+      <input type="number" name="cantidad" min="0.001" step="0.001" required value="<%= corte.cantidad == null ? 1 : corte.cantidad %>">
+    </label>
+    <label>Nº orden de compra
+      <input type="text" name="ordenCompra" maxlength="80" value="<%= corte.ordenCompra || '' %>" placeholder="P01307">
+    </label>
+    <label class="ancho">Nota
+      <textarea name="nota" rows="4" maxlength="4000" placeholder="Una aclaración de este corte"><%= corte.nota || '' %></textarea>
+    </label>
+    <div class="ancho acciones-top">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

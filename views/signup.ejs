@@ -1,0 +1,21 @@
+<%- include('partials/header') %>
+<section class="panel auth">
+  <h1>Crear cuenta</h1>
+  <p class="lede">El email es el usuario. La cuenta se crea como usuario.</p>
+  <% if (error) { %><div class="flash error"><%= error %></div><% } %>
+  <form method="post" action="/signup">
+    <label>Email
+      <input type="email" name="email" value="<%= email %>" autocomplete="username" required autofocus>
+    </label>
+    <label>Contraseña
+      <input type="password" name="password" minlength="6" autocomplete="new-password" required>
+    </label>
+    <label>Repetir contraseña
+      <input type="password" name="confirmar" minlength="6" autocomplete="new-password" required>
+    </label>
+    <p class="ayuda">Un usuario ve y edita solo sus cotizaciones. El administrador puede pasarlo a supervisor, que ve y edita las de todos, o a administrador.</p>
+    <button class="primario" type="submit">Crear cuenta</button>
+  </form>
+  <p class="pie-auth">¿Ya tenés cuenta? <a href="/login">Ingresar</a></p>
+</section>
+<%- include('partials/footer') %>

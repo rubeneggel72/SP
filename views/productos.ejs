@@ -1,0 +1,82 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Productos</h1>
+    <p class="ayuda"><%= catalogo %> en el catálogo. La búsqueda usa Nombre, Familia y Modelo. Varias palabras separadas por + tienen que aparecer todas.</p>
+  </div>
+</div>
+
+<% if (currentUser.nivel === 'administrador') { %>
+  <section class="panel carga">
+    <h2>Cargar o actualizar desde Excel</h2>
+    <p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p>
+    <form method="post" action="/productos/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los productos que no figuren en el Excel. ¿Continuar?')) return false;">
+      <label class="archivo">Archivo
+        <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>
+      </label>
+      <label class="check">
+        <input type="checkbox" name="reemplazar" value="1">
+        Reemplazar el catálogo (borra los que no estén en el archivo)
+      </label>
+      <div class="acciones-top">
+        <button class="primario" type="submit">Cargar Excel</button>
+        <a class="boton" href="/productos/descargar">Descargar Excel</a>
+      </div>
+    </form>
+  </section>
+<% } else { %>
+  <p class="ayuda">Solo un administrador puede cargar o descargar el Excel del catálogo.</p>
+<% } %>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/productos">
+    <input type="search" name="q" value="<%= q %>" placeholder="matriz+500+acero" aria-label="Filtrar productos">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/productos">Limpiar</a><% } %>
+  </form>
+  <p class="meta"><%= total %> resultado<%= total === 1 ? '' : 's' %><% if (q) { %> para «<%= q %>»<% } %>. Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Modelo</th>
+          <th>Nombre</th>
+          <th>Familia</th>
+          <th class="num">Precio est.</th>
+          <th class="col-desc">Descripción</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!productos.length) { %>
+          <tr>
+            <td colspan="6" class="vacio">
+              <%= catalogo ? 'Ningún producto coincide con la búsqueda.' : 'El catálogo está vacío. Un administrador puede subir el Excel.' %>
+            </td>
+          </tr>
+        <% } %>
+        <% productos.forEach(function (p, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= p.codigo %></td>
+            <td><%= p.modelo || '—' %></td>
+            <td><%= p.nombre || '—' %></td>
+            <td><%= p.familia || '—' %></td>
+            <td class="num"><%= p.precioEst == null ? '—' : formatPrecio(p.precioEst) %></td>
+            <td class="col-desc"><%- include('partials/ojo') %></td>
+          </tr>
+          <tr class="desc-row" hidden>
+            <td colspan="6">
+              <div class="desc-label">Descripción</div>
+              <div class="desc-text"><%= p.descripcion || 'Sin datos.' %></div>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<script src="/js/ojo.js"></script>
+<%- include('partials/footer') %>

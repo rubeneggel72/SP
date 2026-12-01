@@ -1,0 +1,19 @@
+<%- include('partials/header') %>
+<div class="menu-pagina">
+  <div class="encabezado">
+    <div>
+      <h1>Producción</h1>
+      <p class="ayuda">Actualizar trae las órdenes de fabricación de Odoo, modifica las que cambiaron y borra las que ya no existen. Los listados muestran esa base y todos los cortes.</p>
+    </div>
+  </div>
+  <section class="panel carga">
+    <div class="opciones-menu">
+      <form method="post" action="/produccion/actualizar">
+        <button class="primario" type="submit">Actualizar</button>
+      </form>
+      <a class="boton" href="/produccion/ordenes">Listado de O. Manufactura</a>
+      <a class="boton" href="/produccion/cortes" target="_blank" rel="noopener noreferrer">Listado de cortes</a>
+    </div>
+  </section>
+</div>
+<%- include('partials/footer') %>

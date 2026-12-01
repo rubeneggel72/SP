@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= title %> · EC-Sputnik</title>
+  <link rel="stylesheet" href="/css/app.css?v=28">
+  <link rel="icon" href="/logo-ec.png" type="image/png">
+</head>
+<body class="<%= simple ? 'simple' : '' %><%= typeof claseCuerpo !== 'undefined' && claseCuerpo ? ' ' + claseCuerpo : '' %>">
+  <header class="top">
+    <a class="brand" href="<%= currentUser && !simple ? '/cotizaciones' : (simple ? '#' : '/login') %>">
+      <img class="mark" src="/logo-ec.png" alt="EC">
+      <span>
+        <strong>EC-Sputnik</strong>
+        <small><%= simple ? (encabezado || 'Agregar producto') : 'ERP' %></small>
+      </span>
+    </a>
+    <% if (currentUser && !simple) { %>
+      <nav>
+        <div class="menu">
+          <a class="<%= seccion === 'cotizaciones' ? 'activo' : '' %>" href="/cotizaciones">Cotizaciones</a>
+          <div class="submenu">
+            <a href="/cotizaciones">Lista de Cotizaciones</a>
+          </div>
+        </div>
+        <div class="menu">
+          <a class="<%= seccion === 'productos' ? 'activo' : '' %>" href="/productos">Productos</a>
+          <div class="submenu">
+            <a href="/productos">Productos-Ventas</a>
+          </div>
+        </div>
+        <div class="menu">
+          <a class="<%= seccion === 'produccion' ? 'activo' : '' %>" href="/produccion">Producción</a>
+          <div class="submenu">
+            <form method="post" action="/produccion/actualizar">
+              <button type="submit">Actualizar</button>
+            </form>
+            <a href="/produccion/ordenes">Listado de O. Manufactura</a>
+            <a href="/produccion/cortes" target="_blank" rel="noopener noreferrer">Listado de cortes</a>
+          </div>
+        </div>
+        <% if (currentUser.nivel === 'administrador') { %>
+          <div class="menu">
+            <a class="<%= seccion === 'usuarios' ? 'activo' : '' %>" href="/usuarios">Usuarios</a>
+            <div class="submenu">
+              <a href="/usuarios">Lista de usuario</a>
+            </div>
+          </div>
+          <div class="menu">
+            <a class="<%= seccion === 'administrador' ? 'activo' : '' %>" href="/administrador">Administrador</a>
+            <div class="submenu">
+              <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>
+            </div>
+          </div>
+        <% } %>
+      </nav>
+      <div class="who">
+        <div class="menu cuenta">
+          <button class="who-mail" type="button"><%= currentUser.email %></button>
+          <div class="submenu">
+            <form method="post" action="/logout">
+              <button type="submit">Salir</button>
+            </form>
+          </div>
+        </div>
+        <em><%= currentUser.nivel === 'administrador' ? 'Administrador' : (currentUser.nivel === 'supervisor' ? 'Supervisor' : 'Usuario') %></em>
+      </div>
+    <% } else if (simple) { %>
+      <div class="who">
+        <button class="link" type="button" onclick="window.close()">Cerrar</button>
+      </div>
+    <% } %>
+  </header>
+  <main>
+    <% if (flash) { %>
+      <div class="flash <%= flash.tipo %>"><%= flash.mensaje %></div>
+    <% } %>

@@ -1,0 +1,7 @@
+<%- include('partials/header') %>
+<section class="panel estrecho">
+  <h1>No se pudo abrir</h1>
+  <p><%= mensaje %></p>
+  <p><a href="<%= currentUser ? '/cotizaciones' : '/login' %>">Volver</a></p>
+</section>
+<%- include('partials/footer') %>

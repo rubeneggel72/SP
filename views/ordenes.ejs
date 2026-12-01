@@ -1,0 +1,91 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>O. Manufactura</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic en un renglón para abrir el detalle. El cliente, el título y las fechas salen de la orden de venta que coincide con el número de origen.</p>
+  </div>
+  <form method="post" action="/produccion/actualizar">
+    <button class="primario" type="submit">Actualizar</button>
+  </form>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/produccion/ordenes">
+    <input type="search" name="q" value="<%= q %>" placeholder="taperitas+soporte" aria-label="Filtrar órdenes de manufactura">
+    <% if (verOcultos) { %><input type="hidden" name="ocultos" value="1"><% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/produccion/ordenes<%= verOcultos ? '?ocultos=1' : '' %>">Limpiar</a><% } %>
+  </form>
+  <p class="ayuda">Separá con + las palabras que tienen que aparecer todas. La coma y el punto cuentan igual.</p>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th class="recorte">Nº de origen</th>
+          <th class="recorte">Cliente</th>
+          <th class="recorte">Título</th>
+          <th>Fecha de venta</th>
+          <th>Fecha entrega</th>
+          <th class="recorte">Referencia</th>
+          <th class="num">Cantidad</th>
+          <th class="recorte">Producto</th>
+          <th>Equipo</th>
+          <th class="recorte">Responsable</th>
+          <th class="recorte">Lista de materiales</th>
+          <th class="ocultar">Ocultar</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!ordenes.length) { %>
+          <tr>
+            <td colspan="12" class="vacio">
+              <%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes. Usá Actualizar para traerlas desde Odoo.' %>
+            </td>
+          </tr>
+        <% } %>
+        <% ordenes.forEach(function (orden, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>" title="Doble clic para abrir">
+            <td><span class="recorte"<% if (orden.origen) { %> title="<%= orden.origen %>"<% } %>><%= orden.origen || '—' %></span></td>
+            <td><span class="recorte"<% if (orden.cliente) { %> title="<%= orden.cliente %>"<% } %>><%= orden.cliente || '—' %></span></td>
+            <td><span class="recorte"<% if (orden.titulo) { %> title="<%= orden.titulo %>"<% } %>><%= orden.titulo || '—' %></span></td>
+            <td><%= orden.fechaVenta ? formatDia(orden.fechaVenta) : '—' %></td>
+            <td><%= orden.fechaEntrega ? formatDia(orden.fechaEntrega) : '—' %></td>
+            <td><span class="recorte"<% if (orden.referencia) { %> title="<%= orden.referencia %>"<% } %>><%= orden.referencia || '—' %></span></td>
+            <td class="num"><%= formatCantidad(orden.cantidad) %></td>
+            <td><span class="recorte"<% if (orden.producto) { %> title="<%= orden.producto %>"<% } %>><%= orden.producto || '—' %></span></td>
+            <td><%= orden.equipo ? 'Sí' : 'No' %></td>
+            <td><span class="recorte"<% if (orden.responsable) { %> title="<%= orden.responsable %>"<% } %>><%= orden.responsable || '—' %></span></td>
+            <td>
+              <% if (orden.urlLista && orden.listaMateriales) { %>
+                <a class="lista recorte" href="<%= orden.urlLista %>" target="_blank" rel="noopener noreferrer" title="<%= orden.listaMateriales %>"><%= orden.listaMateriales %></a>
+              <% } else { %>
+                <span class="recorte"<% if (orden.listaMateriales) { %> title="<%= orden.listaMateriales %>"<% } %>><%= orden.listaMateriales || '—' %></span>
+              <% } %>
+            </td>
+            <td class="ocultar">
+              <form method="post" action="/produccion/ordenes/<%= orden._id %>/ocultar">
+                <input type="hidden" name="q" value="<%= q %>">
+                <input type="hidden" name="page" value="<%= pagina %>">
+                <% if (verOcultos) { %><input type="hidden" name="ocultos" value="1"><% } %>
+                <input type="checkbox" name="oculto" value="1" <%= orden.oculto ? 'checked' : '' %> onchange="this.form.submit()" aria-label="Ocultar <%= orden.referencia || 'la orden' %>" title="Ocultar esta orden">
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <form class="ver-ocultos" method="get" action="/produccion/ordenes">
+    <input type="hidden" name="q" value="<%= q %>">
+    <label>
+      <input type="checkbox" name="ocultos" value="1" <%= verOcultos ? 'checked' : '' %> onchange="this.form.submit()">
+      Visualizar ocultos
+    </label>
+  </form>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=6"></script>
+<%- include('partials/footer') %>

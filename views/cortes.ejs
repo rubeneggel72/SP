@@ -1,0 +1,88 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Cortes</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'corte' : 'cortes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic en un renglón para abrir el corte. La cantidad recibida sale de la orden de compra en Odoo.</p>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/produccion/cortes">
+    <input type="search" name="q" value="<%= q %>" placeholder="proveedor+plano" aria-label="Filtrar cortes">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/produccion/cortes">Limpiar</a><% } %>
+  </form>
+  <p class="ayuda">Separá con + las palabras que tienen que aparecer todas. La coma y el punto cuentan igual.</p>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap alta">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Orden</th>
+          <th>Link</th>
+          <th>Nombre del archivo</th>
+          <th class="num">Cantidad</th>
+          <th>Fecha creación</th>
+          <th>Nº orden de compra</th>
+          <th>Proveedor</th>
+          <th>Fecha de compra</th>
+          <th>Fecha esperada</th>
+          <th class="num">Cantidad recibida</th>
+          <th>Nota</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!cortes.length) { %>
+          <tr>
+            <td colspan="12" class="vacio">
+              <%= q ? 'Ningún corte coincide con la búsqueda.' : 'Todavía no hay cortes.' %>
+            </td>
+          </tr>
+        <% } %>
+        <% cortes.forEach(function (corte, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" <% if (corte.orden) { %>data-href="/produccion/ordenes/<%= corte.orden._id %>/cortes/<%= corte._id %>"<% } %> title="Doble clic para abrir">
+            <td><%= corte.numero %></td>
+            <td>
+              <% if (corte.orden) { %>
+                <a class="lista" href="/produccion/ordenes/<%= corte.orden._id %>" target="_blank" rel="noopener noreferrer"><%= corte.orden.referencia || 'Orden' %></a>
+              <% } else { %>—<% } %>
+            </td>
+            <td>
+              <% if (corte.link) { %>
+                <a class="clip" href="<%= corte.link %>" target="_blank" rel="noopener noreferrer" title="Abrir el archivo" aria-label="Abrir el archivo">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21.44 11.05l-8.49 8.49a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.82-2.83l8.48-8.48"/></svg>
+                </a>
+              <% } else { %>—<% } %>
+            </td>
+            <td><%= corte.nombre || '—' %></td>
+            <td class="num"><%= formatCantidad(corte.cantidad == null ? 1 : corte.cantidad) %></td>
+            <td><%= corte.createdAt ? formatFecha(corte.createdAt) : '—' %></td>
+            <td <% if (corte.urlCompra) { %>class="oc" data-oc="<%= corte.urlCompra %>" title="Doble clic para abrir la orden de compra en Odoo"<% } %>><%= corte.ordenCompra || '—' %></td>
+            <td><%= corte.proveedor || '—' %></td>
+            <td><%= corte.fechaCompra ? formatDia(corte.fechaCompra) : '—' %></td>
+            <td><%= corte.fechaEsperada ? formatDia(corte.fechaEsperada) : '—' %></td>
+            <td class="num <%= corte.recibidaClase %>"><%= corte.cantidadRecibida == null ? '—' : formatCantidad(corte.cantidadRecibida) %></td>
+            <td class="nota">
+              <% if (String(corte.nota || '').trim()) { %>
+                <button type="button" class="nota-ver">nota</button>
+              <% } else { %>
+                <span class="nota-vacia">---</span>
+              <% } %>
+            </td>
+          </tr>
+          <% if (String(corte.nota || '').trim()) { %>
+            <tr class="nota-fila" hidden>
+              <td colspan="12"><%= corte.nota %></td>
+            </tr>
+          <% } %>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=3"></script>
+<%- include('partials/footer') %>

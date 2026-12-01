@@ -1,0 +1,51 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Cotizaciones</h1>
+    <p class="ayuda">Doble clic en una fila para abrirla. <%= total %> en total<%= currentUser.nivel === 'administrador' || currentUser.nivel === 'supervisor' ? ', de todos los usuarios' : '' %>.</p>
+  </div>
+  <form method="post" action="/cotizaciones">
+    <button class="primario" type="submit">Nueva cotización</button>
+  </form>
+</div>
+
+<div class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Fecha de creación</th>
+          <th>Número</th>
+          <th>Usuario</th>
+          <th>Cliente</th>
+          <th>Título</th>
+          <th class="col-accion"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!cotizaciones.length) { %>
+          <tr><td colspan="6" class="vacio">Todavía no hay cotizaciones.</td></tr>
+        <% } %>
+        <% cotizaciones.forEach(function (c, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/cotizaciones/<%= c._id %>" aria-label="Abrir <%= c.titulo || 'cotización' %>">
+            <td><%= formatFecha(c.createdAt) %></td>
+            <td><%= c.numero || '—' %></td>
+            <td><%= c.usuario && c.usuario.email ? c.usuario.email : '—' %></td>
+            <td><%= c.cliente || '—' %></td>
+            <td><%= c.titulo || 'Sin título' %></td>
+            <td class="acciones" ondblclick="event.stopPropagation()" onclick="event.stopPropagation()">
+              <form method="post" action="/cotizaciones/<%= c._id %>/borrar" onsubmit="return confirm('¿Borrar esta cotización?');">
+                <button class="boton borrar" type="submit">Borrar</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</div>
+<script src="/js/lista.js"></script>
+<%- include('partials/footer') %>
