@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const Corte = require('../models/Corte');
+const Documento = require('../models/Documento');
 const { requireUser } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -12,6 +13,7 @@ const { sincronizarOrdenes } = require('../lib/manufactura');
 const { enlaceDrive, nombreDesdeDrive } = require('../lib/drive');
 const { clip, parseCantidad, formatCantidad, formatDia, formatFecha } = require('../lib/format');
 const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUrlCompra } = require('../lib/compra');
+const { etiquetaNivel } = require('../lib/roles');
 
 const PAGE_SIZE = 20;
 const router = express.Router();
@@ -126,8 +128,47 @@ async function completarTextosPendientes() {
   })));
 }
 
+function etiquetaRol(nivel) {
+  return etiquetaNivel(nivel);
+}
+
+function porcentajeDoc(valor) {
+  const n = Math.round(Number(valor) / 25) * 25;
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, n));
+}
+
+function borradorDocumento(body) {
+  const compras = body.compras === '1';
+  const produccion = body.produccion === '1';
+  const calidad = body.calidad === '1';
+  const ingenieria = body.ingenieria === '1';
+  return {
+    link: String(body.link || ''),
+    compras,
+    produccion,
+    calidad,
+    ingenieria,
+    porcentajeCompras: compras ? porcentajeDoc(body.porcentajeCompras) : 0,
+    porcentajeProduccion: produccion ? porcentajeDoc(body.porcentajeProduccion) : 0,
+    porcentajeCalidad: calidad ? porcentajeDoc(body.porcentajeCalidad) : 0,
+    porcentajeIngenieria: ingenieria ? porcentajeDoc(body.porcentajeIngenieria) : 0,
+  };
+}
+
+function puedeCambiarDocumento(user, doc) {
+  if (!user) return false;
+  if (user.nivel === 'administrador') return true;
+  return !!doc.creadoPor && String(doc.creadoPor) === String(user.id);
+}
+
 async function mostrarOrden(res, orden, extra) {
   const cortes = await Corte.find({ orden: orden._id }).sort({ numero: 1 }).lean();
+  const documentos = await Documento.find({ orden: orden._id }).sort({ numero: 1 }).lean();
+  const usuario = res.req.session && res.req.session.user;
+  documentos.forEach((doc) => {
+    doc.puedeCambiar = puedeCambiarDocumento(usuario, doc);
+  });
   await aplicarRecibidas(cortes, orden);
   await asignarUrlCompra(cortes);
   res.render('orden', {
@@ -135,6 +176,7 @@ async function mostrarOrden(res, orden, extra) {
     seccion: 'produccion',
     orden: { ...orden, urlLista: urlBom(orden.bomId) },
     cortes,
+    documentos,
     borrador: extra && extra.borrador,
   });
 }
@@ -271,7 +313,12 @@ router.post('/produccion/ordenes/:id/cortes', requireUser, asyncRoute(async (req
   const link = enlaceDrive(form.link);
   if (!link) {
     res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
-    return mostrarOrden(res, orden, { borrador: form });
+    return res.render('agregar-corte', {
+      title: 'Agregar corte',
+      seccion: 'produccion',
+      orden,
+      borrador: form,
+    });
   }
   const nombre = clip(await nombreDesdeDrive(link), 300);
   const ultimo = await Corte.findOne().sort({ numero: -1 }).select('numero').lean();
@@ -300,6 +347,148 @@ async function cargarCorte(req, res) {
   if (!corte) return null;
   return { orden, corte };
 }
+
+router.get('/produccion/ordenes/:id/documentos/nuevo', requireUser, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).lean();
+  if (!orden) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  return res.render('agregar-documento', {
+    title: 'Agregar documento',
+    seccion: 'produccion',
+    orden,
+    rol: etiquetaRol(req.session.user && req.session.user.nivel),
+    borrador: null,
+  });
+}));
+
+router.post('/produccion/ordenes/:id/documentos', requireUser, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).lean();
+  if (!orden) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const borrador = borradorDocumento(req.body);
+  const link = enlaceDrive(borrador.link);
+  if (!link) {
+    res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
+    return res.render('agregar-documento', {
+      title: 'Agregar documento',
+      seccion: 'produccion',
+      orden,
+      rol: etiquetaRol(req.session.user && req.session.user.nivel),
+      borrador,
+    });
+  }
+  const nombre = clip(await nombreDesdeDrive(link), 300);
+  const ultimo = await Documento.findOne().sort({ numero: -1 }).select('numero').lean();
+  const numero = (ultimo && ultimo.numero || 0) + 1;
+  await Documento.create({
+    numero,
+    orden: orden._id,
+    link,
+    nombre,
+    rol: etiquetaRol(req.session.user && req.session.user.nivel),
+    creadoPor: String(req.session.user.id),
+    porcentajeCompras: borrador.porcentajeCompras,
+    porcentajeProduccion: borrador.porcentajeProduccion,
+    porcentajeCalidad: borrador.porcentajeCalidad,
+    porcentajeIngenieria: borrador.porcentajeIngenieria,
+    compras: borrador.compras,
+    produccion: borrador.produccion,
+    calidad: borrador.calidad,
+    ingenieria: borrador.ingenieria,
+  });
+  avisar(req, 'ok', nombre
+    ? 'Se agregó el documento. El nombre del archivo se leyó desde Drive.'
+    : 'Se agregó el documento. Drive no informó el nombre del archivo.');
+  return res.redirect(`/produccion/ordenes/${orden._id}`);
+}));
+
+async function cargarDocumento(req) {
+  if (!mongoose.isValidObjectId(req.params.id) || !mongoose.isValidObjectId(req.params.docId)) return null;
+  const orden = await OrdenManufactura.findById(req.params.id).lean();
+  if (!orden) return null;
+  const documento = await Documento.findOne({ _id: req.params.docId, orden: orden._id }).lean();
+  if (!documento) return null;
+  return { orden, documento };
+}
+
+router.get('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute(async (req, res) => {
+  const datos = await cargarDocumento(req);
+  if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
+  const puede = puedeCambiarDocumento(req.session.user, datos.documento);
+  return res.render('agregar-documento', {
+    title: puede ? 'Cambiar documento' : 'Documento',
+    seccion: 'produccion',
+    orden: datos.orden,
+    rol: datos.documento.rol || etiquetaRol(null),
+    documento: datos.documento,
+    puedeCambiar: puede,
+    borrador: null,
+  });
+}));
+
+router.post('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute(async (req, res) => {
+  const datos = await cargarDocumento(req);
+  if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
+  if (!puedeCambiarDocumento(req.session.user, datos.documento)) {
+    avisar(req, 'error', 'Solo el usuario que lo creó o un administrador puede cambiar este documento.');
+    return res.redirect(`/produccion/ordenes/${datos.orden._id}/documentos/${datos.documento._id}`);
+  }
+  const borrador = borradorDocumento(req.body);
+  const link = enlaceDrive(borrador.link);
+  if (!link) {
+    res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
+    return res.render('agregar-documento', {
+      title: 'Cambiar documento',
+      seccion: 'produccion',
+      orden: datos.orden,
+      rol: datos.documento.rol,
+      documento: datos.documento,
+      puedeCambiar: true,
+      borrador,
+    });
+  }
+  const nombre = clip(await nombreDesdeDrive(link), 300);
+  await Documento.updateOne({ _id: datos.documento._id }, {
+    $set: {
+      link,
+      nombre,
+      porcentajeCompras: borrador.porcentajeCompras,
+      porcentajeProduccion: borrador.porcentajeProduccion,
+      porcentajeCalidad: borrador.porcentajeCalidad,
+      porcentajeIngenieria: borrador.porcentajeIngenieria,
+      compras: borrador.compras,
+      produccion: borrador.produccion,
+      calidad: borrador.calidad,
+      ingenieria: borrador.ingenieria,
+    },
+  });
+  avisar(req, 'ok', 'Se actualizó el documento.');
+  return res.redirect(`/produccion/ordenes/${datos.orden._id}`);
+}));
+
+router.get('/produccion/ordenes/:id/cortes/nuevo', requireUser, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).lean();
+  if (!orden) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  return res.render('agregar-corte', {
+    title: 'Agregar corte',
+    seccion: 'produccion',
+    orden,
+    borrador: null,
+  });
+}));
 
 router.get('/produccion/ordenes/:id/cortes/:corteId', requireUser, asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);

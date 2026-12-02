@@ -3,6 +3,7 @@ const User = require('../models/User');
 const { requireAdmin } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
+const { IDS } = require('../lib/roles');
 
 const router = express.Router();
 
@@ -11,7 +12,7 @@ router.get('/usuarios', requireAdmin, asyncRoute(async (req, res) => {
   res.render('usuarios', { title: 'Usuarios', seccion: 'usuarios', usuarios });
 }));
 
-const NIVELES = new Set(['usuario', 'supervisor', 'administrador']);
+const NIVELES = new Set(IDS);
 
 router.post('/usuarios/:id/nivel', requireAdmin, asyncRoute(async (req, res) => {
   const nivel = NIVELES.has(req.body.nivel) ? req.body.nivel : '';

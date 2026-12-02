@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Las cuentas nuevas quedan como usuario. Desde acá se asigna usuario, supervisor o administrador.</p>
+    <p class="ayuda">Las cuentas nuevas quedan como usuario. Desde acá se asigna el rol.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -24,9 +24,9 @@
             <td>
               <form class="inline" method="post" action="/usuarios/<%= u._id %>/nivel">
                 <select name="nivel" aria-label="Nivel de <%= u.email %>">
-                  <option value="usuario" <%= u.nivel === 'usuario' ? 'selected' : '' %>>Usuario</option>
-                  <option value="supervisor" <%= u.nivel === 'supervisor' ? 'selected' : '' %>>Supervisor</option>
-                  <option value="administrador" <%= u.nivel === 'administrador' ? 'selected' : '' %>>Administrador</option>
+                  <% roles.forEach(function (rol) { %>
+                    <option value="<%= rol.id %>" <%= u.nivel === rol.id ? 'selected' : '' %>><%= rol.etiqueta %></option>
+                  <% }) %>
                 </select>
                 <button class="boton" type="submit">Guardar</button>
               </form>

@@ -154,6 +154,111 @@ main { width: min(1280px, calc(100% - 32px)); margin: 24px auto 48px; }
   box-shadow: var(--shadow);
 }
 .tabla-panel { padding: 8px 8px 14px; }
+.tabla-panel + .tabla-panel { margin-top: 16px; }
+.docs-partes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  margin: 4px 8px 8px;
+  align-items: stretch;
+}
+.docs-parte {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 22px 8px;
+  min-height: 0;
+}
+.docs-parte + .docs-parte::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 22%;
+  height: 46%;
+  width: 1px;
+  background: rgba(90, 99, 96, 0.28);
+}
+.docs-parte:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.docs-parte:first-child > label { text-align: center; width: 100%; margin-bottom: 0; }
+.docs-titulo { justify-content: center; }
+.docs-parte:nth-child(2) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.docs-checks { display: flex; flex-direction: column; align-items: flex-start; }
+.docs-parte .check { margin: 4px 0 10px; }
+.docs-checks .check { margin: 6px 0; }
+.docs-cierre {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 14px;
+}
+.docs-rol { margin: 0 0 12px; text-align: center; font-size: 1.05rem; }
+.docs-slides { display: grid; gap: 16px; }
+.docs-slide[hidden] { display: none; }
+.avance-etiqueta { margin: 0 0 8px; text-align: center; font-size: 0.88rem; }
+.avance-etiqueta span { font-weight: 650; }
+.avance-celda { white-space: nowrap; }
+.mini-avance { display: flex; align-items: center; gap: 8px; min-width: 118px; }
+.mini-avance i {
+  display: block;
+  width: 72px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--tono, #fff) var(--lleno, 0%), #fff var(--lleno, 0%));
+  box-shadow: inset 0 0 0 1px rgba(90, 99, 96, 0.28);
+}
+.mini-avance b { font-weight: 650; font-size: 0.82rem; }
+.docs-parte input.avance {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--tono, #fff) var(--lleno, 0%), #fff var(--lleno, 0%));
+  box-shadow: inset 0 0 0 1px rgba(90, 99, 96, 0.28);
+  cursor: pointer;
+}
+.docs-parte input.avance::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff url("/logo-ec.png") center / 16px 16px no-repeat;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(59, 109, 168, 0.35);
+  cursor: pointer;
+}
+.docs-parte input.avance::-moz-range-track {
+  height: 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(59, 109, 168, 0.35);
+}
+.docs-parte input.avance::-moz-range-progress {
+  height: 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--tono, #fff);
+}
+.docs-parte input.avance::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff url("/logo-ec.png") center / 16px 16px no-repeat;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(59, 109, 168, 0.35);
+  cursor: pointer;
+}
 .auth, .estrecho { width: min(460px, 100%); margin: 28px auto; padding: 26px 24px 18px; }
 .carga { padding: 18px 18px 8px; margin-bottom: 16px; }
 .lede { color: var(--muted); margin-top: 6px; }
@@ -315,6 +420,14 @@ button.x:hover { color: #6d1f1f; }
 }
 .datos-orden dd { margin: 4px 0 0; }
 .tabla-panel h2 { margin: 12px 10px 0; }
+.panel-titulo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 8px 8px 10px;
+}
+.panel-titulo h2 { margin: 0; }
 td.modelo, td.nombre, td.familia { word-break: break-word; }
 .vacio { color: var(--muted); text-align: center; padding: 22px 10px; }
 tr.abre { cursor: pointer; }
@@ -425,7 +538,8 @@ tr.nota-fila td {
 .vos { color: var(--green); font-style: normal; font-size: 0.8rem; }
 
 @media (max-width: 800px) {
-  .ficha { grid-template-columns: 1fr; }
+  .ficha, .docs-partes { grid-template-columns: 1fr; }
+  .docs-parte + .docs-parte::before { display: none; }
   .encabezado, .who { align-items: flex-start; }
   .who { margin-left: 0; width: 100%; }
 }

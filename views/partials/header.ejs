@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> · EC-Sputnik</title>
-  <link rel="stylesheet" href="/css/app.css?v=28">
+  <link rel="stylesheet" href="/css/app.css?v=41">
   <link rel="icon" href="/logo-ec.png" type="image/png">
 </head>
 <body class="<%= simple ? 'simple' : '' %><%= typeof claseCuerpo !== 'undefined' && claseCuerpo ? ' ' + claseCuerpo : '' %>">
@@ -42,14 +42,9 @@
         </div>
         <% if (currentUser.nivel === 'administrador') { %>
           <div class="menu">
-            <a class="<%= seccion === 'usuarios' ? 'activo' : '' %>" href="/usuarios">Usuarios</a>
+            <a class="<%= seccion === 'administrador' || seccion === 'usuarios' ? 'activo' : '' %>" href="/administrador">Administrador</a>
             <div class="submenu">
-              <a href="/usuarios">Lista de usuario</a>
-            </div>
-          </div>
-          <div class="menu">
-            <a class="<%= seccion === 'administrador' ? 'activo' : '' %>" href="/administrador">Administrador</a>
-            <div class="submenu">
+              <a href="/usuarios">Usuarios</a>
               <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>
             </div>
           </div>
@@ -64,7 +59,7 @@
             </form>
           </div>
         </div>
-        <em><%= currentUser.nivel === 'administrador' ? 'Administrador' : (currentUser.nivel === 'supervisor' ? 'Supervisor' : 'Usuario') %></em>
+        <em><%= etiquetaNivel(currentUser.nivel) %></em>
       </div>
     <% } else if (simple) { %>
       <div class="who">

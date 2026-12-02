@@ -1,0 +1,83 @@
+<% const doc = typeof documento !== 'undefined' ? documento : null; %>
+<% const editable = typeof puedeCambiar === 'undefined' || puedeCambiar; %>
+<% const datos = (typeof borrador !== 'undefined' && borrador) || doc || {}; %>
+<% const accion = doc
+  ? '/produccion/ordenes/' + orden._id + '/documentos/' + doc._id
+  : '/produccion/ordenes/' + orden._id + '/documentos'; %>
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= doc ? (editable ? 'Cambiar documento' : 'Documento') : 'Agregar documento' %></h1>
+    <p class="ayuda"><%= editable
+      ? 'Pegá el enlace de Google Drive, marcá las áreas y elegí el avance.'
+      : 'Solo el usuario que lo creó o un administrador puede cambiar este documento.' %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/produccion/ordenes/<%= orden._id %>">Volver</a>
+    <% if (editable) { %>
+      <button class="primario" type="submit" form="form-documento">Guardar</button>
+    <% } %>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form id="form-documento" method="post" action="<%= accion %>">
+    <div class="docs-partes">
+      <div class="docs-parte">
+        <label>Link
+          <input type="url" name="link" placeholder="https://drive.google.com/file/d/..." autocomplete="off" value="<%= datos.link || '' %>" <%= editable ? '' : 'disabled' %>>
+        </label>
+      </div>
+      <div class="docs-parte">
+        <div class="docs-checks">
+          <label class="check"><input type="checkbox" name="compras" value="1" <%= datos.compras ? 'checked' : '' %> <%= editable ? '' : 'disabled' %>> Compras</label>
+          <label class="check"><input type="checkbox" name="produccion" value="1" <%= datos.produccion ? 'checked' : '' %> <%= editable ? '' : 'disabled' %>> Producción</label>
+          <label class="check"><input type="checkbox" name="calidad" value="1" <%= datos.calidad ? 'checked' : '' %> <%= editable ? '' : 'disabled' %>> Calidad</label>
+          <label class="check"><input type="checkbox" name="ingenieria" value="1" <%= datos.ingenieria ? 'checked' : '' %> <%= editable ? '' : 'disabled' %>> Ingeniería</label>
+        </div>
+      </div>
+      <div class="docs-parte docs-cierre">
+        <div class="docs-slides">
+          <% [
+            ['compras', 'Compras', 'porcentajeCompras'],
+            ['produccion', 'Producción', 'porcentajeProduccion'],
+            ['calidad', 'Calidad', 'porcentajeCalidad'],
+            ['ingenieria', 'Ingeniería', 'porcentajeIngenieria']
+          ].forEach(function (area) { %>
+            <% const valor = datos[area[2]] != null ? datos[area[2]] : (datos[area[0]] && datos.porcentaje ? datos.porcentaje : 0); %>
+            <div class="docs-slide" data-area="<%= area[0] %>" <%= datos[area[0]] ? '' : 'hidden' %>>
+              <p class="avance-etiqueta"><%= area[1] %> <span><%= valor %></span>%</p>
+              <input class="avance" type="range" name="<%= area[2] %>" min="0" max="100" step="25" value="<%= valor %>" <%= editable ? '' : 'disabled' %>>
+            </div>
+          <% }) %>
+        </div>
+      </div>
+    </div>
+  </form>
+</section>
+<script>
+  document.querySelectorAll('.docs-checks input[type="checkbox"]').forEach((box) => {
+    const slide = document.querySelector('.docs-slide[data-area="' + box.name + '"]');
+    const sync = () => { if (slide) slide.hidden = !box.checked; };
+    box.addEventListener('change', sync);
+    sync();
+  });
+  const pintar = (input) => {
+    const max = Number(input.max) || 100;
+    const min = Number(input.min) || 0;
+    const valor = Number(input.value) || 0;
+    const pct = max === min ? 0 : ((valor - min) / (max - min)) * 100;
+    const tonos = { 0: '#ffffff', 25: '#f2c200', 50: '#f08a24', 75: '#d64545', 100: '#00b140' };
+    input.style.setProperty('--lleno', pct + '%');
+    input.style.setProperty('--tono', tonos[valor] || '#ffffff');
+  };
+  document.querySelectorAll('input.avance').forEach((input) => {
+    pintar(input);
+    input.addEventListener('input', () => {
+      pintar(input);
+      const num = input.parentElement.querySelector('.avance-etiqueta span');
+      if (num) num.textContent = input.value;
+    });
+  });
+</script>
+<%- include('partials/footer') %>

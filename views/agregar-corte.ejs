@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Agregar corte</h1>
+    <p class="ayuda">Pegá el enlace de Google Drive. Si el archivo está compartido, el nombre se completa solo. La cantidad arranca en 1. La fecha de creación se guarda al agregar el registro.</p>
+  </div>
+  <a class="boton" href="/produccion/ordenes/<%= orden._id %>">Volver</a>
+</div>
+
+<section class="panel carga">
+  <form class="ficha" method="post" action="/produccion/ordenes/<%= orden._id %>/cortes">
+    <label class="ancho">Link
+      <input type="url" name="link" required placeholder="https://drive.google.com/file/d/..." value="<%= borrador ? borrador.link : '' %>">
+    </label>
+    <label>Cantidad
+      <input type="number" name="cantidad" min="0.001" step="0.001" required value="<%= borrador ? borrador.cantidad : '1' %>">
+    </label>
+    <div class="ancho acciones-top">
+      <button class="primario" type="submit">Agregar</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

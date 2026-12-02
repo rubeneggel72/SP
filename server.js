@@ -6,6 +6,7 @@ const MongoStore = require('connect-mongo');
 const { connectDB } = require('./src/db');
 const { attachUser } = require('./src/middleware/auth');
 const { formatPrecio, formatFecha, formatDia, formatCantidad } = require('./src/lib/format');
+const { ROLES, etiquetaNivel } = require('./src/lib/roles');
 const authRoutes = require('./src/routes/auth');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
@@ -26,6 +27,8 @@ app.locals.formatPrecio = formatPrecio;
 app.locals.formatDia = formatDia;
 app.locals.formatFecha = formatFecha;
 app.locals.formatCantidad = formatCantidad;
+app.locals.roles = ROLES;
+app.locals.etiquetaNivel = etiquetaNivel;
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json({ limit: '2mb' }));
