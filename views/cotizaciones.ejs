@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Cotizaciones</h1>
-    <p class="ayuda">Doble clic en una fila para abrirla. <%= total %> en total<%= currentUser.nivel === 'administrador' || currentUser.nivel === 'supervisor' ? ', de todos los usuarios' : '' %>.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'cotización' : 'cotizaciones' %><%= currentUser.nivel === 'administrador' || currentUser.nivel === 'supervisor' ? ', de todos los usuarios' : '' %>.</p>
   </div>
   <form method="post" action="/cotizaciones">
     <button class="primario" type="submit">Nueva cotización</button>

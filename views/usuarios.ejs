@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Las cuentas nuevas quedan como usuario. Desde acá se asigna el rol.</p>
+    <p class="ayuda">Desde acá se asigna el nombre, el avatar y el rol.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -12,6 +12,8 @@
       <thead>
         <tr>
           <th>Email</th>
+          <th>Nombre</th>
+          <th>Avatar</th>
           <th>Nivel</th>
           <th>Alta</th>
           <th></th>
@@ -21,6 +23,18 @@
         <% usuarios.forEach(function (u, i) { %>
           <tr class="<%= i % 2 ? 'banda' : '' %>">
             <td><%= u.email %><% if (String(u._id) === currentUser.id) { %> <em class="vos">vos</em><% } %></td>
+            <td>
+              <form class="inline" id="perfil-<%= u._id %>" method="post" action="/usuarios/<%= u._id %>/perfil" enctype="multipart/form-data">
+                <input type="text" name="nombre" maxlength="80" value="<%= u.nombre || '' %>" placeholder="Nombre" aria-label="Nombre de <%= u.email %>">
+              </form>
+            </td>
+            <td>
+              <div class="inline">
+                <% if (u.avatar) { %><img class="avatar" src="<%= u.avatar %>" alt=""><% } %>
+                <input form="perfil-<%= u._id %>" type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Avatar de <%= u.email %>">
+                <button form="perfil-<%= u._id %>" class="boton" type="submit">Guardar</button>
+              </div>
+            </td>
             <td>
               <form class="inline" method="post" action="/usuarios/<%= u._id %>/nivel">
                 <select name="nivel" aria-label="Nivel de <%= u.email %>">
@@ -45,4 +59,34 @@
     </table>
   </div>
 </div>
+<section class="panel tabla-panel">
+  <h2>Notificaciones por rol</h2>
+  <form method="post" action="/usuarios/avisos">
+    <div class="tabla-wrap">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Rol</th>
+            <% tiposAviso.forEach(function (tipo) { %>
+              <th class="aviso-rol"><%= tipo.etiqueta %></th>
+            <% }) %>
+          </tr>
+        </thead>
+        <tbody>
+          <% roles.forEach(function (rol, i) { %>
+            <tr class="<%= i % 2 ? 'banda' : '' %>">
+              <td><%= rol.etiqueta %></td>
+              <% tiposAviso.forEach(function (tipo) { %>
+                <td class="aviso-rol">
+                  <input type="checkbox" name="<%= tipo.id %>" value="<%= rol.id %>" aria-label="<%= tipo.etiqueta %> para <%= rol.etiqueta %>" <%= (avisosDeRol[rol.id] || []).indexOf(tipo.id) >= 0 ? 'checked' : '' %>>
+                </td>
+              <% }) %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <button class="primario" type="submit">Guardar</button>
+  </form>
+</section>
 <%- include('partials/footer') %>

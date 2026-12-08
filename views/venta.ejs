@@ -1,0 +1,169 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= orden.numero %></h1>
+    <p class="ayuda"><% if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %>. Aprobar la convierte en orden de venta.<% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/ventas">Volver</a>
+    <button class="boton" type="button" id="btn-actividad" aria-expanded="false" aria-controls="panel-actividad">Actividad</button>
+  </div>
+</div>
+<div class="barra-compra">
+  <div class="acciones">
+    <% if (orden.puedeConfirmar) { %>
+      <form method="post" action="/ventas/<%= orden.id %>/accion" onsubmit="return confirm('¿Aprobar esta cotización y convertirla en orden de venta?')">
+        <input type="hidden" name="accion" value="confirmar">
+        <button class="primario" type="submit">Aprobar</button>
+      </form>
+    <% } %>
+    <% if (orden.pdf) { %>
+      <a class="boton" href="<%= orden.pdf %>" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <% } %>
+    <% if (orden.puedeCancelar) { %>
+      <form method="post" action="/ventas/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar?')">
+        <input type="hidden" name="accion" value="cancelar">
+        <button class="boton peligro" type="submit">Cancelar</button>
+      </form>
+    <% } %>
+    <% if (orden.puedeBorrador) { %>
+      <form method="post" action="/ventas/<%= orden.id %>/accion">
+        <input type="hidden" name="accion" value="borrador">
+        <button class="boton" type="submit">Volver a cotización</button>
+      </form>
+    <% } %>
+  </div>
+  <div class="pasos-compra">
+    <% orden.pasos.forEach(function (paso) { %>
+      <span class="<%= paso.actual ? 'actual' : '' %>"><%= paso.etiqueta %></span>
+    <% }) %>
+  </div>
+</div>
+<form class="panel carga" method="post" action="/ventas/<%= orden.id %>/guardar">
+  <div class="ficha">
+    <label class="busca">Cliente
+      <input type="text" name="cliente" value="<%= orden.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad" <%= orden.estado === 'sale' || !orden.editable ? 'readonly' : '' %>>
+      <% if (orden.editable && orden.estado !== 'sale') { %>
+        <input type="hidden" name="clienteId" value="">
+      <% } %>
+    </label>
+    <label>Título
+      <input type="text" name="titulo" maxlength="200" value="<%= orden.titulo %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+    </label>
+    <label>Referencia del cliente
+      <input type="text" name="referencia" maxlength="120" value="<%= orden.referencia %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+    </label>
+    <label>Vendedor
+      <% if (orden.vendedores.length) { %>
+        <select name="vendedor" <%= orden.estado === 'cancel' ? 'disabled' : '' %>>
+          <option value="">—</option>
+          <% orden.vendedores.forEach(function (usuario) { %>
+            <option value="<%= usuario.id %>" <%= usuario.id === orden.vendedorId ? 'selected' : '' %>><%= usuario.nombre %></option>
+          <% }) %>
+        </select>
+      <% } else { %>
+        <input type="text" value="<%= orden.vendedor %>" readonly>
+      <% } %>
+    </label>
+    <% if (orden.estado === 'sale') { %>
+      <label>Fecha
+        <input type="text" value="<%= orden.fecha ? formatDia(orden.fecha) : '—' %>" readonly>
+      </label>
+    <% } else { %>
+      <label>Fecha
+        <input type="date" name="plazo" value="<%= orden.plazo %>" <%= orden.editable ? '' : 'readonly' %>>
+      </label>
+    <% } %>
+    <label>Entrega
+      <input type="date" name="entrega" value="<%= orden.entregaDia %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+    </label>
+    <label>Moneda
+      <input type="text" value="<%= orden.moneda || '—' %>" readonly>
+    </label>
+    <label>Total
+      <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>
+    </label>
+  </div>
+  <div class="tabla-wrap compra-lineas">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Producto</th>
+          <th>Descripción</th>
+          <th class="num">Cantidad</th>
+          <th class="num">Entregada</th>
+          <th class="num">Facturada</th>
+          <th class="num">Precio</th>
+          <th class="num">Subtotal</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!orden.lineas.length) { %>
+          <tr><td colspan="7" class="vacio">Esta venta no tiene líneas.</td></tr>
+        <% } %>
+        <% orden.lineas.forEach(function (linea) { %>
+          <% if (linea.tipo) { %>
+            <tr>
+              <td colspan="7">
+                <input type="hidden" name="lineaId" value="<%= linea.id %>">
+                <input type="hidden" name="cantidad" value="">
+                <input type="hidden" name="precio" value="">
+                <input class="linea-nota" type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>>
+              </td>
+            </tr>
+          <% } else { %>
+            <tr>
+              <td>
+                <input type="hidden" name="lineaId" value="<%= linea.id %>">
+                <strong><%= linea.producto || '—' %></strong>
+              </td>
+              <td><input type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>></td>
+              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %>></td>
+              <td class="num"><%= formatCantidad(linea.entregada) %></td>
+              <td class="num"><%= formatCantidad(linea.facturada) %></td>
+              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
+              <td class="num"><%= formatPrecio(linea.subtotal) %></td>
+            </tr>
+          <% } %>
+        <% }) %>
+        <% if (orden.puedeAgregar) { %>
+          <tr>
+            <td colspan="2">
+              <div class="busca">
+                <input type="text" name="nuevoProducto" autocomplete="off" placeholder="Producto o código para agregar" aria-label="Producto o código para agregar" aria-autocomplete="list" data-sugerencias="/ventas/productos" data-extra="codigo">
+                <input type="hidden" name="nuevoProductoId" value="">
+              </div>
+            </td>
+            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
+            <td></td>
+            <td></td>
+            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
+            <td></td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+  <% if (orden.estado !== 'cancel') { %>
+    <button class="primario" type="submit">Guardar</button>
+  <% } %>
+</form>
+<aside id="panel-actividad" class="actividad-panel" data-base="/ventas/<%= orden.id %>/actividad" hidden>
+  <div class="actividad-cabeza">
+    <h2>Actividad</h2>
+    <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
+  </div>
+  <div class="actividad-modos" role="tablist">
+    <button type="button" class="actividad-modo activo" data-tipo="mensaje" role="tab" aria-selected="true">Enviar mensaje</button>
+    <button type="button" class="actividad-modo" data-tipo="nota" role="tab" aria-selected="false">Registrar una nota</button>
+  </div>
+  <form id="form-actividad" class="actividad-form">
+    <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí un mensaje…" required></textarea>
+    <p id="actividad-error" class="actividad-error" role="status"></p>
+    <button class="primario" type="submit" id="actividad-publicar">Enviar</button>
+  </form>
+  <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
+</aside>
+<script src="/js/proveedores.js?v=2"></script>
+<script src="/js/actividad.js?v=1"></script>
+<%- include('partials/footer') %>

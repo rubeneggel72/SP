@@ -1,35 +1,64 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-tema="oscuro">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><%= title %> · EC-Sputnik</title>
-  <link rel="stylesheet" href="/css/app.css?v=41">
-  <link rel="icon" href="/logo-ec.png" type="image/png">
+  <script>
+    try {
+      if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
+    } catch (error) {}
+  </script>
+  <link rel="stylesheet" href="/css/app.css?v=154">
+  <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
+  <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
 <body class="<%= simple ? 'simple' : '' %><%= typeof claseCuerpo !== 'undefined' && claseCuerpo ? ' ' + claseCuerpo : '' %>">
   <header class="top">
-    <a class="brand" href="<%= currentUser && !simple ? '/cotizaciones' : (simple ? '#' : '/login') %>">
-      <img class="mark" src="/logo-ec.png" alt="EC">
+    <a class="brand" href="<%= currentUser && !simple ? inicio : (simple ? '#' : '/login') %>">
+      <span class="marca">
+        <img class="mark" src="/logo-ec-oscuro.png" alt="EC">
+      </span>
       <span>
         <strong>EC-Sputnik</strong>
         <small><%= simple ? (encabezado || 'Agregar producto') : 'ERP' %></small>
       </span>
     </a>
     <% if (currentUser && !simple) { %>
+      <% if (seccion !== 'inicio') { %>
       <nav>
+        <% if (veVentas) { %>
         <div class="menu">
-          <a class="<%= seccion === 'cotizaciones' ? 'activo' : '' %>" href="/cotizaciones">Cotizaciones</a>
+          <a class="<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' ? 'activo' : '' %>" href="/ventas">Ventas</a>
           <div class="submenu">
-            <a href="/cotizaciones">Lista de Cotizaciones</a>
+            <a href="/ventas/crm">CRM</a>
+            <a href="/ventas">Cotizaciones y órdenes</a>
+            <a href="/cotizaciones">Pre-Editor</a>
           </div>
         </div>
+        <% } %>
+        <% if (veProyectos) { %>
         <div class="menu">
-          <a class="<%= seccion === 'productos' ? 'activo' : '' %>" href="/productos">Productos</a>
+          <a class="<%= seccion === 'proyectos' ? 'activo' : '' %>" href="/proyectos">Proyectos</a>
+        </div>
+        <% } %>
+        <div class="menu">
+          <a class="<%= seccion === 'productos' || seccion === 'expedicion' ? 'activo' : '' %>" href="/productos">Stock</a>
           <div class="submenu">
-            <a href="/productos">Productos-Ventas</a>
+            <span class="sin-destino">Expedición</span>
           </div>
         </div>
+        <% if (veIngenieria) { %>
+        <div class="menu">
+          <span class="sin-destino<%= seccion === 'ingenieria' ? ' activo' : '' %>">Ingeniería</span>
+        </div>
+        <% } %>
+        <% if (veCompras) { %>
+        <div class="menu">
+          <a class="<%= seccion === 'compras' ? 'activo' : '' %>" href="/compras">Compras</a>
+        </div>
+        <% } %>
+        <% if (veProduccion) { %>
         <div class="menu">
           <a class="<%= seccion === 'produccion' ? 'activo' : '' %>" href="/produccion">Producción</a>
           <div class="submenu">
@@ -37,33 +66,128 @@
               <button type="submit">Actualizar</button>
             </form>
             <a href="/produccion/ordenes">Listado de O. Manufactura</a>
-            <a href="/produccion/cortes" target="_blank" rel="noopener noreferrer">Listado de cortes</a>
+            <a href="/produccion/ventas">Órdenes de venta</a>
+            <a href="/produccion/cortes">Listado de Cortes</a>
+            <a href="/produccion/documentos">Listado de Documentos</a>
+            <a href="/produccion/asignacion">Asignación de trabajos</a>
+            <a href="/produccion/personal">Personal</a>
+            <a href="/produccion/tercerizacion">Tercerización</a>
           </div>
         </div>
-        <% if (currentUser.nivel === 'administrador') { %>
-          <div class="menu">
-            <a class="<%= seccion === 'administrador' || seccion === 'usuarios' ? 'activo' : '' %>" href="/administrador">Administrador</a>
-            <div class="submenu">
-              <a href="/usuarios">Usuarios</a>
-              <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>
-            </div>
+        <% } %>
+        <% if (veCalidad) { %>
+        <div class="menu">
+          <span class="sin-destino<%= seccion === 'calidad' ? ' activo' : '' %>">Calidad</span>
+        </div>
+        <% } %>
+        <% if (veAdministracion) { %>
+        <div class="menu">
+          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' ? ' activo' : '' %>">Administración</span>
+          <div class="submenu">
+            <a href="/administracion/contabilidad">Contabilidad</a>
           </div>
+        </div>
         <% } %>
       </nav>
+      <% } %>
       <div class="who">
+        <div class="dolar-nav">
+          <button class="dolar-boton" type="button" aria-label="Cotización del dólar">USD</button>
+          <div class="dolar-panel">
+            <strong>Dólar U.S.A.</strong>
+            <p>Venta del Banco Nación.</p>
+            <p><span>Venta</span> <b id="nav-dolar-venta">…</b></p>
+            <p><span>Fecha</span> <b id="nav-dolar-fecha">…</b></p>
+          </div>
+        </div>
+        <button class="tema" type="button" aria-label="Usar tema oscuro">
+          <svg class="tema-luna" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <svg class="tema-sol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.1 5.1l1.6 1.6M17.3 17.3l1.6 1.6M18.9 5.1l-1.6 1.6M6.7 17.3l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+        <div class="campana<%= notificacionesNuevas ? ' con-avisos' : '' %>">
+          <button class="campana-boton" type="button" aria-label="Notificaciones" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.1a.9.9 0 0 1 .9.86V4.5a5.6 5.6 0 0 1 4.6 5.5c0 2.2.5 3.8 1.25 4.95.3.45.5.8.5 1.2a1.15 1.15 0 0 1-1.15 1.15H5.9A1.15 1.15 0 0 1 4.75 16.15c0-.4.2-.75.5-1.2.75-1.15 1.25-2.75 1.25-4.95A5.6 5.6 0 0 1 11.1 4.5v-.54a.9.9 0 0 1 .9-.86zm0 16.55a1.9 1.9 0 0 0 1.8-1.25h-3.6A1.9 1.9 0 0 0 12 19.65z"/></svg>
+            <% if (notificacionesNuevas) { %><span class="campana-punto"></span><% } %>
+          </button>
+          <div class="campana-panel" hidden>
+            <% if (!notificaciones.length) { %>
+              <p class="campana-vacia">No hay notificaciones.</p>
+            <% } %>
+            <% notificaciones.forEach(function (aviso) { %>
+              <a class="aviso-item<%= aviso.leida ? '' : ' no-leida' %>" href="/notificaciones/<%= aviso._id %>">
+                <% const quien = aviso.autorNombre || aviso.autorEmail || 'Alguien'; %>
+                <% if (aviso.autorAvatar) { %>
+                  <img class="avatar" src="<%= aviso.autorAvatar %>" alt="">
+                <% } else { %>
+                  <span class="avatar avatar-vacio"><%= quien.charAt(0).toUpperCase() %></span>
+                <% } %>
+                <span class="aviso-texto">
+                  <strong><%= quien %> agregó un nuevo <%= aviso.tipo === 'documento' ? 'documento' : 'corte' %></strong>
+                  <span><%= aviso.titulo || 'Sin título' %></span>
+                </span>
+              </a>
+            <% }) %>
+            <div class="campana-pie">
+              <% if (notificaciones.length) { %>
+                <form method="post" action="/notificaciones/campana">
+                  <button class="boton borrar" type="submit">Borrar</button>
+                </form>
+              <% } %>
+              <a class="campana-todas" href="/notificaciones" target="_blank" rel="noopener noreferrer">ver todas las notificaciones</a>
+            </div>
+          </div>
+        </div>
         <div class="menu cuenta">
-          <button class="who-mail" type="button"><%= currentUser.email %></button>
+          <button class="who-mail" type="button">
+            <% if (currentUser.avatar) { %>
+              <img class="avatar" src="<%= currentUser.avatar %>" alt="">
+            <% } else { %>
+              <span class="avatar avatar-vacio"><%= (currentUser.nombre || currentUser.email || '?').charAt(0).toUpperCase() %></span>
+            <% } %>
+            <span><%= currentUser.nombre || currentUser.email %></span>
+          </button>
           <div class="submenu">
+            <a href="/perfil">Editar perfil</a>
             <form method="post" action="/logout">
               <button type="submit">Salir</button>
             </form>
           </div>
         </div>
-        <em><%= etiquetaNivel(currentUser.nivel) %></em>
+        <% if (currentUser.nivel === 'administrador') { %>
+          <div class="menu cuenta rol-menu">
+            <button class="who-rol<%= seccion === 'administrador' || seccion === 'usuarios' || seccion === 'tableros' || seccion === 'sensores' ? ' activo' : '' %>" type="button" aria-haspopup="true" aria-expanded="false"><%= etiquetaNivel(currentUser.nivel) %></button>
+            <div class="submenu">
+              <a href="/productos">Productos-Ventas</a>
+              <a href="/administrador/tableros">Tableros de Potencia</a>
+              <a href="/administrador/sensores">Sensores</a>
+              <a href="/usuarios">Usuarios</a>
+              <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>
+              <div class="anido">
+                <a href="/administrador/indice">Índice</a>
+                <div class="submenu">
+                  <a href="/administrador/indice/mano-de-obra">Mano de obra</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        <% } else { %>
+          <em><%= etiquetaNivel(currentUser.nivel) %></em>
+        <% } %>
       </div>
     <% } else if (simple) { %>
       <div class="who">
+        <button class="tema" type="button" aria-label="Usar tema oscuro">
+          <svg class="tema-luna" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <svg class="tema-sol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.1 5.1l1.6 1.6M17.3 17.3l1.6 1.6M18.9 5.1l-1.6 1.6M6.7 17.3l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
         <button class="link" type="button" onclick="window.close()">Cerrar</button>
+      </div>
+    <% } else { %>
+      <div class="who">
+        <button class="tema" type="button" aria-label="Usar tema oscuro">
+          <svg class="tema-luna" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <svg class="tema-sol" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.1 5.1l1.6 1.6M17.3 17.3l1.6 1.6M18.9 5.1l-1.6 1.6M6.7 17.3l-1.6 1.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
       </div>
     <% } %>
   </header>

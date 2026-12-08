@@ -1,21 +1,42 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const OrdenManufactura = require('../models/OrdenManufactura');
+const Empleado = require('../models/Empleado');
+const RegistroTercerizacion = require('../models/RegistroTercerizacion');
+const TiempoProduccion = require('../models/TiempoProduccion');
 const Corte = require('../models/Corte');
 const Documento = require('../models/Documento');
-const { requireUser } = require('../middleware/auth');
+const User = require('../models/User');
+const Notificacion = require('../models/Notificacion');
+const { requireRol } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { filtroOrdenes, fold } = require('../lib/texto');
-const { urlBom } = require('../lib/odoo');
-const { sincronizarOrdenes } = require('../lib/manufactura');
+const { filtroOrdenes, fold, terminosBusqueda } = require('../lib/texto');
+const { urlBom, urlVenta, sesion, ejecutar } = require('../lib/odoo');
+const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas } = require('../lib/manufactura');
 const { enlaceDrive, nombreDesdeDrive } = require('../lib/drive');
-const { clip, parseCantidad, formatCantidad, formatDia, formatFecha } = require('../lib/format');
+const { clip, parseCantidad, formatCantidad, formatDia, formatFecha, parsePrecio } = require('../lib/format');
+const { ROLES: ROLES_EMPLEADO, costosDeOrdenes, leerValores, leerIndices, guardarValores } = require('../lib/manoObra');
 const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUrlCompra } = require('../lib/compra');
 const { etiquetaNivel } = require('../lib/roles');
+const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
+const { aplicarPerfilEnHistorial } = require('../lib/perfil');
+const { cotizacionOficial } = require('../lib/dolar');
 
 const PAGE_SIZE = 20;
+const ESTADOS_PRODUCCION = [
+  { id: 'sin-comenzar', etiqueta: 'Sin comenzar' },
+  { id: 'comenzado', etiqueta: 'En proceso' },
+  { id: 'pausado', etiqueta: 'Pausado' },
+  { id: 'completado', etiqueta: 'Completado' },
+  { id: 'anulado', etiqueta: 'Anulado' },
+];
+const IDS_ESTADO = new Set(ESTADOS_PRODUCCION.map((estado) => estado.id));
+
+function historialProduccion(orden) {
+  return (orden.estadosProduccion || []).slice().sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0));
+}
 const router = express.Router();
 
 function cantidadCorte(valor) {
@@ -132,6 +153,31 @@ function etiquetaRol(nivel) {
   return etiquetaNivel(nivel);
 }
 
+function textoDocumento(doc, orden) {
+  const partes = [
+    doc.numero,
+    doc.nombre,
+    formatFecha(doc.createdAt),
+    doc.nota,
+    doc.rol,
+  ];
+  const areas = [
+    ['compras', 'porcentajeCompras', 'compras'],
+    ['produccion', 'porcentajeProduccion', 'produccion'],
+    ['calidad', 'porcentajeCalidad', 'calidad'],
+    ['ingenieria', 'porcentajeIngenieria', 'ingenieria'],
+  ];
+  areas.forEach(([flag, campo, nombre]) => {
+    if (!doc[flag]) return;
+    const n = doc[campo] != null ? doc[campo] : (doc.porcentaje || 0);
+    partes.push(nombre, `${n}%`);
+  });
+  if (orden) {
+    partes.push(orden.referencia, orden.origen, orden.cliente, orden.titulo, orden.producto);
+  }
+  return fold(partes.filter((parte) => parte != null && String(parte).trim()).join(' '));
+}
+
 function porcentajeDoc(valor) {
   const n = Math.round(Number(valor) / 25) * 25;
   if (!Number.isFinite(n)) return 0;
@@ -162,6 +208,59 @@ function puedeCambiarDocumento(user, doc) {
   return !!doc.creadoPor && String(doc.creadoPor) === String(user.id);
 }
 
+function etiquetaRolEmpleado(rol) {
+  return (ROLES_EMPLEADO.find((item) => item.id === rol) || {}).etiqueta || '';
+}
+
+async function personalDeOrden(ordenId) {
+  const id = String(ordenId);
+  const registros = await TiempoProduccion.find({ 'horas.orden': ordenId }).select('empleado nombre rol horas').lean();
+  const totales = new Map();
+  registros.forEach((registro) => {
+    const clave = String(registro.empleado || '');
+    if (!clave) return;
+    const horas = (registro.horas || []).filter((hora) => hora && String(hora.orden || '') === id).length;
+    if (!horas) return;
+    const previo = totales.get(clave) || { empleado: registro.empleado, nombre: registro.nombre || '', rol: registro.rol || '', horas: 0 };
+    previo.horas += horas;
+    if (!previo.nombre && registro.nombre) previo.nombre = registro.nombre;
+    if (!previo.rol && registro.rol) previo.rol = registro.rol;
+    totales.set(clave, previo);
+  });
+  const ids = [...totales.values()].map((item) => item.empleado).filter(Boolean);
+  const [empleados, indices] = await Promise.all([
+    ids.length ? Empleado.find({ _id: { $in: ids } }).select('nombre rol').lean() : [],
+    leerIndices(),
+  ]);
+  const porId = new Map(empleados.map((empleado) => [String(empleado._id), empleado]));
+  const personas = [...totales.values()].map((item) => {
+    const empleado = porId.get(String(item.empleado || ''));
+    const rolId = (empleado && empleado.rol) || item.rol || '';
+    const indice = indices[rolId];
+    const costo = indice == null ? null : Math.round(item.horas * Number(indice) * 100) / 100;
+    return {
+      nombre: (empleado && empleado.nombre) || item.nombre || '—',
+      rol: etiquetaRolEmpleado(rolId) || 'Sin rol',
+      rolId,
+      horas: item.horas,
+      costo,
+    };
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const roles = ROLES_EMPLEADO.map((rol) => {
+    const delRol = personas.filter((persona) => persona.rolId === rol.id);
+    const horas = delRol.reduce((suma, persona) => suma + persona.horas, 0);
+    const costo = delRol.some((persona) => persona.costo != null)
+      ? Math.round(delRol.reduce((suma, persona) => suma + (persona.costo || 0), 0) * 100) / 100
+      : null;
+    return { etiqueta: rol.etiqueta, horas, costo };
+  }).filter((rol) => rol.horas > 0);
+  const horasTotal = personas.reduce((suma, persona) => suma + persona.horas, 0);
+  const costoTotal = personas.some((persona) => persona.costo != null)
+    ? Math.round(personas.reduce((suma, persona) => suma + (persona.costo || 0), 0) * 100) / 100
+    : null;
+  return { personas, roles, horasTotal, costoTotal };
+}
+
 async function mostrarOrden(res, orden, extra) {
   const cortes = await Corte.find({ orden: orden._id }).sort({ numero: 1 }).lean();
   const documentos = await Documento.find({ orden: orden._id }).sort({ numero: 1 }).lean();
@@ -171,21 +270,687 @@ async function mostrarOrden(res, orden, extra) {
   });
   await aplicarRecibidas(cortes, orden);
   await asignarUrlCompra(cortes);
+  const historial = historialProduccion(orden);
+  await aplicarPerfilEnHistorial(historial);
+  const personalHoras = await personalDeOrden(orden._id);
   res.render('orden', {
     title: orden.referencia || 'Orden de manufactura',
     seccion: 'produccion',
     orden: { ...orden, urlLista: urlBom(orden.bomId) },
     cortes,
     documentos,
+    estadosProduccion: ESTADOS_PRODUCCION,
+    historialProduccion: historial,
+    personalHoras,
+    puedeEstado: !!usuario && (usuario.nivel === 'produccion' || usuario.nivel === 'administrador'),
     borrador: extra && extra.borrador,
   });
 }
 
-router.get('/produccion', requireUser, (req, res) => {
+router.get('/produccion', requireRol('produccion'), (req, res) => {
   res.render('produccion', { title: 'Producción', seccion: 'produccion' });
 });
 
-router.post('/produccion/actualizar', requireUser, asyncRoute(async (req, res) => {
+function esAdministrador(user) {
+  return !!user && user.nivel === 'administrador';
+}
+
+function puedeCargarPersonal(user) {
+  return !!user && (user.nivel === 'produccion' || user.nivel === 'administrador');
+}
+
+const IDS_ROL_EMPLEADO = new Set(ROLES_EMPLEADO.map((rol) => rol.id));
+
+function rolEmpleado(valor) {
+  const id = String(valor || '');
+  return IDS_ROL_EMPLEADO.has(id) ? id : '';
+}
+
+const HORAS_DIA = 13;
+const ZONA_DIA = 'America/Argentina/Buenos_Aires';
+const TONOS_PROYECTO = ['#3B6DA8', '#0f8a4b', '#b45309', '#6d28d9', '#0e7490', '#be123c', '#4d7c0f', '#1d4ed8'];
+
+function hoyISO() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_DIA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function parseDia(valor) {
+  const s = String(valor || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const [anio, mes, dia] = s.split('-').map(Number);
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia));
+  if (fecha.getUTCFullYear() !== anio || fecha.getUTCMonth() !== mes - 1 || fecha.getUTCDate() !== dia) return null;
+  return s;
+}
+
+function sumarDia(iso, delta) {
+  const [anio, mes, dia] = iso.split('-').map(Number);
+  return new Date(Date.UTC(anio, mes - 1, dia + delta)).toISOString().slice(0, 10);
+}
+
+function etiquetaDia(iso) {
+  const [anio, mes, dia] = iso.split('-').map(Number);
+  const texto = new Intl.DateTimeFormat('es-AR', {
+    timeZone: 'UTC',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(Date.UTC(anio, mes - 1, dia)));
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+function etiquetaProyecto(orden) {
+  const ref = String((orden && orden.referencia) || '').trim();
+  const prod = String((orden && orden.producto) || '').trim();
+  if (ref && prod) return `${ref} · ${prod}`;
+  return ref || prod || 'Proyecto';
+}
+
+function tonoProyecto(id) {
+  const s = String(id || '');
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) n = (n + s.charCodeAt(i)) % TONOS_PROYECTO.length;
+  return TONOS_PROYECTO[n];
+}
+
+function horasEnBlanco() {
+  return Array.from({ length: HORAS_DIA }, () => ({ orden: null, referencia: '', producto: '' }));
+}
+
+function normalizarHoras(horas) {
+  const lista = horasEnBlanco();
+  (horas || []).forEach((hora, i) => {
+    if (i >= HORAS_DIA || !hora) return;
+    lista[i] = {
+      orden: hora.orden || null,
+      referencia: hora.referencia || '',
+      producto: hora.producto || '',
+    };
+  });
+  return lista;
+}
+
+function leyendaHoras(horas) {
+  const partes = [];
+  let etiqueta = '';
+  let n = 0;
+  const cerrar = () => {
+    if (n) partes.push(`${n} h · ${etiqueta}`);
+  };
+  horas.forEach((hora) => {
+    const texto = hora && hora.orden ? etiquetaProyecto(hora) : '';
+    if (!texto) {
+      cerrar();
+      etiqueta = '';
+      n = 0;
+      return;
+    }
+    if (texto === etiqueta) n += 1;
+    else {
+      cerrar();
+      etiqueta = texto;
+      n = 1;
+    }
+  });
+  cerrar();
+  return partes.join('  ·  ');
+}
+
+function puedeMarcarTiempo(user) {
+  return !!user && (user.nivel === 'produccion' || user.nivel === 'administrador');
+}
+
+async function proyectosEnProceso() {
+  const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
+    .select('referencia producto estadosProduccion')
+    .lean();
+  return ordenes
+    .filter((orden) => {
+      const ultimo = historialProduccion(orden)[0];
+      return ultimo && ultimo.estado === 'comenzado';
+    })
+    .map((orden) => ({
+      id: String(orden._id),
+      etiqueta: etiquetaProyecto(orden),
+    }))
+    .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es'));
+}
+
+router.get('/produccion/asignacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+  const hoy = hoyISO();
+  const pedido = parseDia(req.query.dia);
+  const dia = pedido && pedido <= hoy ? pedido : hoy;
+  if (req.query.dia && pedido !== dia) return res.redirect('/produccion/asignacion');
+  const empleados = await Empleado.find().sort({ createdAt: 1 }).lean();
+  const registros = await TiempoProduccion.find({
+    fecha: dia,
+    empleado: { $in: empleados.map((empleado) => empleado._id) },
+  }).lean();
+  const porEmpleado = new Map(registros.map((registro) => [String(registro.empleado), registro]));
+  const filaDe = (empleado) => {
+    const registro = porEmpleado.get(String(empleado._id));
+    const horas = normalizarHoras(registro && registro.horas).map((hora) => ({
+      orden: hora.orden ? String(hora.orden) : '',
+      etiqueta: hora.orden ? etiquetaProyecto(hora) : '',
+      tono: hora.orden ? tonoProyecto(hora.orden) : '',
+    }));
+    return { empleado, horas, leyenda: leyendaHoras(normalizarHoras(registro && registro.horas)) };
+  };
+  const propios = empleados.filter((empleado) => !empleado.tercero).map(filaDe);
+  const terceros = empleados.filter((empleado) => empleado.tercero).map(filaDe);
+  const filas = propios.slice();
+  if (terceros.length) {
+    filas.push({ tipo: 'terceros' });
+    terceros.forEach((fila) => filas.push(fila));
+  }
+  res.render('asignacion', {
+    title: 'Asignación de trabajos',
+    seccion: 'produccion',
+    dia,
+    hoy,
+    anterior: sumarDia(dia, -1),
+    siguiente: dia < hoy ? sumarDia(dia, 1) : '',
+    etiquetaDia: etiquetaDia(dia),
+    filas,
+    proyectos: await proyectosEnProceso(),
+    puedeMarcar: puedeMarcarTiempo(req.session.user),
+    total: empleados.length,
+  });
+}));
+
+router.post('/produccion/asignacion/hora', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeMarcarTiempo(req.session.user)) {
+    return res.status(403).json({ error: 'Solo Producción o un administrador puede cargar las horas.' });
+  }
+  const fecha = parseDia(req.body.fecha);
+  const hoy = hoyISO();
+  if (!fecha || fecha > hoy) return res.status(400).json({ error: 'Elegí hoy o un día anterior.' });
+  const desde = Number(req.body.desde ?? req.body.indice);
+  const hasta = Number(req.body.hasta ?? req.body.indice);
+  if (!Number.isInteger(desde) || !Number.isInteger(hasta) || desde < 0 || hasta > HORAS_DIA - 1 || desde > hasta) {
+    return res.status(400).json({ error: 'La hora no es válida.' });
+  }
+  if (!mongoose.isValidObjectId(req.body.empleado)) {
+    return res.status(400).json({ error: 'El empleado no existe.' });
+  }
+  const empleado = await Empleado.findById(req.body.empleado).select('nombre tercero rol').lean();
+  if (!empleado) return res.status(404).json({ error: 'El empleado no existe.' });
+
+  let marca = { orden: null, referencia: '', producto: '' };
+  const ordenId = String(req.body.orden || '');
+  if (ordenId) {
+    if (!mongoose.isValidObjectId(ordenId)) return res.status(400).json({ error: 'El proyecto no existe.' });
+    const orden = await OrdenManufactura.findById(ordenId)
+      .select('referencia producto estadosProduccion oculto')
+      .lean();
+    const ultimo = orden && historialProduccion(orden)[0];
+    if (!orden || orden.oculto || !ultimo || ultimo.estado !== 'comenzado') {
+      return res.status(400).json({ error: 'Ese proyecto no está en proceso.' });
+    }
+    marca = { orden: orden._id, referencia: orden.referencia || '', producto: orden.producto || '' };
+  }
+
+  let doc = await TiempoProduccion.findOne({ empleado: empleado._id, fecha });
+  if (!doc) doc = new TiempoProduccion({ empleado: empleado._id, fecha, horas: horasEnBlanco() });
+  const horas = normalizarHoras(doc.horas);
+  for (let i = desde; i <= hasta; i += 1) horas[i] = { ...marca };
+  if (!horas.some((hora) => hora.orden)) {
+    if (!doc.isNew) await TiempoProduccion.deleteOne({ _id: doc._id });
+    return res.json({ ok: true, desde, hasta, orden: '', etiqueta: '', tono: '' });
+  }
+  doc.nombre = empleado.nombre || '';
+  doc.rol = empleado.rol || '';
+  doc.tercero = !!empleado.tercero;
+  doc.horas = horas;
+  doc.markModified('horas');
+  await doc.save();
+  return res.json({
+    ok: true,
+    desde,
+    hasta,
+    orden: marca.orden ? String(marca.orden) : '',
+    etiqueta: marca.orden ? etiquetaProyecto(marca) : '',
+    tono: marca.orden ? tonoProyecto(marca.orden) : '',
+  });
+}));
+
+router.get('/produccion/personal', requireRol('produccion'), asyncRoute(async (req, res) => {
+  const empleados = await Empleado.find().sort({ createdAt: 1 }).lean();
+  res.render('personal', {
+    title: 'Personal',
+    seccion: 'produccion',
+    empleados,
+    rolesEmpleado: ROLES_EMPLEADO,
+    puedeCargar: puedeCargarPersonal(req.session.user),
+    puedeEditar: req.session.user.nivel === 'administrador',
+  });
+}));
+
+router.post('/produccion/personal', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede agregar empleados.');
+    return res.redirect('/produccion/personal');
+  }
+  const nombre = String(req.body.nombre || '').trim().slice(0, 120);
+  if (!nombre) {
+    avisar(req, 'error', 'Escribí el nombre completo.');
+    return res.redirect('/produccion/personal');
+  }
+  const rol = rolEmpleado(req.body.rol);
+  if (!rol) {
+    avisar(req, 'error', 'Elegí el rol del empleado.');
+    return res.redirect('/produccion/personal');
+  }
+  await Empleado.create({
+    nombre,
+    rol,
+    tercero: req.body.tercero === '1',
+    creadoPor: String(req.session.user.id),
+  });
+  avisar(req, 'ok', 'Se agregó el empleado.');
+  return res.redirect('/produccion/personal');
+}));
+
+router.post('/produccion/personal/guardar', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (req.session.user.nivel !== 'administrador') {
+    avisar(req, 'error', 'Solo un administrador puede modificar el personal.');
+    return res.redirect('/produccion/personal');
+  }
+  const ids = [].concat(req.body.ids || []);
+  const nombres = [].concat(req.body.nombre || []);
+  const roles = [].concat(req.body.rol || []);
+  const terceros = new Set([].concat(req.body.tercero || []).map(String));
+  for (let i = 0; i < ids.length; i += 1) {
+    if (!mongoose.isValidObjectId(ids[i])) continue;
+    const nombre = String(nombres[i] || '').trim().slice(0, 120);
+    if (!nombre) continue;
+    await Empleado.updateOne(
+      { _id: ids[i] },
+      { $set: { nombre, rol: rolEmpleado(roles[i]), tercero: terceros.has(String(ids[i])) } }
+    );
+  }
+  avisar(req, 'ok', 'Se guardó el personal.');
+  return res.redirect('/produccion/personal');
+}));
+
+router.post('/produccion/personal/:id/borrar', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (req.session.user.nivel !== 'administrador') {
+    avisar(req, 'error', 'Solo un administrador puede modificar el personal.');
+    return res.redirect('/produccion/personal');
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    avisar(req, 'error', 'El empleado no existe.');
+    return res.redirect('/produccion/personal');
+  }
+  const resultado = await Empleado.deleteOne({ _id: req.params.id });
+  if (!resultado.deletedCount) {
+    avisar(req, 'error', 'El empleado no existe.');
+    return res.redirect('/produccion/personal');
+  }
+  avisar(req, 'ok', 'Se borró el empleado.');
+  return res.redirect('/produccion/personal');
+}));
+
+const ESTADOS_TERCERIZACION = [
+  { id: 'pendiente', etiqueta: 'Pendiente' },
+  { id: 'en-proceso', etiqueta: 'En proceso' },
+  { id: 'terminado', etiqueta: 'Terminado' },
+  { id: 'finalizado', etiqueta: 'Finalizado' },
+];
+const IDS_TERCERIZACION = new Set(ESTADOS_TERCERIZACION.map((estado) => estado.id));
+
+function cierraTercerizacion(estado) {
+  return estado === 'terminado' || estado === 'finalizado';
+}
+
+function diaEstimado(valor) {
+  const texto = String(valor || '').trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : '';
+}
+
+function marcaDia(iso) {
+  const partes = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return '';
+  return String(Date.UTC(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3])));
+}
+
+function textoDia(iso) {
+  const partes = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return '';
+  return `${partes[3]}/${partes[2]}/${partes[1]}`;
+}
+
+function diaAR(fecha) {
+  if (!fecha) return '';
+  const date = new Date(fecha);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+function instanteDia(iso) {
+  const partes = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return null;
+  return new Date(Date.UTC(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]), 15, 0, 0));
+}
+
+const ORDEN_TERCERIZACION = {
+  orden: (item) => item.ordenTexto || '',
+  empleado: (item) => item.empleadoTexto || '',
+  precio: (item) => (item.precio == null ? null : item.precio),
+  creacion: (item) => (item.createdAt ? new Date(item.createdAt).getTime() : null),
+  dolar: (item) => (item.cotizacionDolar == null ? null : item.cotizacionDolar),
+  dolares: (item) => (item.precioDolares == null ? null : item.precioDolares),
+  estimada: (item) => (marcaDia(item.fechaEstimada) ? Number(marcaDia(item.fechaEstimada)) : null),
+  finalizacion: (item) => (item.fechaFinalizacion ? new Date(item.fechaFinalizacion).getTime() : null),
+  estado: (item) => item.estado || '',
+};
+
+function compararTercerizacion(col, dir) {
+  const valor = ORDEN_TERCERIZACION[col];
+  if (!valor) return () => 0;
+  const factor = dir === 'desc' ? -1 : 1;
+  return (a, b) => {
+    const va = valor(a);
+    const vb = valor(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    const cmp = typeof va === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
+    return cmp * factor;
+  };
+}
+
+async function datosTercerizacion() {
+  const [todas, empleados] = await Promise.all([
+    OrdenManufactura.find({ oculto: { $ne: true } }).select('referencia producto estadosProduccion').lean(),
+    Empleado.find({ tercero: true }).select('nombre').sort({ nombre: 1 }).lean(),
+  ]);
+  const ordenes = todas
+    .filter((orden) => {
+      const ultimo = historialProduccion(orden)[0];
+      return ultimo && ultimo.estado === 'comenzado';
+    })
+    .sort((a, b) => etiquetaProyecto(a).localeCompare(etiquetaProyecto(b), 'es'));
+  return { ordenes, empleados };
+}
+
+router.get('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+  const columnas = new Set(Object.keys(ORDEN_TERCERIZACION));
+  const col = columnas.has(req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
+  const registros = await RegistroTercerizacion.find()
+    .populate('orden', 'referencia')
+    .populate('empleado', 'nombre')
+    .lean();
+  registros.forEach((item) => {
+    item.ordenTexto = (item.orden && item.orden.referencia) || item.ordenReferencia || '';
+    item.empleadoTexto = (item.empleado && item.empleado.nombre) || item.empleadoNombre || '';
+    item.precioDolares = item.precio != null && item.cotizacionDolar
+      ? Math.round((item.precio / item.cotizacionDolar) * 100) / 100
+      : null;
+    item.estadoEtiqueta = (ESTADOS_TERCERIZACION.find((estado) => estado.id === item.estado) || {}).etiqueta || item.estado;
+    item.fechaEstimadaTexto = textoDia(item.fechaEstimada);
+    item.creacionISO = diaAR(item.createdAt);
+    item.finalizacionISO = diaAR(item.fechaFinalizacion);
+    item.cerrado = cierraTercerizacion(item.estado);
+  });
+  if (col) registros.sort(compararTercerizacion(col, dir));
+  else registros.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  const puedeEditar = puedeCargarPersonal(req.session.user);
+  const datos = puedeEditar ? await datosTercerizacion() : { ordenes: [], empleados: [] };
+  if (puedeEditar) {
+    const vistos = new Set(datos.ordenes.map((orden) => String(orden._id)));
+    registros.forEach((item) => {
+      if (!item.orden || !item.orden._id || vistos.has(String(item.orden._id))) return;
+      datos.ordenes.push(item.orden);
+      vistos.add(String(item.orden._id));
+    });
+  }
+  res.render('tercerizacion', {
+    title: 'Tercerización',
+    seccion: 'produccion',
+    puedeEditar,
+    esAdmin: esAdministrador(req.session.user),
+    registros,
+    estados: ESTADOS_TERCERIZACION,
+    opciones: {
+      ordenes: datos.ordenes.map((orden) => ({
+        id: String(orden._id),
+        etiqueta: orden.producto ? `${orden.referencia || 'Orden'} · ${orden.producto}` : (orden.referencia || 'Orden'),
+      })),
+      empleados: datos.empleados.map((empleado) => ({
+        id: String(empleado._id),
+        etiqueta: empleado.nombre,
+      })),
+      estados: ESTADOS_TERCERIZACION,
+    },
+    col,
+    dir,
+    marcaDia,
+  });
+}));
+
+router.get('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede agregar un registro.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const datos = await datosTercerizacion();
+  return res.render('agregar-tercerizacion', {
+    title: 'Agregar registro',
+    seccion: 'produccion',
+    ordenes: datos.ordenes,
+    empleados: datos.empleados,
+    estados: ESTADOS_TERCERIZACION,
+  });
+}));
+
+router.post('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede agregar un registro.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const volver = () => res.redirect('/produccion/tercerizacion/nuevo');
+  const estado = IDS_TERCERIZACION.has(req.body.estado) ? req.body.estado : '';
+  const precio = parsePrecio(req.body.precio);
+  const fechaEstimada = diaEstimado(req.body.fechaEstimada);
+  if (!mongoose.isValidObjectId(req.body.orden) || !mongoose.isValidObjectId(req.body.empleado)) {
+    avisar(req, 'error', 'Elegí la orden y el empleado tercero.');
+    return volver();
+  }
+  if (precio == null) {
+    avisar(req, 'error', 'Escribí el precio acordado.');
+    return volver();
+  }
+  if (!fechaEstimada) {
+    avisar(req, 'error', 'Elegí la fecha estimada de entrega.');
+    return volver();
+  }
+  if (!estado) {
+    avisar(req, 'error', 'Elegí el estado.');
+    return volver();
+  }
+  const [orden, empleado] = await Promise.all([
+    OrdenManufactura.findOne({ _id: req.body.orden, oculto: { $ne: true } }).select('referencia estadosProduccion').lean(),
+    Empleado.findOne({ _id: req.body.empleado, tercero: true }).select('nombre').lean(),
+  ]);
+  const ultimo = orden && historialProduccion(orden)[0];
+  if (!orden || !ultimo || ultimo.estado !== 'comenzado' || !empleado) {
+    avisar(req, 'error', !empleado ? 'Elegí un empleado tercero.' : 'Elegí una orden de fabricación en proceso.');
+    return volver();
+  }
+  const dolar = await cotizacionOficial();
+  await RegistroTercerizacion.create({
+    orden: orden._id,
+    ordenReferencia: orden.referencia || '',
+    empleado: empleado._id,
+    empleadoNombre: empleado.nombre || '',
+    precio,
+    cotizacionDolar: dolar ? dolar.venta : null,
+    fechaEstimada,
+    fechaFinalizacion: cierraTercerizacion(estado) ? new Date() : null,
+    estado,
+    nota: clip(req.body.nota, 4000),
+    creadoPor: String(req.session.user.id),
+  });
+  avisar(req, 'ok', 'Se agregó el registro de tercerización.');
+  return res.redirect('/produccion/tercerizacion');
+}));
+
+router.post('/produccion/tercerizacion/:id/campo', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    return res.status(403).json({ error: 'Solo Producción o un administrador puede editar.' });
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'El registro no existe.' });
+  }
+  const registro = await RegistroTercerizacion.findById(req.params.id);
+  if (!registro) return res.status(404).json({ error: 'El registro no existe.' });
+  if (cierraTercerizacion(registro.estado) && !esAdministrador(req.session.user)) {
+    return res.status(400).json({ error: 'Ese registro ya está cerrado y no se puede editar.' });
+  }
+  const campo = String(req.body.campo || '');
+  const valor = req.body.valor;
+  if (campo === 'orden') {
+    if (!mongoose.isValidObjectId(valor)) return res.status(400).json({ error: 'Elegí una orden de fabricación.' });
+    if (String(registro.orden) !== String(valor)) {
+      const orden = await OrdenManufactura.findOne({ _id: valor, oculto: { $ne: true } }).select('referencia estadosProduccion').lean();
+      const ultimo = orden && historialProduccion(orden)[0];
+      if (!orden || !ultimo || ultimo.estado !== 'comenzado') {
+        return res.status(400).json({ error: 'Elegí una orden de fabricación en proceso.' });
+      }
+      registro.orden = orden._id;
+      registro.ordenReferencia = orden.referencia || '';
+    }
+  } else if (campo === 'empleado') {
+    if (!mongoose.isValidObjectId(valor)) return res.status(400).json({ error: 'Elegí un empleado tercero.' });
+    const empleado = await Empleado.findOne({ _id: valor, tercero: true }).select('nombre').lean();
+    if (!empleado) return res.status(400).json({ error: 'Elegí un empleado tercero.' });
+    registro.empleado = empleado._id;
+    registro.empleadoNombre = empleado.nombre || '';
+  } else if (campo === 'precio') {
+    const precio = parsePrecio(valor);
+    if (precio == null) return res.status(400).json({ error: 'Escribí el precio acordado.' });
+    registro.precio = precio;
+  } else if (campo === 'dolar') {
+    const cotizacion = parsePrecio(valor);
+    if (cotizacion == null || cotizacion <= 0) return res.status(400).json({ error: 'Escribí la cotización del dólar.' });
+    registro.cotizacionDolar = cotizacion;
+  } else if (campo === 'dolares') {
+    const dolares = parsePrecio(valor);
+    if (dolares == null) return res.status(400).json({ error: 'Escribí el precio en dólares.' });
+    if (!registro.cotizacionDolar) return res.status(400).json({ error: 'Falta la cotización del dólar.' });
+    registro.precio = Math.round(dolares * registro.cotizacionDolar * 100) / 100;
+  } else if (campo === 'creacion') {
+    const fecha = instanteDia(valor);
+    if (!fecha) return res.status(400).json({ error: 'Elegí la fecha de creación.' });
+    registro.createdAt = fecha;
+  } else if (campo === 'estimada') {
+    const fecha = diaEstimado(valor);
+    if (!fecha) return res.status(400).json({ error: 'Elegí la fecha estimada de entrega.' });
+    registro.fechaEstimada = fecha;
+  } else if (campo === 'finalizacion') {
+    registro.fechaFinalizacion = valor ? instanteDia(valor) : null;
+    if (valor && !registro.fechaFinalizacion) return res.status(400).json({ error: 'Elegí la fecha de finalización.' });
+  } else if (campo === 'estado') {
+    if (!IDS_TERCERIZACION.has(valor)) return res.status(400).json({ error: 'Elegí un estado válido.' });
+    registro.estado = valor;
+    if (cierraTercerizacion(valor) && !registro.fechaFinalizacion) registro.fechaFinalizacion = new Date();
+  } else if (campo === 'nota') {
+    registro.nota = clip(valor, 4000);
+  } else {
+    return res.status(400).json({ error: 'Ese dato no se puede editar.' });
+  }
+  await registro.save();
+  return res.json({ ok: true });
+}));
+
+router.post('/produccion/tercerizacion/:id/nota', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede editar la nota.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const registro = await RegistroTercerizacion.findById(req.params.id);
+  if (!registro) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  if (cierraTercerizacion(registro.estado) && !esAdministrador(req.session.user)) {
+    avisar(req, 'error', 'Ese registro ya está cerrado y no se puede editar.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  registro.nota = clip(req.body.nota, 4000);
+  await registro.save();
+  avisar(req, 'ok', 'Se guardó la nota.');
+  return res.redirect('/produccion/tercerizacion');
+}));
+
+router.post('/produccion/tercerizacion/:id/estado', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede cambiar el estado.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const estado = IDS_TERCERIZACION.has(req.body.estado) ? req.body.estado : '';
+  if (!mongoose.isValidObjectId(req.params.id) || !estado) {
+    avisar(req, 'error', 'Elegí un estado válido.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const registro = await RegistroTercerizacion.findById(req.params.id);
+  if (!registro) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  if (cierraTercerizacion(registro.estado) && !esAdministrador(req.session.user)) {
+    avisar(req, 'error', 'Ese registro ya está cerrado y no se puede editar.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  registro.estado = estado;
+  if (cierraTercerizacion(estado) && !registro.fechaFinalizacion) registro.fechaFinalizacion = new Date();
+  await registro.save();
+  avisar(req, 'ok', 'Se actualizó el estado.');
+  return res.redirect('/produccion/tercerizacion');
+}));
+
+router.post('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede cargar la tercerización.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const valores = {};
+  for (let i = 0; i < ROLES_EMPLEADO.length; i += 1) {
+    const rol = ROLES_EMPLEADO[i];
+    const valor = parsePrecio(req.body[rol.id]);
+    if (valor == null) {
+      avisar(req, 'error', `Escribí el valor hora de ${rol.etiqueta}.`);
+      return res.redirect('/produccion/tercerizacion');
+    }
+    valores[rol.id] = valor;
+  }
+  await guardarValores('tercerizacion', valores);
+  avisar(req, 'ok', 'Se guardaron los valores de tercerización.');
+  return res.redirect('/produccion/tercerizacion');
+}));
+
+router.post('/produccion/actualizar', requireRol('produccion'), asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarOrdenes();
     avisar(req, 'ok', resumen.mensaje);
@@ -210,7 +975,149 @@ function volverOrdenes(req) {
   return `/produccion/ordenes${consulta ? `?${consulta}` : ''}`;
 }
 
-router.get('/produccion/ordenes', requireUser, asyncRoute(async (req, res) => {
+const ORDEN_VENTAS = {
+  numero: (venta) => venta.numero,
+  venta: (venta) => venta.ventaMs || 0,
+  entrega: (venta) => venta.entregaMs || 0,
+  vendedor: (venta) => venta.vendedor,
+  cliente: (venta) => venta.cliente,
+  titulo: (venta) => venta.titulo,
+  despacho: (venta) => venta.entregaEtiqueta,
+  costo: (venta) => (venta.costoManoObra == null ? null : venta.costoManoObra),
+};
+
+function compararVentas(col, dir) {
+  const leer = ORDEN_VENTAS[col];
+  const signo = dir === 'desc' ? -1 : 1;
+  return (a, b) => {
+    const va = leer(a);
+    const vb = leer(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * signo;
+    return String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true }) * signo;
+  };
+}
+
+async function costosDeVentas(numeros) {
+  const buscadas = new Set(numeros.map((numero) => String(numero || '').trim().toUpperCase()).filter(Boolean));
+  const sumas = new Map();
+  if (!buscadas.size) return sumas;
+  const ordenes = await OrdenManufactura.find({ origen: { $nin: ['', null] } }).select('_id origen').lean();
+  const idsPorVenta = new Map();
+  const ids = [];
+  ordenes.forEach((orden) => {
+    const exacta = String(orden.origen || '').trim().toUpperCase();
+    const claves = clavesOrigen(orden.origen).map((clave) => clave.toUpperCase());
+    const numero = buscadas.has(exacta) ? exacta : claves.find((clave) => buscadas.has(clave));
+    if (!numero) return;
+    const lista = idsPorVenta.get(numero) || [];
+    lista.push(String(orden._id));
+    idsPorVenta.set(numero, lista);
+    ids.push(orden._id);
+  });
+  const costos = await costosDeOrdenes(ids);
+  idsPorVenta.forEach((lista, numero) => {
+    let costo = 0;
+    let horas = 0;
+    const vistos = new Set();
+    lista.forEach((id) => {
+      if (vistos.has(id)) return;
+      vistos.add(id);
+      const dato = costos.get(id);
+      if (!dato) return;
+      costo += dato.costo;
+      horas += dato.horas;
+    });
+    if (costo || horas) sumas.set(numero, { costo: Math.round(costo * 100) / 100, horas });
+  });
+  return sumas;
+}
+
+function aplicarCostos(ventas, sumas) {
+  ventas.forEach((venta) => {
+    const dato = sumas.get(String(venta.numero || '').trim().toUpperCase());
+    venta.horasManoObra = dato ? dato.horas : 0;
+    venta.costoManoObra = dato && (dato.horas || dato.costo) ? dato.costo : null;
+  });
+}
+
+function textoVenta(venta) {
+  return fold([
+    venta.numero,
+    formatDia(venta.fechaVenta),
+    formatDia(venta.fechaEntrega),
+    venta.vendedor,
+    venta.cliente,
+    venta.titulo,
+    venta.estadoEtiqueta,
+    venta.entregaEtiqueta,
+  ].filter((parte) => parte != null && String(parte).trim()).join(' '));
+}
+
+router.post('/produccion/ventas/actualizar', requireRol('produccion'), (req, res) => {
+  olvidarVentas();
+  return res.redirect('/produccion/ventas');
+});
+
+router.get('/produccion/ventas', requireRol('produccion'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const col = Object.prototype.hasOwnProperty.call(ORDEN_VENTAS, req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  let aviso = '';
+  let ventas = [];
+  try {
+    ventas = await leerVentas();
+  } catch (err) {
+    aviso = err.status ? err.message : 'No se pudieron leer las órdenes de venta.';
+  }
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  let lista = ventas.filter((venta) => venta.estado === 'sale' && terminos.every((termino) => textoVenta(venta).includes(termino)));
+  const total = lista.length;
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  if (col === 'costo') {
+    aplicarCostos(lista, await costosDeVentas(lista.map((venta) => venta.numero)));
+    lista.sort(compararVentas(col, dir));
+    lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  } else {
+    lista.sort(compararVentas(col || 'numero', col ? dir : 'desc'));
+    lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+    aplicarCostos(lista, await costosDeVentas(lista.map((venta) => venta.numero)));
+  }
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/produccion/ventas?${params}`;
+  };
+  const extra = {};
+  if (col) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  res.render('ventas', {
+    title: 'Órdenes de venta',
+    seccion: 'produccion',
+    ventas: lista,
+    q,
+    col,
+    dir: col ? dir : 'desc',
+    aviso,
+    total,
+    pagina,
+    paginas,
+    hrefColumna,
+    paginacion: paginar(pagina, paginas, q, extra),
+    claseCuerpo: 'lista-fit',
+  });
+}));
+
+router.get('/produccion/ordenes', requireRol('produccion'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const verOcultos = String(req.query.ocultos || '') === '1';
   const filtro = filtroOrdenes(q);
@@ -225,6 +1132,14 @@ router.get('/produccion/ordenes', requireUser, asyncRoute(async (req, res) => {
     .lean();
   ordenes.forEach((orden) => {
     orden.urlLista = urlBom(orden.bomId);
+    const ultimo = historialProduccion(orden)[0];
+    orden.estadoActual = ultimo ? ultimo.estado : '';
+  });
+  const costos = await costosDeOrdenes(ordenes.map((orden) => orden._id));
+  ordenes.forEach((orden) => {
+    const dato = costos.get(String(orden._id));
+    orden.horasManoObra = dato ? dato.horas : 0;
+    orden.costoManoObra = dato && (dato.horas || dato.costo) ? dato.costo : null;
   });
   res.render('ordenes', {
     title: 'O. Manufactura',
@@ -236,11 +1151,48 @@ router.get('/produccion/ordenes', requireUser, asyncRoute(async (req, res) => {
     pagina,
     paginas,
     paginacion: paginar(pagina, paginas, q, verOcultos ? { ocultos: '1' } : null),
+    estadosProduccion: ESTADOS_PRODUCCION,
     claseCuerpo: 'lista-fit',
   });
 }));
 
-router.post('/produccion/ordenes/:id/ocultar', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/estado', requireRol('produccion'), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const usuario = req.session.user;
+  if (!usuario || (usuario.nivel !== 'produccion' && usuario.nivel !== 'administrador')) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede agregar un estado.');
+    return res.redirect(`/produccion/ordenes/${req.params.id}`);
+  }
+  const estado = IDS_ESTADO.has(req.body.estado) ? req.body.estado : '';
+  if (!estado) {
+    avisar(req, 'error', 'Elegí un estado de producción.');
+    return res.redirect(`/produccion/ordenes/${req.params.id}`);
+  }
+  const autor = req.session.user || {};
+  const resultado = await OrdenManufactura.updateOne(
+    { _id: req.params.id },
+    {
+      $push: {
+        estadosProduccion: {
+          estado,
+          autor: autor.id || null,
+          autorNombre: autor.nombre || autor.email || '',
+          autorAvatar: autor.avatar || '',
+          creadoEn: new Date(),
+        },
+      },
+    }
+  );
+  if (!resultado.matchedCount) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  avisar(req, 'ok', 'Se agregó el estado de producción.');
+  return res.redirect(`/produccion/ordenes/${req.params.id}`);
+}));
+
+router.post('/produccion/ordenes/:id/ocultar', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -254,7 +1206,130 @@ router.post('/produccion/ordenes/:id/ocultar', requireUser, asyncRoute(async (re
   return res.redirect(volverOrdenes(req));
 }));
 
-router.get('/produccion/cortes', requireUser, asyncRoute(async (req, res) => {
+const ORDEN_CORTES = {
+  usuario: (corte) => corte.autorNombre || '',
+  origen: (corte) => (corte.orden && corte.orden.origen) || '',
+  orden: (corte) => (corte.orden && corte.orden.referencia) || '',
+  nombre: (corte) => corte.nombre || '',
+  creacion: (corte) => (corte.createdAt ? new Date(corte.createdAt).getTime() : null),
+  proveedor: (corte) => corte.proveedor || '',
+  compra: (corte) => (corte.fechaCompra ? new Date(corte.fechaCompra).getTime() : null),
+  esperada: (corte) => (corte.fechaEsperada ? new Date(corte.fechaEsperada).getTime() : null),
+};
+
+function presentarAutor(corte) {
+  const usuario = corte.autor && typeof corte.autor === 'object' ? corte.autor : null;
+  const nombre = usuario ? (usuario.nombre || usuario.email || '') : '';
+  corte.autorNombre = nombre;
+  corte.autorFoto = usuario && usuario.avatar ? usuario.avatar : '';
+  corte.autorInicial = nombre ? nombre.charAt(0).toUpperCase() : '';
+}
+
+async function presentarAutoresPorId(lista, campo) {
+  const ids = [...new Set(lista.map((item) => String(item[campo] || '')).filter((id) => mongoose.isValidObjectId(id)))];
+  const usuarios = ids.length
+    ? await User.find({ _id: { $in: ids } }).select('nombre email avatar').lean()
+    : [];
+  const mapa = new Map(usuarios.map((usuario) => [String(usuario._id), usuario]));
+  lista.forEach((item) => {
+    const usuario = mapa.get(String(item[campo] || ''));
+    const nombre = usuario ? (usuario.nombre || usuario.email || '') : '';
+    item.autorNombre = nombre;
+    item.autorFoto = usuario && usuario.avatar ? usuario.avatar : '';
+    item.autorInicial = nombre ? nombre.charAt(0).toUpperCase() : '';
+  });
+}
+
+function compararCortes(col, dir) {
+  const valor = ORDEN_CORTES[col];
+  const factor = dir === 'desc' ? -1 : 1;
+  return (a, b) => {
+    const va = valor(a);
+    const vb = valor(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    const cmp = typeof va === 'number'
+      ? va - vb
+      : String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
+    return cmp * factor;
+  };
+}
+
+async function completarAutores() {
+  const sinAutor = await Corte.find({ $or: [{ autor: null }, { autor: { $exists: false } }] }).select('_id').lean();
+  if (!sinAutor.length) return;
+  const ids = sinAutor.map((corte) => corte._id);
+  const avisos = await Notificacion.find({ corte: { $in: ids } }).select('corte autorEmail').lean();
+  const emailPorCorte = new Map();
+  for (const aviso of avisos) {
+    const email = String(aviso.autorEmail || '').trim().toLowerCase();
+    if (email && aviso.corte) emailPorCorte.set(String(aviso.corte), email);
+  }
+  const huerfanos = ids.filter((id) => !emailPorCorte.has(String(id)));
+  if (huerfanos.length) {
+    const distintos = await Notificacion.distinct('autorEmail');
+    const unicos = [...new Set(distintos.map((email) => String(email || '').trim().toLowerCase()).filter(Boolean))];
+    if (unicos.length === 1) {
+      for (const id of huerfanos) emailPorCorte.set(String(id), unicos[0]);
+    }
+  }
+  const emails = [...new Set(emailPorCorte.values())];
+  if (!emails.length) return;
+  const usuarios = await User.find({ email: { $in: emails } }).select('_id email').lean();
+  const porEmail = new Map(usuarios.map((usuario) => [usuario.email, usuario._id]));
+  const ops = [];
+  for (const [corteId, email] of emailPorCorte) {
+    const autor = porEmail.get(email);
+    if (!autor) continue;
+    ops.push({
+      updateOne: {
+        filter: { _id: corteId, $or: [{ autor: null }, { autor: { $exists: false } }] },
+        update: { $set: { autor } },
+      },
+    });
+  }
+  if (ops.length) await Corte.bulkWrite(ops);
+}
+
+async function asignarUrlOrigen(cortes) {
+  const lista = cortes || [];
+  for (const corte of lista) {
+    if (corte.orden && typeof corte.orden === 'object') corte.orden.urlOrigen = '';
+  }
+  const grupos = lista.filter((corte) => corte.orden && typeof corte.orden === 'object' && String(corte.orden.origen || '').trim());
+  if (!grupos.length) return;
+  try {
+    const uid = await sesion();
+    const claves = [...new Set(grupos.flatMap((corte) => clavesOrigen(corte.orden.origen)))];
+    const mapa = new Map();
+    for (let i = 0; i < claves.length; i += 40) {
+      const grupo = claves.slice(i, i + 40);
+      const dominio = [];
+      for (let n = 1; n < grupo.length; n += 1) dominio.push('|');
+      for (const nombre of grupo) dominio.push(['name', '=ilike', nombre]);
+      const pedidos = await ejecutar(uid, 'sale.order', 'search_read', [dominio], {
+        fields: ['id', 'name'],
+        limit: grupo.length,
+      });
+      for (const pedido of pedidos) mapa.set(String(pedido.name || '').trim().toUpperCase(), pedido.id);
+    }
+    for (const corte of grupos) {
+      let ventaId = 0;
+      for (const clave of clavesOrigen(corte.orden.origen)) {
+        ventaId = mapa.get(clave.toUpperCase()) || 0;
+        if (ventaId) break;
+      }
+      corte.orden.urlOrigen = ventaId ? urlVenta(ventaId) : '';
+    }
+  } catch (err) {
+    for (const corte of grupos) corte.orden.urlOrigen = '';
+  }
+}
+
+router.get('/produccion/cortes', requireRol('produccion'), asyncRoute(async (req, res) => {
   await completarTextosPendientes();
   const vinculados = await Corte.find({ ordenCompra: { $nin: ['', null] } }).populate('orden').lean();
   if (vinculados.length) await aplicarRecibidas(vinculados);
@@ -265,32 +1340,116 @@ router.get('/produccion/cortes', requireUser, asyncRoute(async (req, res) => {
     return [{ updateOne: { filter: { _id: corte._id }, update: { $set: { textoFold: texto } } } }];
   });
   if (textos.length) await Corte.bulkWrite(textos);
+  await completarAutores();
   const q = String(req.query.q || '');
+  const col = Object.prototype.hasOwnProperty.call(ORDEN_CORTES, req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
   const filtro = filtroOrdenes(q);
   const total = await Corte.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const cortes = await Corte.find(filtro)
-    .sort({ numero: -1 })
-    .skip((pagina - 1) * PAGE_SIZE)
-    .limit(PAGE_SIZE)
-    .populate('orden')
-    .lean();
+  let cortes;
+  if (col) {
+    cortes = await Corte.find(filtro).populate('orden').populate('autor', 'nombre email avatar').lean();
+    cortes.forEach(presentarAutor);
+    cortes.sort(compararCortes(col, dir));
+    cortes = cortes.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  } else {
+    cortes = await Corte.find(filtro)
+      .sort({ numero: -1 })
+      .skip((pagina - 1) * PAGE_SIZE)
+      .limit(PAGE_SIZE)
+      .populate('orden')
+      .populate('autor', 'nombre email avatar')
+      .lean();
+    cortes.forEach(presentarAutor);
+  }
   cortes.forEach(pintar);
   await asignarUrlCompra(cortes);
+  await asignarUrlOrigen(cortes);
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/produccion/cortes?${params}`;
+  };
   res.render('cortes', {
     title: 'Cortes',
     seccion: 'produccion',
     cortes,
     q,
+    col,
+    dir,
+    hrefColumna,
     total,
     pagina,
     paginas,
-    paginacion: paginar(pagina, paginas, q),
+    paginacion: paginar(pagina, paginas, q, col ? { col, dir } : null),
+    corteMarcado: mongoose.isValidObjectId(req.query.corte) ? String(req.query.corte) : '',
   });
 }));
 
-router.get('/produccion/ordenes/:id', requireUser, asyncRoute(async (req, res) => {
+router.get('/produccion/documentos', requireRol('produccion'), asyncRoute(async (req, res) => {
+  const todos = await Documento.find().populate('orden').lean();
+  const usuario = req.session.user;
+  const ops = todos.flatMap((doc) => {
+    const texto = textoDocumento(doc, ordenVisible(doc));
+    if (texto === (doc.textoFold || '')) return [];
+    return [{ updateOne: { filter: { _id: doc._id }, update: { $set: { textoFold: texto } } } }];
+  });
+  if (ops.length) await Documento.bulkWrite(ops);
+  const q = String(req.query.q || '');
+  const columnasDoc = new Set(['usuario', 'origen', 'orden', 'nombre', 'creacion']);
+  const col = columnasDoc.has(req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
+  const filtro = filtroOrdenes(q);
+  const total = await Documento.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  let documentos;
+  if (col) {
+    documentos = await Documento.find(filtro).populate('orden').lean();
+    await presentarAutoresPorId(documentos, 'creadoPor');
+    documentos.sort(compararCortes(col, dir));
+    documentos = documentos.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  } else {
+    documentos = await Documento.find(filtro)
+      .sort({ numero: -1 })
+      .skip((pagina - 1) * PAGE_SIZE)
+      .limit(PAGE_SIZE)
+      .populate('orden')
+      .lean();
+    await presentarAutoresPorId(documentos, 'creadoPor');
+  }
+  documentos.forEach((doc) => {
+    doc.puedeCambiar = puedeCambiarDocumento(usuario, doc);
+  });
+  await asignarUrlOrigen(documentos);
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/produccion/documentos?${params}`;
+  };
+  res.render('documentos', {
+    title: 'Documentos',
+    seccion: 'produccion',
+    documentos,
+    q,
+    col,
+    dir,
+    hrefColumna,
+    total,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, col ? { col, dir } : null),
+    documentoMarcado: mongoose.isValidObjectId(req.query.documento) ? String(req.query.documento) : '',
+  });
+}));
+
+router.get('/produccion/ordenes/:id', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -301,7 +1460,7 @@ router.get('/produccion/ordenes/:id', requireUser, asyncRoute(async (req, res) =
   return mostrarOrden(res, orden);
 }));
 
-router.post('/produccion/ordenes/:id/cortes', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -329,9 +1488,16 @@ router.post('/produccion/ordenes/:id/cortes', requireUser, asyncRoute(async (req
     link,
     nombre,
     cantidad: cantidadCorte(form.cantidad),
+    autor: req.session.user.id,
   });
   await Corte.updateOne({ _id: creado._id }, {
     $set: { textoFold: textoCorte(creado.toObject(), orden) },
+  });
+  await notificarCorteNuevo({
+    autor: req.session.user,
+    titulo: nombre,
+    ordenId: orden._id,
+    corteId: creado._id,
   });
   avisar(req, 'ok', nombre
     ? 'Se agregó el corte. El nombre del archivo se leyó desde Drive.'
@@ -348,7 +1514,7 @@ async function cargarCorte(req, res) {
   return { orden, corte };
 }
 
-router.get('/produccion/ordenes/:id/documentos/nuevo', requireUser, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -365,7 +1531,7 @@ router.get('/produccion/ordenes/:id/documentos/nuevo', requireUser, asyncRoute(a
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -388,7 +1554,7 @@ router.post('/produccion/ordenes/:id/documentos', requireUser, asyncRoute(async 
   const nombre = clip(await nombreDesdeDrive(link), 300);
   const ultimo = await Documento.findOne().sort({ numero: -1 }).select('numero').lean();
   const numero = (ultimo && ultimo.numero || 0) + 1;
-  await Documento.create({
+  const datosDoc = {
     numero,
     orden: orden._id,
     link,
@@ -403,6 +1569,20 @@ router.post('/produccion/ordenes/:id/documentos', requireUser, asyncRoute(async 
     produccion: borrador.produccion,
     calidad: borrador.calidad,
     ingenieria: borrador.ingenieria,
+  };
+  datosDoc.textoFold = textoDocumento(datosDoc, orden);
+  const creadoDoc = await Documento.create(datosDoc);
+  await notificarDocumentoNuevo({
+    autor: req.session.user,
+    titulo: nombre,
+    ordenId: orden._id,
+    documentoId: creadoDoc._id,
+    areas: {
+      compras: datosDoc.compras,
+      produccion: datosDoc.produccion,
+      calidad: datosDoc.calidad,
+      ingenieria: datosDoc.ingenieria,
+    },
   });
   avisar(req, 'ok', nombre
     ? 'Se agregó el documento. El nombre del archivo se leyó desde Drive.'
@@ -419,7 +1599,7 @@ async function cargarDocumento(req) {
   return { orden, documento };
 }
 
-router.get('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion'), asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
   const puede = puedeCambiarDocumento(req.session.user, datos.documento);
@@ -434,7 +1614,7 @@ router.get('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute(
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion'), asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
   if (!puedeCambiarDocumento(req.session.user, datos.documento)) {
@@ -456,25 +1636,25 @@ router.post('/produccion/ordenes/:id/documentos/:docId', requireUser, asyncRoute
     });
   }
   const nombre = clip(await nombreDesdeDrive(link), 300);
-  await Documento.updateOne({ _id: datos.documento._id }, {
-    $set: {
-      link,
-      nombre,
-      porcentajeCompras: borrador.porcentajeCompras,
-      porcentajeProduccion: borrador.porcentajeProduccion,
-      porcentajeCalidad: borrador.porcentajeCalidad,
-      porcentajeIngenieria: borrador.porcentajeIngenieria,
-      compras: borrador.compras,
-      produccion: borrador.produccion,
-      calidad: borrador.calidad,
-      ingenieria: borrador.ingenieria,
-    },
-  });
+  const cambios = {
+    link,
+    nombre,
+    porcentajeCompras: borrador.porcentajeCompras,
+    porcentajeProduccion: borrador.porcentajeProduccion,
+    porcentajeCalidad: borrador.porcentajeCalidad,
+    porcentajeIngenieria: borrador.porcentajeIngenieria,
+    compras: borrador.compras,
+    produccion: borrador.produccion,
+    calidad: borrador.calidad,
+    ingenieria: borrador.ingenieria,
+  };
+  cambios.textoFold = textoDocumento({ ...datos.documento, ...cambios }, datos.orden);
+  await Documento.updateOne({ _id: datos.documento._id }, { $set: cambios });
   avisar(req, 'ok', 'Se actualizó el documento.');
   return res.redirect(`/produccion/ordenes/${datos.orden._id}`);
 }));
 
-router.get('/produccion/ordenes/:id/cortes/nuevo', requireUser, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -490,7 +1670,7 @@ router.get('/produccion/ordenes/:id/cortes/nuevo', requireUser, asyncRoute(async
   });
 }));
 
-router.get('/produccion/ordenes/:id/cortes/:corteId', requireUser, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   await aplicarRecibidas([datos.corte], datos.orden);
@@ -502,7 +1682,7 @@ router.get('/produccion/ordenes/:id/cortes/:corteId', requireUser, asyncRoute(as
   });
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   const cantidad = cantidadCorte(req.body.cantidad);
@@ -577,7 +1757,7 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireUser, asyncRoute(a
   return res.redirect(`/produccion/ordenes/${datos.orden._id}/cortes/${datos.corte._id}`);
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireUser, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireRol('produccion'), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   if (datos.corte.confirmada) {

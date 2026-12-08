@@ -1,0 +1,66 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Sensores</h1>
+    <p class="ayuda"><%= catalogo %> en el catálogo de sensores y solenoides.</p>
+  </div>
+</div>
+
+<section class="panel carga">
+  <h2>Cargar o actualizar desde Excel</h2>
+  <p class="ayuda">Subí el archivo sensores y solenoides. La primera fila es la cabecera. El grupo y la descripción se completan hacia abajo dentro de cada grupo. Se actualizan los que comparten grupo e id y se agregan los nuevos.</p>
+  <form method="post" action="/administrador/sensores/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los sensores que no figuren en el Excel. ¿Continuar?')) return false;">
+    <label class="archivo">Archivo
+      <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="reemplazar" value="1">
+      Reemplazar el catálogo (borra los que no estén en el archivo)
+    </label>
+    <div class="acciones-top">
+      <button class="primario" type="submit">Cargar Excel</button>
+      <a class="boton" href="/administrador/sensores/descargar">Descargar Excel</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/administrador/sensores">
+    <input type="search" name="q" value="<%= q %>" placeholder="grupo+sensor" aria-label="Filtrar sensores">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/administrador/sensores">Limpiar</a><% } %>
+  </form>
+  <p class="meta"><%= total %> resultado<%= total === 1 ? '' : 's' %><% if (q) { %> para «<%= q %>»<% } %>. Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <% columnas.forEach(function (col) { %>
+            <th><%= col %></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!sensores.length) { %>
+          <tr>
+            <td colspan="<%= columnas.length || 1 %>" class="vacio">
+              <%= catalogo ? 'Ningún sensor coincide con la búsqueda.' : 'El catálogo está vacío. Subí un Excel.' %>
+            </td>
+          </tr>
+        <% } %>
+        <% sensores.forEach(function (p, i) { %>
+          <% const valores = {}; (p.campos || []).forEach(function (campo) { valores[campo.nombre] = campo.valor; }); %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <% columnas.forEach(function (col) { %>
+              <td><%= valores[col] || '—' %></td>
+            <% }) %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

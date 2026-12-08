@@ -1,0 +1,60 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= oportunidad.nombre || 'Oportunidad' %></h1>
+    <p class="ayuda"><%= oportunidad.etapa || 'Sin etapa' %><% if (oportunidad.cliente) { %> · <%= oportunidad.cliente %><% } %></p>
+  </div>
+  <a class="boton" href="/ventas/crm">Volver al tablero</a>
+</div>
+<form class="panel carga" method="post" action="/ventas/crm/<%= oportunidad.odooId %>">
+  <div class="ficha">
+    <label class="ancho">Oportunidad
+      <input type="text" name="nombre" required maxlength="200" value="<%= oportunidad.nombre %>">
+    </label>
+    <label class="ancho busca">Cliente
+      <input type="text" name="cliente" value="<%= oportunidad.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad">
+      <input type="hidden" name="clienteId" value="">
+    </label>
+    <label>Contacto
+      <input type="text" name="contacto" maxlength="120" value="<%= oportunidad.contacto %>">
+    </label>
+    <label>Email
+      <input type="text" name="email" maxlength="160" value="<%= oportunidad.email %>">
+    </label>
+    <label>Teléfono
+      <input type="text" name="telefono" maxlength="60" value="<%= oportunidad.telefono %>">
+    </label>
+    <label>Ingreso esperado
+      <input type="text" name="ingreso" inputmode="decimal" value="<%= oportunidad.ingreso ? formatPrecio(oportunidad.ingreso) : '' %>">
+    </label>
+    <label>Probabilidad
+      <input type="text" name="probabilidad" inputmode="decimal" value="<%= oportunidad.probabilidad || '' %>">
+    </label>
+    <label>Etapa
+      <select name="etapa">
+        <% etapas.forEach(function (etapa) { %>
+          <option value="<%= etapa.odooId %>" <%= etapa.odooId === oportunidad.etapaId ? 'selected' : '' %>><%= etapa.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Prioridad
+      <select name="prioridad">
+        <option value="0" <%= oportunidad.prioridad === '0' ? 'selected' : '' %>>Baja</option>
+        <option value="1" <%= oportunidad.prioridad === '1' ? 'selected' : '' %>>Media</option>
+        <option value="2" <%= oportunidad.prioridad === '2' ? 'selected' : '' %>>Alta</option>
+        <option value="3" <%= oportunidad.prioridad === '3' ? 'selected' : '' %>>Muy alta</option>
+      </select>
+    </label>
+    <label>Vendedor
+      <select name="vendedor">
+        <option value="">—</option>
+        <% vendedores.forEach(function (usuario) { %>
+          <option value="<%= usuario.id %>" <%= usuario.id === oportunidad.vendedorId ? 'selected' : '' %>><%= usuario.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+  </div>
+  <button class="primario" type="submit">Guardar</button>
+</form>
+<script src="/js/proveedores.js?v=2"></script>
+<%- include('partials/footer') %>

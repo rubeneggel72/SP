@@ -19,7 +19,7 @@ root.addEventListener('dblclick', async (event) => {
       return;
     }
     if (window.opener && !window.opener.closed) {
-      window.opener.postMessage({ type: 'sputnik-item', item: data.item }, window.location.origin);
+      window.opener.postMessage({ type: 'sputnik-item', item: data.item, actividad: data.actividad || null }, window.location.origin);
       aviso.textContent = `Se agregó ${data.item.nombre || data.item.modelo || 'el producto'}.`;
     } else {
       aviso.textContent = 'Se guardó en la cotización. Volvé a esa ventana y actualizala.';

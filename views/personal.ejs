@@ -1,0 +1,89 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Personal</h1>
+    <p class="ayuda"><%= empleados.length %> <%= empleados.length === 1 ? 'empleado' : 'empleados' %>.</p>
+  </div>
+  <% if (puedeEditar && empleados.length) { %>
+    <button class="primario" type="submit" form="personal-lista">Guardar</button>
+  <% } %>
+</div>
+
+<section class="panel tabla-panel">
+  <% if (puedeCargar) { %>
+    <form class="estado-form" method="post" action="/produccion/personal">
+      <input type="text" name="nombre" maxlength="120" required placeholder="Nombre completo" aria-label="Nombre completo">
+      <select name="rol" required aria-label="Rol">
+        <option value="">Rol</option>
+        <% rolesEmpleado.forEach(function (rol) { %>
+          <option value="<%= rol.id %>"><%= rol.etiqueta %></option>
+        <% }) %>
+      </select>
+      <label class="check">
+        <input type="checkbox" name="tercero" value="1">
+        Es un tercero
+      </label>
+      <button class="primario" type="submit">Agregar empleado</button>
+    </form>
+  <% } %>
+  <% if (puedeEditar) { %>
+    <form id="personal-lista" method="post" action="/produccion/personal/guardar"></form>
+  <% } %>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nombre completo</th>
+          <th>Rol</th>
+          <th>Tercero</th>
+          <% if (puedeEditar) { %><th></th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!empleados.length) { %>
+          <tr>
+            <td colspan="<%= puedeEditar ? 4 : 3 %>" class="vacio">Todavía no hay empleados.</td>
+          </tr>
+        <% } %>
+        <% empleados.forEach(function (empleado, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <% if (puedeEditar) { %>
+              <td>
+                <input form="personal-lista" type="hidden" name="ids" value="<%= empleado._id %>">
+                <input form="personal-lista" type="text" name="nombre" maxlength="120" required value="<%= empleado.nombre %>" aria-label="Nombre de <%= empleado.nombre %>">
+              </td>
+              <td>
+                <select form="personal-lista" class="personal-rol" name="rol" aria-label="Rol de <%= empleado.nombre %>">
+                  <option value="">Sin rol</option>
+                  <% rolesEmpleado.forEach(function (rol) { %>
+                    <option value="<%= rol.id %>" <%= empleado.rol === rol.id ? 'selected' : '' %>><%= rol.etiqueta %></option>
+                  <% }) %>
+                </select>
+              </td>
+              <td>
+                <label class="check">
+                  <input form="personal-lista" type="checkbox" name="tercero" value="<%= empleado._id %>" <%= empleado.tercero ? 'checked' : '' %> aria-label="Tercero <%= empleado.nombre %>">
+                  Es un tercero
+                </label>
+              </td>
+              <td class="acciones ancha">
+                <form id="borrar-<%= empleado._id %>" method="post" action="/produccion/personal/<%= empleado._id %>/borrar"></form>
+                <button form="borrar-<%= empleado._id %>" class="boton borrar" type="submit">Borrar</button>
+              </td>
+            <% } else { %>
+              <td><%= empleado.nombre %></td>
+              <td><%= (rolesEmpleado.find(function (rol) { return rol.id === empleado.rol; }) || {}).etiqueta || '—' %></td>
+              <td>
+                <label class="check">
+                  <input type="checkbox" <%= empleado.tercero ? 'checked' : '' %> disabled aria-label="Tercero <%= empleado.nombre %>">
+                  Es un tercero
+                </label>
+              </td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<%- include('partials/footer') %>

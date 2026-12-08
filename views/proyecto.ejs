@@ -1,0 +1,166 @@
+<%- include('partials/header', { claseCuerpo: 'proyectos' }) %>
+<div class="encabezado crm-encabezado">
+  <h1><%= proyecto.nombre || 'Proyecto' %></h1>
+  <p class="ayuda"><%= total %> <%= total === 1 ? 'tarea' : 'tareas' %>.</p>
+  <input type="search" id="filtro-kanban" data-filtro-kanban placeholder="Buscar tarea" aria-label="Buscar tareas">
+  <a class="boton" href="/proyectos">Volver</a>
+  <form method="post" action="/proyectos/actualizar">
+    <input type="hidden" name="volver" value="/proyectos/<%= proyecto.odooId %>">
+    <button class="boton" type="submit">Actualizar</button>
+  </form>
+</div>
+<details class="panel carga proyecto-editar">
+  <summary>Editar proyecto</summary>
+  <form method="post" action="/proyectos/<%= proyecto.odooId %>/guardar">
+    <div class="ficha">
+      <label class="ancho">Nombre
+        <input type="text" name="nombre" required maxlength="200" value="<%= proyecto.nombre %>">
+      </label>
+      <label class="ancho busca">Cliente
+        <input type="text" name="cliente" value="<%= proyecto.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad">
+        <input type="hidden" name="clienteId" value="<%= proyecto.clienteId || '' %>">
+      </label>
+      <label>Responsable
+        <select name="responsable">
+          <option value="">—</option>
+          <% usuarios.forEach(function (usuario) { %>
+            <option value="<%= usuario.id %>" <%= usuario.id === proyecto.responsableId ? 'selected' : '' %>><%= usuario.nombre %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>Etapa
+        <select name="etapa">
+          <% etapasProyecto.forEach(function (etapa) { %>
+            <option value="<%= etapa.odooId %>" <%= etapa.odooId === proyecto.etapaId ? 'selected' : '' %>><%= etapa.nombre %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>Inicio
+        <input type="date" name="inicio" value="<%= proyecto.inicio || '' %>">
+      </label>
+      <label>Fin
+        <input type="date" name="fin" value="<%= proyecto.fin || '' %>">
+      </label>
+    </div>
+    <button class="primario" type="submit">Guardar en Odoo</button>
+  </form>
+</details>
+<div class="kanban" data-api="/proyectos/tareas">
+  <% columnas.forEach(function (columna) { %>
+    <section class="kanban-col" data-etapa="<%= columna.odooId %>">
+      <header>
+        <div>
+          <strong><%= columna.nombre %></strong>
+          <span class="kanban-cuenta"><%= columna.total %></span>
+          <button type="button" class="kanban-mas" aria-label="Agregar en <%= columna.nombre %>">+</button>
+        </div>
+        <div class="kanban-barra" aria-hidden="true">
+          <i class="en-curso" data-estado="01_in_progress" style="width:<%= columna.barra['01_in_progress'] || 0 %>%"></i>
+          <i class="aprobada" data-estado="03_approved" style="width:<%= columna.barra['03_approved'] || 0 %>%"></i>
+          <i class="terminada" data-estado="1_done" style="width:<%= columna.barra['1_done'] || 0 %>%"></i>
+          <i class="cambios" data-estado="02_changes_requested" style="width:<%= columna.barra['02_changes_requested'] || 0 %>%"></i>
+          <i class="espera" data-estado="04_waiting_normal" style="width:<%= columna.barra['04_waiting_normal'] || 0 %>%"></i>
+          <i class="cancelada" data-estado="1_canceled" style="width:<%= columna.barra['1_canceled'] || 0 %>%"></i>
+        </div>
+      </header>
+      <form class="kanban-nueva" hidden method="post" action="/proyectos/<%= proyecto.odooId %>/tareas">
+        <input type="hidden" name="etapa" value="<%= columna.odooId %>">
+        <input type="text" name="nombre" required maxlength="200" aria-label="Nombre" autocomplete="off">
+        <button class="boton" type="submit">Agregar</button>
+      </form>
+      <div class="kanban-lista">
+        <% columna.tarjetas.forEach(function (tarea) { %>
+          <article class="kanban-card" draggable="true" tabindex="0" data-id="<%= tarea.odooId %>" data-actividad="<%= tarea.estado %>" data-texto="<%= tarea.texto %>">
+            <span class="kanban-titulo"><%= tarea.nombre || 'Sin nombre' %></span>
+            <% if (tarea.cliente) { %><div class="kanban-cliente"><%= tarea.cliente %></div><% } %>
+            <% if (tarea.limite) { %><div class="kanban-cliente"><%= diaVisible(tarea.limite) %></div><% } %>
+            <footer>
+              <button type="button" class="tarea-editar" data-id="<%= tarea.odooId %>" data-nombre="<%= tarea.nombre %>" data-limite="<%= tarea.limite || '' %>" data-prioridad="<%= tarea.prioridad || '0' %>" data-etapa="<%= tarea.etapaId || '' %>" data-responsable="<%= tarea.responsableId || '' %>">Editar</button>
+              <span class="estrellas" aria-label="Prioridad">
+                <% [1, 2, 3].forEach(function (nivel) { %>
+                  <button type="button" data-prioridad="<%= nivel %>" class="<%= Number(tarea.prioridad) >= nivel ? 'llena' : '' %>" aria-label="Prioridad <%= nivel %>">★</button>
+                <% }) %>
+              </span>
+              <% if (tarea.tieneAvatar) { %>
+                <img class="avatar" src="/compras/avatar/<%= tarea.responsableId %>" alt="" title="<%= tarea.responsable %>">
+              <% } else if (tarea.responsable) { %>
+                <span class="avatar avatar-vacio" title="<%= tarea.responsable %>"><%= tarea.responsable.charAt(0).toUpperCase() %></span>
+              <% } %>
+            </footer>
+          </article>
+        <% }) %>
+      </div>
+    </section>
+  <% }) %>
+</div>
+<dialog id="dlg-tarea" class="panel">
+  <form id="form-tarea" method="post" action="">
+    <h2>Editar tarea</h2>
+    <div class="ficha">
+      <label class="ancho">Nombre
+        <input type="text" name="nombre" required maxlength="200">
+      </label>
+      <label>Fecha límite
+        <input type="date" name="limite">
+      </label>
+      <label>Prioridad
+        <select name="prioridad">
+          <option value="0">Baja</option>
+          <option value="1">Media</option>
+          <option value="2">Alta</option>
+          <option value="3">Muy alta</option>
+        </select>
+      </label>
+      <label>Etapa
+        <select name="etapa">
+          <% columnas.forEach(function (columna) { %>
+            <option value="<%= columna.odooId %>"><%= columna.nombre %></option>
+          <% }) %>
+        </select>
+      </label>
+      <label>Responsable
+        <select name="responsable">
+          <option value="">—</option>
+          <% usuarios.forEach(function (usuario) { %>
+            <option value="<%= usuario.id %>"><%= usuario.nombre %></option>
+          <% }) %>
+        </select>
+      </label>
+    </div>
+    <div class="acciones-top">
+      <button class="primario" type="submit">Guardar en Odoo</button>
+      <button class="boton" type="button" id="cerrar-tarea">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<script src="/js/crm.js?v=6"></script>
+<script src="/js/proveedores.js?v=2"></script>
+<script>
+  const dialogo = document.getElementById('dlg-tarea');
+  const formulario = document.getElementById('form-tarea');
+  function asegurarOpcion(select, valor, texto) {
+    if (!valor || [...select.options].some((opcion) => opcion.value === valor)) return;
+    const extra = document.createElement('option');
+    extra.value = valor;
+    extra.textContent = texto;
+    select.appendChild(extra);
+  }
+  document.querySelectorAll('.tarea-editar').forEach((boton) => {
+    boton.addEventListener('mousedown', (event) => event.stopPropagation());
+    boton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      formulario.action = '/proyectos/tareas/' + boton.dataset.id + '/guardar';
+      formulario.nombre.value = boton.dataset.nombre || '';
+      formulario.limite.value = boton.dataset.limite || '';
+      formulario.prioridad.value = boton.dataset.prioridad || '0';
+      asegurarOpcion(formulario.etapa, boton.dataset.etapa, 'Etapa actual');
+      asegurarOpcion(formulario.responsable, boton.dataset.responsable, 'Responsable actual');
+      formulario.etapa.value = boton.dataset.etapa || '';
+      formulario.responsable.value = boton.dataset.responsable || '';
+      dialogo.showModal();
+    });
+  });
+  document.getElementById('cerrar-tarea').addEventListener('click', () => dialogo.close());
+</script>
+<%- include('partials/footer') %>

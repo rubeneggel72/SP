@@ -6,6 +6,7 @@ const ROLES = [
   { id: 'compras', etiqueta: 'Compras' },
   { id: 'ingenieria', etiqueta: 'Ingeniería' },
   { id: 'produccion', etiqueta: 'Producción' },
+  { id: 'calidad', etiqueta: 'Calidad' },
   { id: 'administracion', etiqueta: 'Administración' },
 ];
 

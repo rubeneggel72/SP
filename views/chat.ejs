@@ -1,0 +1,24 @@
+<%- include('partials/header', { claseCuerpo: 'chat-pagina' }) %>
+<div class="chat">
+  <aside class="chat-lado">
+    <h2>Sectores</h2>
+    <div id="chat-sectores"></div>
+    <h2>Mensajes directos</h2>
+    <div id="chat-directos"></div>
+    <h2>Personas</h2>
+    <div id="chat-personas"></div>
+  </aside>
+  <section class="chat-hilo">
+    <header>
+      <h1 id="chat-titulo">Elegí un sector o una persona</h1>
+    </header>
+    <div id="chat-mensajes" class="chat-mensajes"></div>
+    <form id="chat-form" hidden>
+      <textarea id="chat-texto" rows="2" maxlength="2000" placeholder="Escribí un mensaje…" required></textarea>
+      <button class="primario" type="submit">Enviar</button>
+      <p id="chat-error" class="chat-error"></p>
+    </form>
+  </section>
+</div>
+<script src="/js/chat.js?v=2"></script>
+<%- include('partials/footer') %>

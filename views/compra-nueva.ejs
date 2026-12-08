@@ -1,0 +1,37 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Nuevo pedido de cotización</h1>
+    <p class="ayuda">Queda como solicitud. En la orden, Confirmá el pedido para convertirlo en orden de compra.</p>
+  </div>
+  <a class="boton" href="/compras">Volver</a>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/compras/nueva">
+    <label class="ancho busca">Proveedor
+      <input type="text" name="proveedor" required autocomplete="off" value="<%= datos.proveedor %>" placeholder="Escribí el proveedor" aria-label="Proveedor" aria-autocomplete="list" data-sugerencias="/compras/proveedores" data-extra="ciudad">
+      <input type="hidden" name="proveedorId" value="<%= datos.proveedorId || '' %>">
+    </label>
+    <label class="ancho">Título
+      <input type="text" name="titulo" value="<%= datos.titulo %>" placeholder="Título" aria-label="Título">
+    </label>
+    <label>Llegada prevista
+      <input type="date" name="llegada" value="<%= datos.llegada %>" aria-label="Llegada prevista">
+    </label>
+    <label class="ancho busca">Producto
+      <input type="text" name="producto" autocomplete="off" value="<%= datos.producto %>" placeholder="Producto o código, opcional" aria-label="Producto" aria-autocomplete="list" data-sugerencias="/compras/productos" data-extra="codigo">
+      <input type="hidden" name="productoId" value="<%= datos.productoId || '' %>">
+    </label>
+    <label>Cantidad
+      <input type="text" name="cantidad" inputmode="decimal" value="<%= datos.cantidad %>" aria-label="Cantidad">
+    </label>
+    <label>Precio
+      <input type="text" name="precio" inputmode="decimal" value="<%= datos.precio %>" placeholder="0" aria-label="Precio">
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Crear pedido</button>
+    </div>
+  </form>
+</section>
+<script src="/js/proveedores.js?v=2"></script>
+<%- include('partials/footer') %>

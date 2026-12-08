@@ -35,6 +35,100 @@
 
 <section class="panel tabla-panel">
   <div class="panel-titulo">
+    <h2>Producción</h2>
+  </div>
+  <% if (puedeEstado) { %>
+    <form class="estado-form" method="post" action="/produccion/ordenes/<%= orden._id %>/estado">
+      <select name="estado" required aria-label="Estado de producción">
+        <option value="">Elegí un estado</option>
+        <% estadosProduccion.forEach(function (estado) { %>
+          <option value="<%= estado.id %>"><%= estado.etiqueta %></option>
+        <% }) %>
+      </select>
+      <button class="primario" type="submit">Agregar estado de producción</button>
+    </form>
+  <% } %>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Estado</th>
+          <th>Fecha</th>
+          <th>Usuario</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!historialProduccion.length) { %>
+          <tr><td colspan="3" class="vacio">Todavía no hay estados de producción.</td></tr>
+        <% } %>
+        <% historialProduccion.forEach(function (item, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><span class="estado-prod <%= item.estado %>"><%= (estadosProduccion.find(function (estado) { return estado.id === item.estado; }) || {}).etiqueta || item.estado %></span></td>
+            <td><%= item.creadoEn ? formatFecha(item.creadoEn) : '—' %></td>
+            <td>
+              <% if (item.autorNombre) { %>
+                <span class="corte-autor">
+                  <% if (item.autorAvatar) { %>
+                    <img class="avatar" src="<%= item.autorAvatar %>" alt="">
+                  <% } else { %>
+                    <span class="avatar avatar-vacio"><%= item.autorNombre.charAt(0).toUpperCase() %></span>
+                  <% } %>
+                  <span><%= item.autorNombre %></span>
+                </span>
+              <% } else { %>—<% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <h3 class="subtitulo-panel">Personal</h3>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nombre</th>
+          <th>Rol</th>
+          <th class="num">Total de horas</th>
+          <th class="num">Costo M.O.</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!personalHoras.personas.length) { %>
+          <tr><td colspan="4" class="vacio">Todavía no hay personal asignado a esta orden.</td></tr>
+        <% } %>
+        <% personalHoras.personas.forEach(function (persona, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= persona.nombre %></td>
+            <td><%= persona.rol %></td>
+            <td class="num"><%= persona.horas %></td>
+            <td class="num"><%= persona.costo == null ? '—' : formatPrecio(persona.costo) + ' USD' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+      <% if (personalHoras.personas.length) { %>
+        <tfoot>
+          <tr class="separa-resumen" aria-hidden="true"><td colspan="4"></td></tr>
+          <% personalHoras.roles.forEach(function (rol) { %>
+            <tr>
+              <td colspan="2">Horas <%= rol.etiqueta %></td>
+              <td class="num"><%= rol.horas %></td>
+              <td class="num"><%= rol.costo == null ? '—' : formatPrecio(rol.costo) + ' USD' %></td>
+            </tr>
+          <% }) %>
+          <tr class="total-horas">
+            <td colspan="2">Total</td>
+            <td class="num"><%= personalHoras.horasTotal %></td>
+            <td class="num"><%= personalHoras.costoTotal == null ? '—' : formatPrecio(personalHoras.costoTotal) + ' USD' %></td>
+          </tr>
+        </tfoot>
+      <% } %>
+    </table>
+  </div>
+</section>
+
+<section class="panel tabla-panel">
+  <div class="panel-titulo">
     <h2>Cortes</h2>
     <a class="primario" href="/produccion/ordenes/<%= orden._id %>/cortes/nuevo">Agregar corte</a>
   </div>
@@ -46,13 +140,13 @@
           <th>Link</th>
           <th>Nombre del archivo</th>
           <th class="num">Cantidad</th>
-          <th class="num">Cantidad recibida</th>
           <th>Fecha creación</th>
           <th>Nº orden de compra</th>
           <th>Confirmada</th>
           <th>Fecha esperada</th>
           <th>Proveedor</th>
           <th>Fecha de compra</th>
+          <th class="num">Cantidad recibida</th>
           <th>Nota</th>
           <th class="col-accion"></th>
         </tr>
@@ -73,13 +167,13 @@
             </td>
             <td><%= corte.nombre || '—' %></td>
             <td class="num"><%= formatCantidad(corte.cantidad == null ? 1 : corte.cantidad) %></td>
-            <td class="num <%= corte.recibidaClase %>"><%= corte.cantidadRecibida == null ? '—' : formatCantidad(corte.cantidadRecibida) %></td>
             <td><%= corte.createdAt ? formatFecha(corte.createdAt) : '—' %></td>
             <td <% if (corte.urlCompra) { %>class="oc" data-oc="<%= corte.urlCompra %>" title="Doble clic para abrir la orden de compra en Odoo"<% } %>><%= corte.ordenCompra || '—' %></td>
             <td class="<%= corte.confirmadaClase %>"><%= corte.confirmada == null ? '—' : (corte.confirmada ? 'Sí' : 'No') %></td>
             <td><%= corte.fechaEsperada ? formatDia(corte.fechaEsperada) : '—' %></td>
             <td><%= corte.proveedor || '—' %></td>
             <td><%= corte.fechaCompra ? formatDia(corte.fechaCompra) : '—' %></td>
+            <td class="num <%= corte.recibidaClase %>"><%= corte.cantidadRecibida == null ? '—' : formatCantidad(corte.cantidadRecibida) %></td>
             <td class="nota">
               <% if (String(corte.nota || '').trim()) { %>
                 <button type="button" class="nota-ver">nota</button>
@@ -177,5 +271,5 @@
     </table>
   </div>
 </section>
-<script src="/js/ordenes.js?v=3"></script>
+<script src="/js/ordenes.js?v=11"></script>
 <%- include('partials/footer') %>

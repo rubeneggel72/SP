@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Planta de extracción de aceite de soja</title>
+<style>
+  html, body { margin: 0; background: #e7f3fb; }
+  svg { width: 100%; height: auto; display: block; }
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1700 1080" role="img" aria-labelledby="t d">
+  <title id="t">Planta de extracción de aceite de soja</title>
+  <desc id="d">Flujo desde el silo por secadora, quebrador, separador de cáscaras, extrusor y dos prensas. El aceite sigue al borrero, al decanter centrífugo y a los tanques de acopio. El expeller sigue al rompedor de migajas y al enfriador a contraflujo.</desc>
+  <defs>
+    <marker id="ah" markerWidth="11" markerHeight="11" refX="9" refY="5.5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1,1 L10,5.5 L1,10 Z" fill="#1a6ec4"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", Arial, sans-serif; fill: #1565b0; }
+      .eq { font-size: 16px; font-weight: 600; }
+      .tl { font-size: 26px; font-weight: 700; fill: #1a73c7; letter-spacing: .4px; }
+      .sm { font-size: 15px; font-weight: 600; }
+    </style>
+  </defs>
+  <rect width="1700" height="1080" fill="#e7f3fb"/>
+
+  <text class="tl" x="40" y="40">SOJA</text>
+  <text class="tl" x="700" y="52">CÁSCARAS</text>
+  <text class="tl" x="980" y="430">ACEITE DE SOJA</text>
+  <text class="tl" x="1540" y="1048" text-anchor="middle">EXPELLER</text>
+
+  <!-- SILO -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M58 250 L58 292 M114 250 L114 292" fill="none" stroke-width="3.2"/>
+    <path d="M48 292 H70 M102 292 H124" fill="none" stroke-width="3.2"/>
+    <path d="M48 196 L86 248 L124 196 Z" fill="#d5e6f4"/>
+    <path d="M48 78 h76 v118 h-76 z" fill="#f7fbfe"/>
+    <path d="M86 78 h38 v118 h-38 z" fill="#d4e5f4"/>
+    <path d="M48 120 Q86 132 124 120" fill="none" stroke="#7eadd8"/>
+    <path d="M48 158 Q86 170 124 158" fill="none" stroke="#7eadd8"/>
+    <ellipse cx="86" cy="78" rx="38" ry="13" fill="#2a78c8"/>
+    <ellipse cx="86" cy="74" rx="16" ry="5" fill="#9cc8ee"/>
+    <rect x="78" y="248" width="16" height="18" fill="#2a78c8"/>
+  </g>
+  <text class="eq" x="86" y="148" text-anchor="middle">SILO</text>
+
+  <!-- SECADORA -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M188 230 H330 M200 230 V248 H228 V230 M290 230 V248 H318 V230" fill="none" stroke-width="3"/>
+    <rect x="176" y="168" width="36" height="48" rx="2" fill="#1f6fbf"/>
+    <rect x="182" y="176" width="24" height="16" fill="#f7fbfe"/>
+    <ellipse cx="230" cy="188" rx="16" ry="28" fill="#d5e6f4"/>
+    <rect x="230" y="160" width="108" height="56" fill="#f7fbfe"/>
+    <path d="M230 160 h108 v20 h-108 z" fill="#2a78c8"/>
+    <ellipse cx="338" cy="188" rx="16" ry="28" fill="#e7f1f8"/>
+    <path d="M250 168 q20 14 0 28 M274 168 q20 14 0 28 M298 168 q20 14 0 28" fill="none" stroke="#8eb6d8"/>
+    <circle cx="194" cy="198" r="7" fill="#f7fbfe"/>
+  </g>
+  <text class="eq" x="270" y="142" text-anchor="middle">SECADORA</text>
+
+  <!-- QUEBRADOR -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M400 236 H520 M412 236 V252 M498 236 V252 M400 252 H432 M488 252 H520" fill="none" stroke-width="3"/>
+    <path d="M430 150 h50 l14 22 h-78 z" fill="#2a78c8"/>
+    <rect x="392" y="172" width="128" height="64" rx="3" fill="#f7fbfe"/>
+    <rect x="392" y="172" width="128" height="16" fill="#2a78c8"/>
+    <circle cx="436" cy="210" r="18" fill="#d5e6f4"/>
+    <circle cx="474" cy="210" r="18" fill="#d5e6f4"/>
+    <circle cx="436" cy="210" r="6" fill="#1f6fbf"/>
+    <circle cx="474" cy="210" r="6" fill="#1f6fbf"/>
+  </g>
+  <text class="eq" x="456" y="136" text-anchor="middle">QUEBRADOR</text>
+
+  <!-- SEPARADOR DE CASCARAS -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M590 248 H710 M602 248 V264 M698 248 V264" fill="none" stroke-width="3"/>
+    <path d="M588 220 L708 168 V220 Z" fill="#2a78c8"/>
+    <path d="M600 210 L690 174" fill="none" stroke="#f7fbfe" stroke-width="2"/>
+    <path d="M614 200 L690 182" fill="none" stroke="#f7fbfe" stroke-width="2"/>
+    <rect x="652" y="96" width="40" height="74" fill="#f7fbfe"/>
+    <rect x="652" y="96" width="40" height="14" fill="#2a78c8"/>
+    <circle cx="672" cy="132" r="10" fill="#d5e6f4"/>
+    <path d="M672 96 V62" fill="none" stroke="#1a6ec4" stroke-width="3" marker-end="url(#ah)"/>
+    <circle cx="672" cy="78" r="5.5" fill="#1a6ec4"/>
+  </g>
+  <text class="eq" x="650" y="286" text-anchor="middle">SEPARADOR DE CÁSCARAS</text>
+
+  <!-- EXTRUSOR -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M790 236 H940 M802 236 V252 M918 236 V252" fill="none" stroke-width="3"/>
+    <path d="M830 150 h46 l12 28 h-70 z" fill="#2a78c8"/>
+    <rect x="800" y="178" width="28" height="46" fill="#1f6fbf"/>
+    <rect x="828" y="184" width="112" height="40" rx="6" fill="#2a78c8"/>
+    <rect x="836" y="190" width="96" height="12" fill="#7eb6ea"/>
+    <rect x="940" y="176" width="28" height="48" rx="2" fill="#164e8c"/>
+    <circle cx="954" cy="200" r="6" fill="#f7fbfe"/>
+  </g>
+  <text class="eq" x="874" y="140" text-anchor="middle">EXTRUSOR</text>
+
+  <!-- PRENSA 1 -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M1010 230 H1170 M1022 230 V246 M1156 230 V246" fill="none" stroke-width="3"/>
+    <rect x="1004" y="186" width="34" height="36" fill="#164e8c"/>
+    <circle cx="1021" cy="204" r="6" fill="#f7fbfe"/>
+    <rect x="1038" y="178" width="112" height="44" rx="8" fill="#2a78c8"/>
+    <path d="M1050 184 v32 M1066 184 v32 M1082 184 v32 M1098 184 v32 M1114 184 v32 M1130 184 v32" stroke="#9cc8ee" stroke-width="1.4"/>
+    <path d="M1150 188 L1182 204 L1150 220 Z" fill="#d5e6f4"/>
+    <rect x="1044" y="222" width="96" height="8" rx="2" fill="#7eb6ea"/>
+  </g>
+  <text class="eq" x="1090" y="164" text-anchor="middle">PRENSA 1</text>
+
+  <!-- PRENSA 2 -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M1250 230 H1410 M1262 230 V246 M1396 230 V246" fill="none" stroke-width="3"/>
+    <rect x="1244" y="186" width="34" height="36" fill="#164e8c"/>
+    <circle cx="1261" cy="204" r="6" fill="#f7fbfe"/>
+    <rect x="1278" y="178" width="112" height="44" rx="8" fill="#2a78c8"/>
+    <path d="M1290 184 v32 M1306 184 v32 M1322 184 v32 M1338 184 v32 M1354 184 v32 M1370 184 v32" stroke="#9cc8ee" stroke-width="1.4"/>
+    <path d="M1390 188 L1422 204 L1390 220 Z" fill="#d5e6f4"/>
+    <rect x="1284" y="222" width="96" height="8" rx="2" fill="#7eb6ea"/>
+  </g>
+  <text class="eq" x="1330" y="164" text-anchor="middle">PRENSA 2</text>
+
+  <!-- flujo principal -->
+  <g fill="none" stroke="#1a6ec4" stroke-width="3" stroke-linecap="round" marker-end="url(#ah)">
+    <path d="M132 190 H168"/>
+    <path d="M360 190 H392"/>
+    <path d="M528 190 H588"/>
+    <path d="M748 190 H790"/>
+    <path d="M978 190 H1004"/>
+    <path d="M1186 190 H1244"/>
+  </g>
+  <g fill="#1a6ec4">
+    <circle cx="150" cy="190" r="5.5"/>
+    <circle cx="376" cy="190" r="5.5"/>
+    <circle cx="558" cy="190" r="5.5"/>
+    <circle cx="769" cy="190" r="5.5"/>
+    <circle cx="991" cy="190" r="5.5"/>
+    <circle cx="1215" cy="190" r="5.5"/>
+  </g>
+
+  <!-- ACEITE: desagues de prensas, colector, borrero, decanter, tanques -->
+  <g fill="none" stroke="#1a6ec4" stroke-width="3" stroke-linecap="round">
+    <path d="M1096 230 V355" marker-end="url(#ah)"/>
+    <path d="M1336 230 V355" marker-end="url(#ah)"/>
+    <path d="M1336 355 H460"/>
+    <path d="M460 355 V448" marker-end="url(#ah)"/>
+  </g>
+  <g fill="#1a6ec4">
+    <circle cx="1096" cy="355" r="5.5"/>
+    <circle cx="1336" cy="355" r="5.5"/>
+    <circle cx="460" cy="355" r="5.5"/>
+  </g>
+  <rect x="760" y="338" width="78" height="22" fill="#e7f3fb"/>
+  <text class="sm" x="799" y="355" text-anchor="middle">ACEITE</text>
+
+  <!-- BORRERO -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M360 560 H560 M378 560 V578 M532 560 V578" fill="none" stroke-width="3"/>
+    <path d="M400 500 H520 L470 556 Z" fill="#d5e6f4"/>
+    <rect x="368" y="452" width="184" height="56" rx="8" fill="#f7fbfe"/>
+    <path d="M368 452 h184 v18 h-184 z" fill="#2a78c8"/>
+    <rect x="452" y="548" width="28" height="16" fill="#2a78c8"/>
+  </g>
+  <text class="eq" x="460" y="488" text-anchor="middle">BORRERO</text>
+  <path d="M466 564 V608" fill="none" stroke="#1a6ec4" stroke-width="3" marker-end="url(#ah)"/>
+  <text class="sm" x="466" y="630" text-anchor="middle">SÓLIDOS</text>
+
+  <!-- DECANTER -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M600 575 H860 M618 575 V592 M842 575 V592" fill="none" stroke-width="3"/>
+    <rect x="668" y="548" width="124" height="10" fill="#1f6fbf"/>
+    <rect x="620" y="500" width="210" height="48" rx="24" fill="#2a78c8"/>
+    <rect x="636" y="508" width="150" height="14" rx="6" fill="#7eb6ea"/>
+    <rect x="600" y="506" width="28" height="36" rx="3" fill="#164e8c"/>
+    <rect x="822" y="506" width="36" height="36" rx="3" fill="#164e8c"/>
+    <circle cx="840" cy="524" r="6" fill="#f7fbfe"/>
+    <path d="M680 500 V418" fill="none" stroke="#1a6ec4" stroke-width="3" marker-end="url(#ah)"/>
+  </g>
+  <text class="eq" x="725" y="628" text-anchor="middle">DECANTER</text>
+  <text class="sm" x="694" y="422">GOMAS</text>
+
+  <!-- TANQUES -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M930 575 H1255" fill="none" stroke-width="3"/>
+    <g>
+      <path d="M948 575 V598 M1032 575 V598 M940 598 H1040" fill="none" stroke-width="3"/>
+      <ellipse cx="955" cy="538" rx="16" ry="32" fill="#d5e6f4"/>
+      <rect x="955" y="506" width="78" height="64" fill="#f7fbfe"/>
+      <ellipse cx="1033" cy="538" rx="16" ry="32" fill="#eef5fa"/>
+      <path d="M955 506 h78 v16 h-78 z" fill="#d7e7f5"/>
+    </g>
+    <g>
+      <path d="M1068 575 V598 M1152 575 V598 M1060 598 H1160" fill="none" stroke-width="3"/>
+      <ellipse cx="1075" cy="538" rx="16" ry="32" fill="#d5e6f4"/>
+      <rect x="1075" y="506" width="78" height="64" fill="#f7fbfe"/>
+      <ellipse cx="1153" cy="538" rx="16" ry="32" fill="#eef5fa"/>
+      <path d="M1075 506 h78 v16 h-78 z" fill="#d7e7f5"/>
+    </g>
+    <g>
+      <path d="M1188 575 V598 M1272 575 V598 M1180 598 H1280" fill="none" stroke-width="3"/>
+      <ellipse cx="1195" cy="538" rx="16" ry="32" fill="#d5e6f4"/>
+      <rect x="1195" y="506" width="78" height="64" fill="#f7fbfe"/>
+      <ellipse cx="1273" cy="538" rx="16" ry="32" fill="#eef5fa"/>
+      <path d="M1195 506 h78 v16 h-78 z" fill="#d7e7f5"/>
+    </g>
+  </g>
+  <text class="eq" x="1104" y="668" text-anchor="middle">TANQUES DE ACOPIO</text>
+
+  <g fill="none" stroke="#1a6ec4" stroke-width="3" stroke-linecap="round" marker-end="url(#ah)">
+    <path d="M560 520 H600"/>
+    <path d="M860 520 H910"/>
+  </g>
+  <circle cx="580" cy="520" r="5.5" fill="#1a6ec4"/>
+  <circle cx="885" cy="520" r="5.5" fill="#1a6ec4"/>
+
+  <!-- EXPELLER -->
+  <g fill="none" stroke="#1a6ec4" stroke-width="3" stroke-linecap="round">
+    <path d="M1422 204 H1535"/>
+    <path d="M1535 204 V638" marker-end="url(#ah)"/>
+  </g>
+  <circle cx="1535" cy="204" r="5.5" fill="#1a6ec4"/>
+  <text class="sm" x="1478" y="176" text-anchor="middle">EXPELLER</text>
+
+  <!-- ROMPEDOR -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M1472 748 H1608 M1484 748 V766 M1594 748 V766" fill="none" stroke-width="3"/>
+    <path d="M1504 646 h62 l14 26 h-90 z" fill="#2a78c8"/>
+    <rect x="1488" y="672" width="104" height="62" rx="3" fill="#f7fbfe"/>
+    <rect x="1488" y="672" width="104" height="14" fill="#2a78c8"/>
+    <circle cx="1522" cy="710" r="14" fill="#d5e6f4"/>
+    <circle cx="1556" cy="710" r="14" fill="#d5e6f4"/>
+    <circle cx="1522" cy="710" r="4" fill="#1f6fbf"/>
+    <circle cx="1556" cy="710" r="4" fill="#1f6fbf"/>
+  </g>
+  <text class="eq" x="1448" y="700" text-anchor="end">ROMPEDOR</text>
+  <text class="eq" x="1448" y="720" text-anchor="end">DE MIGAJAS</text>
+
+  <path d="M1540 748 V804" fill="none" stroke="#1a6ec4" stroke-width="3" marker-end="url(#ah)"/>
+  <circle cx="1540" cy="776" r="5.5" fill="#1a6ec4"/>
+
+  <!-- ENFRIADOR A CONTRAFLujo -->
+  <g stroke="#164e8c" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M1496 960 H1584 M1506 960 V978 M1572 960 V978" fill="none" stroke-width="3"/>
+    <path d="M1508 812 h64 l16 28 h-96 z" fill="#2a78c8"/>
+    <rect x="1504" y="840" width="72" height="120" fill="#f7fbfe"/>
+    <rect x="1504" y="840" width="72" height="16" fill="#2a78c8"/>
+    <path d="M1512 868 H1568 M1512 886 H1568 M1512 904 H1568 M1512 922 H1568 M1512 940 H1568" stroke="#8eb6d8"/>
+    <circle cx="1540" cy="978" r="12" fill="#1f6fbf"/>
+    <path d="M1540 990 V1004" fill="none"/>
+    <path d="M1590 934 V878" fill="none" stroke="#1a6ec4" stroke-width="3" marker-end="url(#ah)"/>
+  </g>
+  <text class="eq" x="1488" y="910" text-anchor="end">ENFRIADOR</text>
+  <text class="sm" x="1600" y="900">AIRE</text>
+</svg>
+</body>
+</html>

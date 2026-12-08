@@ -1,5 +1,5 @@
 const OrdenManufactura = require('../models/OrdenManufactura');
-const { sesion, ejecutar, texto, fallo } = require('./odoo');
+const { sesion, ejecutar, texto, fallo, urlVenta } = require('./odoo');
 const { fold } = require('./texto');
 const { formatDia, formatCantidad } = require('./format');
 
@@ -43,6 +43,24 @@ function mismaFecha(a, b) {
   const tb = b ? new Date(b).getTime() : null;
   return ta === tb;
 }
+
+const ESTADOS_VENTA = {
+  draft: 'Presupuesto',
+  sent: 'Presupuesto enviado',
+  sale: 'Orden de venta',
+  cancel: 'Cancelada',
+};
+
+const ENTREGAS_VENTA = {
+  pending: 'Sin entregar',
+  started: 'Iniciada',
+  partial: 'Parcial',
+  full: 'Entregada',
+};
+
+const CAMPOS_LISTA_VENTA = CAMPOS_VENTA.concat(['state', 'delivery_status']);
+const CACHE_VENTAS_MS = 5 * 60 * 1000;
+let cacheVentas = null;
 
 function tituloVenta(pedido) {
   return texto(pedido.x_studio_ttulo) || texto(pedido.x_studio_ttulo_1) || texto(pedido.x_studio_ttulo_2);
@@ -208,4 +226,48 @@ async function sincronizarOrdenes() {
   };
 }
 
-module.exports = { sincronizarOrdenes, textoOrden };
+function armarVenta(pedido) {
+  const fechaVenta = fechaOdoo(pedido.date_order);
+  const entrega = fechaEntrega(pedido);
+  const estado = texto(pedido.state);
+  const despacho = pedido.delivery_status && pedido.delivery_status !== false ? String(pedido.delivery_status) : '';
+  return {
+    id: pedido.id,
+    numero: texto(pedido.name),
+    fechaVenta,
+    fechaEntrega: entrega,
+    ventaMs: fechaVenta ? fechaVenta.getTime() : null,
+    entregaMs: entrega ? entrega.getTime() : null,
+    vendedor: texto(pedido.user_id),
+    cliente: texto(pedido.partner_id),
+    titulo: tituloVenta(pedido),
+    estado,
+    estadoEtiqueta: ESTADOS_VENTA[estado] || estado,
+    estadoClase: { draft: 'sin-comenzar', sent: 'pausado', sale: 'comenzado', cancel: 'anulado' }[estado] || '',
+    despacho,
+    entregaEtiqueta: ENTREGAS_VENTA[despacho] || '',
+    entregaClase: { pending: 'sin-comenzar', started: 'comenzado', partial: 'pausado', full: 'completado' }[despacho] || '',
+    url: urlVenta(pedido.id),
+  };
+}
+
+function olvidarVentas() {
+  cacheVentas = null;
+}
+
+async function leerVentas() {
+  if (cacheVentas && Date.now() - cacheVentas.en < CACHE_VENTAS_MS) return cacheVentas.filas;
+  const uid = await sesion();
+  let pedidos;
+  try {
+    pedidos = await leerTodo(uid, 'sale.order', [], CAMPOS_LISTA_VENTA);
+  } catch (err) {
+    if (err.status) throw err;
+    throw fallo('No se pudieron leer las órdenes de venta de Odoo.', 502);
+  }
+  const filas = pedidos.map(armarVenta);
+  cacheVentas = { en: Date.now(), filas };
+  return filas;
+}
+
+module.exports = { sincronizarOrdenes, textoOrden, clavesOrigen, leerVentas, olvidarVentas };

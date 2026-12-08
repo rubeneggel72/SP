@@ -1,0 +1,48 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Agregar registro</h1>
+  </div>
+  <a class="boton" href="/produccion/tercerizacion">Volver</a>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/produccion/tercerizacion/nuevo">
+    <label class="ancho">Orden de fabricación
+      <select name="orden" required aria-label="Orden de fabricación">
+        <option value="" selected disabled>Orden de fabricación</option>
+        <% ordenes.forEach(function (orden) { %>
+          <option value="<%= orden._id %>"><%= orden.referencia || 'Orden' %><%= orden.producto ? ' · ' + orden.producto : '' %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="ancho">Nombre del empleado tercero
+      <select name="empleado" required aria-label="Nombre del empleado tercero">
+        <option value="" selected disabled>Empleado tercero</option>
+        <% empleados.forEach(function (empleado) { %>
+          <option value="<%= empleado._id %>"><%= empleado.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Precio acordado
+      <input type="text" name="precio" inputmode="decimal" required placeholder="Precio" aria-label="Precio acordado">
+    </label>
+    <label>Fecha estimada de entrega
+      <input type="date" name="fechaEstimada" required aria-label="Fecha estimada de entrega">
+    </label>
+    <label>Estado
+      <select name="estado" required aria-label="Estado">
+        <option value="" selected disabled>Estado</option>
+        <% estados.forEach(function (estado) { %>
+          <option value="<%= estado.id %>"><%= estado.etiqueta %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="ancho">Nota
+      <textarea name="nota" rows="4" maxlength="4000" placeholder="Una aclaración de este registro" aria-label="Nota"></textarea>
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Agregar</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

@@ -18,6 +18,7 @@ const documentoSchema = new mongoose.Schema(
     produccion: { type: Boolean, default: false },
     calidad: { type: Boolean, default: false },
     ingenieria: { type: Boolean, default: false },
+    textoFold: { type: String, default: '' },
   },
   { collection: 'Documentos', timestamps: true }
 );

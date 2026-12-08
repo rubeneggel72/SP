@@ -1,0 +1,114 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Compras</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden de compra' : 'órdenes de compra' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden. Actualizar las copia desde Odoo a Sputnik.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="primario" href="/compras/nueva">Nuevo pedido</a>
+    <form method="post" action="/compras/actualizar">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/compras">
+    <input type="search" name="q" value="<%= q %>" placeholder="proveedor+título" aria-label="Filtrar órdenes de compra">
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/compras<%= col ? '?col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo compras">
+      <colgroup>
+        <col class="avatar-col" style="width:44px">
+        <col style="width:78px">
+        <col style="width:150px">
+        <col style="width:170px">
+        <col style="width:104px">
+        <col style="width:96px">
+        <col style="width:124px">
+        <col style="width:108px">
+        <col style="width:112px">
+        <col style="width:128px">
+        <col style="width:92px">
+        <col style="width:110px">
+        <col style="width:72px">
+        <col style="width:56px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="ordenable avatar-col<%= col === 'comprador' ? ' activa' : '' %>" data-col="comprador"><a href="<%= hrefColumna('comprador') %>" title="Comprador" aria-label="Comprador"><i><%= col === 'comprador' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>" data-col="numero"><a href="<%= hrefColumna('numero') %>">Nº<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'proveedor' ? ' activa' : '' %>" data-col="proveedor"><a href="<%= hrefColumna('proveedor') %>">Proveedor<i><%= col === 'proveedor' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'titulo' ? ' activa' : '' %>" data-col="titulo"><a href="<%= hrefColumna('titulo') %>">Título<i><%= col === 'titulo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'confirmacion' ? ' activa' : '' %>" data-col="confirmacion"><a href="<%= hrefColumna('confirmacion') %>">Confirmación<i><%= col === 'confirmacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'llegada' ? ' activa' : '' %>" data-col="llegada"><a href="<%= hrefColumna('llegada') %>">Llegada<i><%= col === 'llegada' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'total' ? ' activa' : '' %>" data-col="total"><a href="<%= hrefColumna('total') %>">Total<i><%= col === 'total' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'recepcion' ? ' activa' : '' %>" data-col="recepcion"><a href="<%= hrefColumna('recepcion') %>">Recepción<i><%= col === 'recepcion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'facturacion' ? ' activa' : '' %>" data-col="facturacion"><a href="<%= hrefColumna('facturacion') %>">Facturación<i><%= col === 'facturacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'facturas' ? ' activa' : '' %>" data-col="facturas"><a href="<%= hrefColumna('facturas') %>">Facturas<i><%= col === 'facturas' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'cobro' ? ' activa' : '' %>" data-col="cobro"><a href="<%= hrefColumna('cobro') %>">Cobro<i><%= col === 'cobro' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'destino' ? ' activa' : '' %>" data-col="destino"><a href="<%= hrefColumna('destino') %>">Destino<i><%= col === 'destino' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'of' ? ' activa' : '' %>" data-col="of"><a href="<%= hrefColumna('of') %>">O.F.<i><%= col === 'of' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'porc' ? ' activa' : '' %>" data-col="porc"><a href="<%= hrefColumna('porc') %>">%<i><%= col === 'porc' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!compras.length) { %>
+          <tr>
+            <td colspan="14" class="vacio"><%= aviso || (q ? 'Ninguna orden coincide con la búsqueda.' : 'No hay órdenes de compra en Odoo.') %></td>
+          </tr>
+        <% } %>
+        <% compras.forEach(function (compra, i) { %>
+          <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturas %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
+            <td class="avatar-col">
+              <% if (compra.tieneAvatar) { %>
+                <img class="avatar" src="/compras/avatar/<%= compra.compradorId %>" alt="" title="<%= compra.comprador %>">
+              <% } else if (compra.comprador) { %>
+                <span class="avatar avatar-vacio" title="<%= compra.comprador %>"><%= compra.comprador.charAt(0).toUpperCase() %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td>
+              <a class="lista recorte" href="/compras/<%= compra.id %>" title="<%= compra.numero %>"><%= compra.numero || '—' %></a>
+            </td>
+            <td><span class="recorte"<% if (compra.proveedor || compra.referencia) { %> title="<%= compra.referencia ? compra.proveedor + ' · ' + compra.referencia : compra.proveedor %>"<% } %>><%= compra.proveedor || '—' %></span></td>
+            <td><span class="recorte"<% if (compra.titulo) { %> title="<%= compra.titulo %>"<% } %>><%= compra.titulo || '—' %></span></td>
+            <td><%= compra.confirmacion ? formatDia(compra.confirmacion) : '—' %></td>
+            <td><%= compra.llegada ? formatDia(compra.llegada) : '—' %></td>
+            <td class="num"><%= compra.total == null ? '—' : formatPrecio(compra.total) %><% if (compra.total != null && compra.moneda) { %> <%= compra.moneda %><% } %></td>
+            <td>
+              <% if (compra.recepcionEtiqueta) { %>
+                <span class="estado-prod <%= compra.recepcionClase %>"><%= compra.recepcionEtiqueta %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td>
+              <% if (compra.facturacionEtiqueta) { %>
+                <span class="estado-prod <%= compra.facturacionClase %>"><%= compra.facturacionEtiqueta %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td><span class="recorte"<% if (compra.facturas) { %> title="<%= compra.facturas %>"<% } %>><%= compra.facturas || '—' %></span></td>
+            <td>
+              <% if (compra.cobroEtiqueta) { %>
+                <span class="estado-prod <%= compra.cobroClase %>"><%= compra.cobroEtiqueta %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td><span class="recorte"<% if (compra.destino) { %> title="<%= compra.destino %>"<% } %>><%= compra.destino || '—' %></span></td>
+            <td><span class="recorte"<% if (compra.of) { %> title="<%= compra.of %>"<% } %>><%= compra.of || '—' %></span></td>
+            <td class="num"><%= compra.porc || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=15"></script>
+<%- include('partials/footer') %>

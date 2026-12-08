@@ -1,0 +1,79 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Ventas</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre el registro. Actualizar copia el listado desde Odoo a Sputnik.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="primario" href="/ventas/nueva">Nueva cotización</a>
+    <form method="post" action="/ventas/actualizar">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/ventas">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente+título" aria-label="Filtrar ventas">
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/ventas<%= col ? '?col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo ventas">
+      <colgroup>
+        <col style="width:44px">
+        <col style="width:96px">
+        <col style="width:180px">
+        <col style="width:200px">
+        <col style="width:110px">
+        <col style="width:110px">
+        <col style="width:130px">
+        <col style="width:150px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="ordenable avatar-col<%= col === 'vendedor' ? ' activa' : '' %>" data-col="vendedor"><a href="<%= hrefColumna('vendedor') %>" title="Vendedor" aria-label="Vendedor"><i><%= col === 'vendedor' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>" data-col="numero"><a href="<%= hrefColumna('numero') %>">Nº<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'cliente' ? ' activa' : '' %>" data-col="cliente"><a href="<%= hrefColumna('cliente') %>">Cliente<i><%= col === 'cliente' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'titulo' ? ' activa' : '' %>" data-col="titulo"><a href="<%= hrefColumna('titulo') %>">Título<i><%= col === 'titulo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'fecha' ? ' activa' : '' %>" data-col="fecha"><a href="<%= hrefColumna('fecha') %>">Fecha<i><%= col === 'fecha' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'entrega' ? ' activa' : '' %>" data-col="entrega"><a href="<%= hrefColumna('entrega') %>">Entrega<i><%= col === 'entrega' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'total' ? ' activa' : '' %>" data-col="total"><a href="<%= hrefColumna('total') %>">Total<i><%= col === 'total' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>" data-col="estado"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!ventas.length) { %>
+          <tr><td colspan="8" class="vacio"><%= aviso || (q ? 'Ninguna venta coincide con la búsqueda.' : 'No hay cotizaciones ni órdenes de venta.') %></td></tr>
+        <% } %>
+        <% ventas.forEach(function (venta, i) { %>
+          <tr class="abre <%= venta.esCotizacion ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= venta.id %>" title="Doble clic para abrir" data-vendedor="<%= venta.vendedor %>" data-numero="<%= venta.numero %>" data-cliente="<%= venta.cliente %>" data-titulo="<%= venta.titulo %>" data-fecha="<%= venta.fechaMs || '' %>" data-entrega="<%= venta.entregaMs || '' %>" data-total="<%= venta.total == null ? '' : venta.total %>" data-estado="<%= venta.estadoEtiqueta %>">
+            <td class="avatar-col">
+              <% if (venta.tieneAvatar) { %>
+                <img class="avatar" src="/compras/avatar/<%= venta.vendedorId %>" alt="" title="<%= venta.vendedor %>">
+              <% } else if (venta.vendedor) { %>
+                <span class="avatar avatar-vacio" title="<%= venta.vendedor %>"><%= venta.vendedor.charAt(0).toUpperCase() %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td><a class="lista recorte" href="/ventas/<%= venta.id %>" title="<%= venta.numero %>"><%= venta.numero || '—' %></a></td>
+            <td><span class="recorte"<% if (venta.cliente) { %> title="<%= venta.cliente %>"<% } %>><%= venta.cliente || '—' %></span></td>
+            <td><span class="recorte"<% if (venta.titulo) { %> title="<%= venta.titulo %>"<% } %>><%= venta.titulo || '—' %></span></td>
+            <td><%= venta.fecha ? formatDia(venta.fecha) : '—' %></td>
+            <td><%= venta.entrega ? formatDia(venta.entrega) : '—' %></td>
+            <td class="num"><%= venta.total == null ? '—' : formatPrecio(venta.total) %><% if (venta.total != null && venta.moneda) { %> <%= venta.moneda %><% } %></td>
+            <td><%= venta.estadoEtiqueta || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=16"></script>
+<%- include('partials/footer') %>

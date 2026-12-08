@@ -1,0 +1,134 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= movimiento.numero || 'Comprobante' %></h1>
+    <p class="ayuda"><%= movimiento.tipoEtiqueta %><% if (movimiento.contacto) { %> · <%= movimiento.contacto %><% } %>. Los cambios se guardan en Odoo y en Sputnik.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/administracion/contabilidad">Volver</a>
+  </div>
+</div>
+<% if (movimiento.avisoCopia) { %>
+  <div class="flash error"><%= movimiento.avisoCopia %></div>
+<% } %>
+<div class="barra-compra">
+  <div class="acciones">
+    <% if (movimiento.puedePublicar) { %>
+      <form method="post" action="/administracion/contabilidad/<%= movimiento.id %>/accion" onsubmit="return confirm('¿Publicar este comprobante?')">
+        <input type="hidden" name="accion" value="publicar">
+        <button class="primario" type="submit">Publicar</button>
+      </form>
+    <% } %>
+    <% if (movimiento.puedeBorrador) { %>
+      <form method="post" action="/administracion/contabilidad/<%= movimiento.id %>/accion" onsubmit="return confirm('¿Volver este comprobante a borrador?')">
+        <input type="hidden" name="accion" value="borrador">
+        <button class="boton" type="submit">Volver a borrador</button>
+      </form>
+    <% } %>
+    <% if (movimiento.puedeCancelar) { %>
+      <form method="post" action="/administracion/contabilidad/<%= movimiento.id %>/accion" onsubmit="return confirm('¿Cancelar este comprobante?')">
+        <input type="hidden" name="accion" value="cancelar">
+        <button class="boton peligro" type="submit">Cancelar</button>
+      </form>
+    <% } %>
+  </div>
+</div>
+<form class="panel carga" method="post" action="/administracion/contabilidad/<%= movimiento.id %>/guardar">
+  <div class="ficha">
+    <label>Tipo
+      <input type="text" value="<%= movimiento.tipoEtiqueta %>" readonly>
+    </label>
+    <label>Estado
+      <input type="text" value="<%= movimiento.estadoEtiqueta || '—' %>" readonly>
+    </label>
+    <label class="busca">Contacto
+      <input type="text" name="contacto" value="<%= movimiento.contacto %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/administracion/contabilidad/contactos" data-extra="ciudad" <%= movimiento.editable ? '' : 'readonly' %>>
+      <% if (movimiento.editable) { %>
+        <input type="hidden" name="contactoId" value="">
+      <% } %>
+    </label>
+    <label>Diario
+      <input type="text" value="<%= movimiento.diario || '—' %>" readonly>
+    </label>
+    <label>Referencia
+      <input type="text" name="referencia" maxlength="200" value="<%= movimiento.referencia %>" <%= movimiento.referenciaEditable ? '' : 'readonly' %>>
+    </label>
+    <label>Origen
+      <input type="text" value="<%= movimiento.origen || '—' %>" readonly>
+    </label>
+    <label>Fecha
+      <input type="date" name="fecha" value="<%= movimiento.fechaDia %>" <%= movimiento.editable ? '' : 'readonly' %>>
+    </label>
+    <% if (!movimiento.asiento) { %>
+      <label>Vencimiento
+        <input type="date" name="vencimiento" value="<%= movimiento.vencimientoDia %>" <%= movimiento.editable ? '' : 'readonly' %>>
+      </label>
+      <label>Pago
+        <input type="text" value="<%= movimiento.pagoEtiqueta || '—' %>" readonly>
+      </label>
+    <% } %>
+    <label>Total
+      <input type="text" value="<%= movimiento.total == null ? '—' : formatPrecio(movimiento.total) %><%= movimiento.moneda ? ' ' + movimiento.moneda : '' %>" readonly>
+    </label>
+    <label>Saldo
+      <input type="text" value="<%= movimiento.residual == null ? '—' : formatPrecio(movimiento.residual) %>" readonly>
+    </label>
+    <label class="ancho">Notas
+      <textarea name="notas" rows="3" maxlength="4000" <%= movimiento.editable ? '' : 'readonly' %>><%= movimiento.notas %></textarea>
+    </label>
+  </div>
+  <div class="tabla-wrap compra-lineas">
+    <table class="datos">
+      <thead>
+        <% if (movimiento.asiento) { %>
+          <tr>
+            <th>Cuenta</th>
+            <th>Detalle</th>
+            <th class="num">Debe</th>
+            <th class="num">Haber</th>
+          </tr>
+        <% } else { %>
+          <tr>
+            <th>Producto</th>
+            <th>Detalle</th>
+            <th class="num">Cantidad</th>
+            <th class="num">Precio</th>
+            <th class="num">Subtotal</th>
+          </tr>
+        <% } %>
+      </thead>
+      <tbody>
+        <% if (!movimiento.lineas.length) { %>
+          <tr><td colspan="<%= movimiento.asiento ? 4 : 5 %>" class="vacio">Este comprobante no tiene líneas.</td></tr>
+        <% } %>
+        <% movimiento.lineas.forEach(function (linea) { %>
+          <% if (linea.nota) { %>
+            <tr>
+              <td colspan="<%= movimiento.asiento ? 4 : 5 %>"><strong><%= linea.detalle || '—' %></strong></td>
+            </tr>
+          <% } else if (movimiento.asiento) { %>
+            <tr>
+              <td><%= linea.cuenta || '—' %></td>
+              <td><%= linea.detalle || '—' %></td>
+              <td class="num"><%= linea.debe ? formatPrecio(linea.debe) : '' %></td>
+              <td class="num"><%= linea.haber ? formatPrecio(linea.haber) : '' %></td>
+            </tr>
+          <% } else { %>
+            <tr>
+              <td><%= linea.producto || linea.cuenta || '—' %></td>
+              <td><%= linea.detalle || '—' %></td>
+              <td class="num"><%= linea.cantidad == null ? '' : formatCantidad(linea.cantidad) %></td>
+              <td class="num"><%= linea.precio == null ? '' : formatPrecio(linea.precio) %></td>
+              <td class="num"><%= linea.subtotal == null ? '' : formatPrecio(linea.subtotal) %></td>
+            </tr>
+          <% } %>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (movimiento.puedeGuardar) { %>
+    <button class="primario" type="submit">Guardar</button>
+  <% } %>
+</form>
+<script src="/js/proveedores.js?v=2"></script>
+<%- include('partials/footer') %>

@@ -1,0 +1,272 @@
+const express = require('express');
+const multer = require('multer');
+const { asyncRoute } = require('../lib/asyncRoute');
+const { requireUser, requireRol } = require('../middleware/auth');
+const { avisar } = require('../lib/flash');
+const { pageNum, paginar } = require('../lib/paginacion');
+const { terminosBusqueda, fold } = require('../lib/texto');
+const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos } = require('../lib/compras');
+
+const facturaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (/^application\/pdf$|^image\/(png|jpeg|webp)$/.test(file.mimetype)) return cb(null, true);
+    return cb(new Error('La factura tiene que ser un PDF o una imagen.'));
+  },
+});
+
+function idCompra(valor) {
+  const id = Number(valor);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return id;
+}
+
+function mensajeError(err, respaldo) {
+  const texto = err && err.status ? err.message : respaldo;
+  return String(texto || respaldo).replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+function subirFacturaArchivo(req, res, next) {
+  facturaUpload.single('factura')(req, res, (err) => {
+    if (!err) return next();
+    const id = idCompra(req.params.id);
+    const mensaje = err.code === 'LIMIT_FILE_SIZE' ? 'La factura supera los 15 MB.' : (err.message || 'No se pudo leer la factura.');
+    avisar(req, 'error', mensaje);
+    return res.redirect(id ? `/compras/${id}` : '/compras');
+  });
+}
+
+const PAGE_SIZE = 20;
+const ORDEN = {
+  numero: (compra) => compra.numero,
+  comprador: (compra) => compra.comprador,
+  proveedor: (compra) => compra.proveedor,
+  titulo: (compra) => compra.titulo,
+  confirmacion: (compra) => compra.confirmacionMs,
+  llegada: (compra) => compra.llegadaMs,
+  total: (compra) => compra.total,
+  recepcion: (compra) => compra.recepcionEtiqueta,
+  facturacion: (compra) => compra.facturacionEtiqueta,
+  facturas: (compra) => compra.facturas,
+  cobro: (compra) => compra.cobroEtiqueta,
+  destino: (compra) => compra.destino,
+  of: (compra) => compra.of,
+  porc: (compra) => compra.porcOrden,
+};
+const NUMERICAS = new Set(['confirmacion', 'llegada', 'total', 'porc']);
+
+function comparar(col, dir) {
+  const valor = ORDEN[col] || ORDEN.numero;
+  const numerica = NUMERICAS.has(col);
+  return (a, b) => {
+    const va = valor(a);
+    const vb = valor(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    const cmp = numerica
+      ? Number(va) - Number(vb)
+      : String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'desc' ? -cmp : cmp;
+  };
+}
+
+const router = express.Router();
+
+router.post('/compras/actualizar', requireRol('compras'), asyncRoute(async (req, res) => {
+  try {
+    const resumen = await sincronizarCompras();
+    avisar(req, 'ok', resumen.mensaje);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudieron sincronizar las compras.'));
+  }
+  return res.redirect('/compras');
+}));
+
+router.get('/compras', requireRol('compras'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  let aviso = '';
+  let compras = [];
+  try {
+    compras = await leerCompras();
+    if (!compras.length) {
+      await sincronizarCompras();
+      compras = await leerCompras();
+    }
+  } catch (err) {
+    aviso = err.status ? err.message : 'No se pudieron leer las órdenes de compra.';
+    if (!compras.length) {
+      try { compras = await leerCompras(); } catch (lectura) { compras = []; }
+    }
+  }
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  let lista = compras.filter((compra) => terminos.every((termino) => compra.texto.includes(termino)));
+  const total = lista.length;
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  lista.sort(comparar(col || 'numero', col ? dir : 'desc'));
+  lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/compras?${params}`;
+  };
+  const extra = {};
+  if (col) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  res.render('compras', {
+    title: 'Compras',
+    seccion: 'compras',
+    compras: lista,
+    q,
+    col,
+    dir: col ? dir : 'desc',
+    aviso,
+    total,
+    pagina,
+    paginas,
+    hrefColumna,
+    paginacion: paginar(pagina, paginas, q, extra),
+    claseCuerpo: 'lista-fit',
+  });
+}));
+
+const MENSAJES_ACCION = {
+  recibir: 'Se recibió la mercadería.',
+  enviar: 'Se envió la orden al proveedor.',
+  confirmar: 'Se convirtió el pedido en orden de compra.',
+  aprobar: 'Se aprobó la orden.',
+  cancelar: 'Se canceló la orden.',
+  borrador: 'La orden volvió a solicitud.',
+};
+
+router.get('/compras/avatar/:id', requireUser, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const imagen = await asegurarAvatar(id);
+  if (!imagen) return res.status(404).end();
+  res.set('Content-Type', 'image/png');
+  res.set('Cache-Control', 'private, max-age=300');
+  return res.send(imagen);
+}));
+
+router.get('/compras/productos', requireRol('compras'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  try {
+    res.json(await buscarProductos(q));
+  } catch (err) {
+    res.status(err.status || 502).json([]);
+  }
+}));
+
+router.get('/compras/proveedores', requireRol('compras'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  try {
+    res.json(await buscarProveedores(q));
+  } catch (err) {
+    res.status(err.status || 502).json([]);
+  }
+}));
+
+router.get('/compras/nueva', requireRol('compras'), (req, res) => {
+  res.render('compra-nueva', {
+    title: 'Nuevo pedido',
+    seccion: 'compras',
+    datos: { proveedor: '', proveedorId: '', titulo: '', llegada: '', producto: '', productoId: '', cantidad: '1', precio: '' },
+  });
+});
+
+router.post('/compras/nueva', requireRol('compras'), asyncRoute(async (req, res) => {
+  try {
+    const id = await crearPedido(req.body);
+    olvidarCompras();
+    avisar(req, 'ok', 'Se creó el pedido de cotización.');
+    return res.redirect(`/compras/${id}`);
+  } catch (err) {
+    res.locals.flash = { tipo: 'error', mensaje: mensajeError(err, 'No se pudo crear el pedido.') };
+    return res.render('compra-nueva', {
+      title: 'Nuevo pedido',
+      seccion: 'compras',
+      datos: {
+        proveedor: String(req.body.proveedor || ''),
+        proveedorId: String(req.body.proveedorId || ''),
+        titulo: String(req.body.titulo || ''),
+        llegada: String(req.body.llegada || ''),
+        producto: String(req.body.producto || ''),
+        productoId: String(req.body.productoId || ''),
+        cantidad: String(req.body.cantidad || '1'),
+        precio: String(req.body.precio || ''),
+      },
+    });
+  }
+}));
+
+router.get('/compras/:id', requireRol('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  let orden;
+  try {
+    orden = await leerOrden(id);
+  } catch (err) {
+    return res.status(err.status || 502).render('error', {
+      title: 'Compras',
+      mensaje: mensajeError(err, 'No se pudo abrir la orden de compra.'),
+    });
+  }
+  if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  res.render('compra', {
+    title: orden.numero || 'Orden de compra',
+    seccion: 'compras',
+    orden,
+  });
+}));
+
+router.post('/compras/:id/guardar', requireRol('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.redirect('/compras');
+  try {
+    await guardarOrden(id, req.body);
+    olvidarCompras();
+    avisar(req, 'ok', 'Se guardó la orden.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo guardar la orden.'));
+  }
+  return res.redirect(`/compras/${id}`);
+}));
+
+router.post('/compras/:id/accion', requireRol('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const accion = String(req.body.accion || '');
+  if (!id) return res.redirect('/compras');
+  try {
+    await accionOrden(id, accion);
+    olvidarCompras();
+    avisar(req, 'ok', MENSAJES_ACCION[accion] || 'Listo.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo completar la acción.'));
+  }
+  return res.redirect(`/compras/${id}`);
+}));
+
+router.post('/compras/:id/factura', requireRol('compras'), subirFacturaArchivo, asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.redirect('/compras');
+  try {
+    await subirFactura(id, req.file);
+    olvidarCompras();
+    avisar(req, 'ok', 'Se subió la factura.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo subir la factura.'));
+  }
+  return res.redirect(`/compras/${id}`);
+}));
+
+module.exports = router;

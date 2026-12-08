@@ -1,0 +1,780 @@
+const { sesion, ejecutar, texto, fallo, urlVenta } = require('./odoo');
+const { fold } = require('./texto');
+const { formatDia, parsePrecio } = require('./format');
+const { fotoVenta, registrarDiferenciasVenta } = require('./actividadCotizacion');
+const OrdenVenta = require('../models/OrdenVenta');
+const Comprador = require('../models/Comprador');
+
+const avatares = new Map();
+
+const CAMPOS = [
+  'name',
+  'partner_id',
+  'user_id',
+  'client_order_ref',
+  'date_order',
+  'commitment_date',
+  'amount_total',
+  'currency_id',
+  'state',
+  'delivery_status',
+  'x_studio_ttulo',
+  'x_studio_ttulo_1',
+  'x_studio_ttulo_2',
+  'x_studio_fecha_entrega',
+  'x_studio_fecha_entrega_1',
+  'x_studio_fe',
+];
+
+const CAMPOS_LINEA = [
+  'sequence',
+  'display_type',
+  'product_id',
+  'name',
+  'product_uom_qty',
+  'qty_delivered',
+  'qty_invoiced',
+  'price_unit',
+  'price_subtotal',
+];
+
+const ESTADOS = {
+  draft: 'Cotización',
+  sent: 'Cotización enviada',
+  sale: 'Orden de venta',
+  cancel: 'Cancelada',
+};
+
+const ENTREGAS = {
+  pending: { etiqueta: 'Sin entregar', clase: 'sin-comenzar' },
+  started: { etiqueta: 'Iniciada', clase: 'comenzado' },
+  partial: { etiqueta: 'Parcial', clase: 'pausado' },
+  full: { etiqueta: 'Entregada', clase: 'completado' },
+};
+
+const PASOS = [
+  { id: 'draft', etiqueta: 'Cotización' },
+  { id: 'sent', etiqueta: 'Cotización enviada' },
+  { id: 'sale', etiqueta: 'Orden de venta' },
+];
+
+function fechaOdoo(valor) {
+  if (!valor || valor === false) return null;
+  const s = String(valor).trim();
+  const dia = s.match(/^(\d{4}-\d{2}-\d{2})$/);
+  const fecha = dia ? new Date(`${dia[1]}T12:00:00Z`) : new Date(`${s.replace(' ', 'T')}Z`);
+  return Number.isNaN(fecha.getTime()) ? null : fecha;
+}
+
+function diaInput(fecha) {
+  if (!fecha) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(fecha);
+}
+
+function odooDia(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return false;
+  return `${iso} 15:00:00`;
+}
+
+function tituloDe(pedido) {
+  return texto(pedido.x_studio_ttulo) || texto(pedido.x_studio_ttulo_1) || texto(pedido.x_studio_ttulo_2);
+}
+
+function entregaDe(pedido) {
+  return fechaOdoo(pedido.x_studio_fecha_entrega)
+    || fechaOdoo(pedido.x_studio_fecha_entrega_1)
+    || fechaOdoo(pedido.x_studio_fe)
+    || fechaOdoo(pedido.commitment_date);
+}
+
+function textoNumero(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return '';
+  return String(n).replace('.', ',');
+}
+
+function numero(valor) {
+  if (valor == null) return null;
+  const s = String(valor).trim();
+  if (!s) return null;
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
+  return Number.isFinite(n) ? n : null;
+}
+
+function lista(valor) {
+  if (valor == null || valor === '') return [];
+  return Array.isArray(valor) ? valor : [valor];
+}
+
+function idCreado(valor) {
+  return Array.isArray(valor) ? Number(valor[0]) : Number(valor);
+}
+
+function bufferAvatar(valor) {
+  if (!valor) return null;
+  if (Buffer.isBuffer(valor)) return valor.length ? valor : null;
+  if (valor.buffer) {
+    const datos = Buffer.from(valor.buffer);
+    return datos.length ? datos : null;
+  }
+  return null;
+}
+
+function armarVenta(pedido) {
+  const entregaInfo = ENTREGAS[pedido.delivery_status] || { etiqueta: '', clase: '' };
+  const fecha = fechaOdoo(pedido.date_order);
+  const entrega = entregaDe(pedido);
+  const total = Number(pedido.amount_total);
+  const estado = pedido.state || '';
+  const venta = {
+    id: pedido.id,
+    numero: texto(pedido.name),
+    url: urlVenta(pedido.id),
+    cliente: texto(pedido.partner_id),
+    clienteId: Array.isArray(pedido.partner_id) ? pedido.partner_id[0] : null,
+    titulo: tituloDe(pedido),
+    referencia: texto(pedido.client_order_ref),
+    vendedor: texto(pedido.user_id),
+    vendedorId: Array.isArray(pedido.user_id) ? pedido.user_id[0] : null,
+    esCotizacion: estado !== 'sale',
+    fecha,
+    fechaMs: fecha ? fecha.getTime() : null,
+    entrega,
+    entregaMs: entrega ? entrega.getTime() : null,
+    plazo: diaInput(fecha),
+    entregaDia: diaInput(entrega),
+    total: Number.isFinite(total) ? total : null,
+    moneda: texto(pedido.currency_id),
+    estado,
+    estadoEtiqueta: ESTADOS[estado] || texto(estado),
+    entregaEtiqueta: entregaInfo.etiqueta,
+    entregaClase: entregaInfo.clase,
+  };
+  venta.texto = fold([
+    venta.numero,
+    venta.cliente,
+    venta.titulo,
+    venta.referencia,
+    venta.vendedor,
+    formatDia(venta.fecha),
+    formatDia(venta.entrega),
+    venta.moneda,
+    venta.estadoEtiqueta,
+    venta.entregaEtiqueta,
+  ].filter((parte) => parte).join(' '));
+  return venta;
+}
+
+function armarLinea(linea) {
+  const tipo = linea.display_type && linea.display_type !== false ? String(linea.display_type) : '';
+  const facturada = Number(linea.qty_invoiced) || 0;
+  return {
+    id: linea.id,
+    tipo,
+    productoId: Array.isArray(linea.product_id) ? linea.product_id[0] : null,
+    producto: texto(linea.product_id),
+    detalle: texto(linea.name),
+    cantidad: Number(linea.product_uom_qty) || 0,
+    cantidadTexto: textoNumero(linea.product_uom_qty),
+    entregada: Number(linea.qty_delivered) || 0,
+    facturada,
+    precio: Number(linea.price_unit) || 0,
+    precioTexto: textoNumero(linea.price_unit),
+    subtotal: Number(linea.price_subtotal) || 0,
+    precioBloqueado: facturada > 0,
+  };
+}
+
+async function leerTodo(uid) {
+  const filas = [];
+  const limite = 80;
+  let offset = 0;
+  for (;;) {
+    const lote = await ejecutar(uid, 'sale.order', 'search_read', [[['state', '!=', 'cancel']]], {
+      fields: CAMPOS,
+      limit: limite,
+      offset,
+      order: 'id desc',
+    });
+    filas.push(...lote);
+    if (lote.length < limite) break;
+    offset += lote.length;
+  }
+  return filas;
+}
+
+async function guardarAvatares(uid, ids, opciones = {}) {
+  const pedidos = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!pedidos.length) return;
+  if (!opciones.forzar) {
+    const faltanLocal = pedidos.filter((id) => !avatares.has(id));
+    if (faltanLocal.length) {
+      const locales = await Comprador.find({ odooId: { $in: faltanLocal } }).select('odooId avatar').lean();
+      locales.forEach((doc) => avatares.set(doc.odooId, bufferAvatar(doc.avatar)));
+    }
+  }
+  const faltan = pedidos.filter((id) => opciones.forzar || !avatares.has(id));
+  if (!faltan.length) return;
+  let filas = [];
+  try {
+    filas = await ejecutar(uid, 'res.users', 'read', [faltan, ['name', 'avatar_128']]);
+  } catch (err) {
+    return;
+  }
+  const ops = [];
+  const vistos = new Set();
+  filas.forEach((fila) => {
+    vistos.add(fila.id);
+    const datos = fila.avatar_128 && fila.avatar_128 !== false ? Buffer.from(fila.avatar_128, 'base64') : null;
+    avatares.set(fila.id, datos);
+    ops.push({
+      updateOne: {
+        filter: { odooId: fila.id },
+        update: { $set: { odooId: fila.id, nombre: texto(fila.name), avatar: datos } },
+        upsert: true,
+      },
+    });
+  });
+  faltan.forEach((id) => {
+    if (!vistos.has(id)) avatares.set(id, null);
+  });
+  if (ops.length) await Comprador.bulkWrite(ops, { ordered: false });
+}
+
+function compraLocalEsVenta(doc) {
+  const fecha = doc.fecha || null;
+  const entrega = doc.entrega || null;
+  return {
+    id: doc.odooId,
+    numero: doc.numero || '',
+    url: urlVenta(doc.odooId),
+    cliente: doc.cliente || '',
+    clienteId: doc.clienteId || null,
+    titulo: doc.titulo || '',
+    referencia: doc.referencia || '',
+    vendedor: doc.vendedor || '',
+    vendedorId: doc.vendedorId || null,
+    tieneAvatar: Boolean(doc.tieneAvatar),
+    esCotizacion: Boolean(doc.esCotizacion),
+    fecha,
+    fechaMs: fecha ? new Date(fecha).getTime() : null,
+    entrega,
+    entregaMs: entrega ? new Date(entrega).getTime() : null,
+    plazo: doc.plazo || '',
+    entregaDia: doc.entregaDia || '',
+    total: doc.total == null ? null : Number(doc.total),
+    moneda: doc.moneda || '',
+    estado: doc.estado || '',
+    estadoEtiqueta: doc.estadoEtiqueta || '',
+    entregaEtiqueta: doc.entregaEtiqueta || '',
+    entregaClase: doc.entregaClase || '',
+    texto: doc.texto || '',
+  };
+}
+
+async function leerVentasLocal() {
+  const filas = await OrdenVenta.find({ estado: { $ne: 'cancel' } }).select('-lineas').lean();
+  return filas.map(compraLocalEsVenta);
+}
+
+function documentoVenta(venta, lineas) {
+  const doc = {
+    odooId: venta.id,
+    numero: venta.numero || '',
+    cliente: venta.cliente || '',
+    clienteId: venta.clienteId || null,
+    titulo: venta.titulo || '',
+    referencia: venta.referencia || '',
+    vendedor: venta.vendedor || '',
+    vendedorId: venta.vendedorId || null,
+    tieneAvatar: Boolean(venta.vendedorId && avatares.get(venta.vendedorId)),
+    esCotizacion: Boolean(venta.esCotizacion),
+    fecha: venta.fecha || null,
+    entrega: venta.entrega || null,
+    plazo: venta.plazo || '',
+    entregaDia: venta.entregaDia || '',
+    total: venta.total == null ? null : venta.total,
+    moneda: venta.moneda || '',
+    estado: venta.estado || '',
+    estadoEtiqueta: venta.estadoEtiqueta || '',
+    entregaEtiqueta: venta.entregaEtiqueta || '',
+    entregaClase: venta.entregaClase || '',
+    texto: venta.texto || '',
+  };
+  if (lineas) doc.lineas = lineas;
+  return doc;
+}
+
+function firmaVenta(doc) {
+  const lineas = (doc.lineas || []).map((linea) => [
+    linea.id, linea.cantidad, linea.precio, linea.detalle, linea.entregada, linea.facturada,
+  ].join(':')).join(';');
+  return [
+    doc.numero, doc.estado, doc.cliente, doc.clienteId, doc.titulo, doc.referencia,
+    doc.vendedorId, doc.total, doc.moneda, doc.esCotizacion ? 1 : 0, doc.tieneAvatar ? 1 : 0,
+    doc.fecha ? new Date(doc.fecha).getTime() : '',
+    doc.entrega ? new Date(doc.entrega).getTime() : '',
+    lineas,
+  ].join('|');
+}
+
+async function leerLineas(uid, idsOrden) {
+  const mapa = new Map(idsOrden.map((id) => [id, []]));
+  const tam = 50;
+  for (let i = 0; i < idsOrden.length; i += tam) {
+    const grupo = idsOrden.slice(i, i + tam);
+    let offset = 0;
+    for (;;) {
+      const lote = await ejecutar(uid, 'sale.order.line', 'search_read', [[['order_id', 'in', grupo]]], {
+        fields: CAMPOS_LINEA.concat(['order_id']),
+        limit: 400,
+        offset,
+        order: 'sequence asc, id asc',
+      });
+      lote.forEach((linea) => {
+        const ordenId = Array.isArray(linea.order_id) ? linea.order_id[0] : linea.order_id;
+        if (!mapa.has(ordenId)) mapa.set(ordenId, []);
+        mapa.get(ordenId).push(armarLinea(linea));
+      });
+      if (lote.length < 400) break;
+      offset += lote.length;
+    }
+  }
+  return mapa;
+}
+
+async function guardarLote(ops) {
+  const tam = 400;
+  for (let i = 0; i < ops.length; i += tam) {
+    await OrdenVenta.bulkWrite(ops.slice(i, i + tam), { ordered: false });
+  }
+}
+
+async function sincronizarVentas() {
+  avatares.clear();
+  const uid = await sesion();
+  let pedidos;
+  try {
+    pedidos = await leerTodo(uid);
+  } catch (err) {
+    if (err.status) throw err;
+    throw fallo('No se pudieron leer las ventas de Odoo.', 502);
+  }
+  const ventas = pedidos.map(armarVenta);
+  await guardarAvatares(uid, ventas.map((venta) => venta.vendedorId), { forzar: true });
+  const lineas = await leerLineas(uid, ventas.map((venta) => venta.id));
+  const actuales = await OrdenVenta.find({}).select('odooId numero estado cliente clienteId titulo referencia vendedorId total moneda esCotizacion tieneAvatar fecha entrega lineas').lean();
+  const porId = new Map(actuales.map((actual) => [actual.odooId, actual]));
+  const ops = [];
+  let nuevas = 0;
+  let actualizadas = 0;
+  const ids = [];
+  for (const venta of ventas) {
+    ids.push(venta.id);
+    venta.tieneAvatar = Boolean(venta.vendedorId && avatares.get(venta.vendedorId));
+    const doc = documentoVenta(venta, lineas.get(venta.id) || []);
+    const actual = porId.get(venta.id);
+    if (!actual) {
+      nuevas += 1;
+      ops.push({ updateOne: { filter: { odooId: doc.odooId }, update: { $set: doc }, upsert: true } });
+    } else if (firmaVenta(actual) !== firmaVenta(doc)) {
+      actualizadas += 1;
+      ops.push({ updateOne: { filter: { odooId: doc.odooId }, update: { $set: doc } } });
+    }
+  }
+  await guardarLote(ops);
+  const canceladas = await OrdenVenta.updateMany(
+    { odooId: { $nin: ids }, estado: { $ne: 'cancel' } },
+    { $set: { estado: 'cancel', esCotizacion: false, estadoEtiqueta: 'Cancelada' } }
+  );
+  const pasadas = canceladas.modifiedCount || 0;
+  return {
+    total: ventas.length,
+    nuevas,
+    actualizadas,
+    canceladas: pasadas,
+    mensaje: `Ventas sincronizadas: ${ventas.length} en total, ${nuevas} nuevas, ${actualizadas} modificadas y ${pasadas} canceladas.`,
+  };
+}
+
+async function reflejarVenta(orden, uid) {
+  if (!orden || !orden.id) return;
+  if (orden.vendedorId) await guardarAvatares(uid, [orden.vendedorId]);
+  orden.tieneAvatar = Boolean(orden.vendedorId && avatares.get(orden.vendedorId));
+  await OrdenVenta.updateOne({ odooId: orden.id }, { $set: documentoVenta(orden, orden.lineas || []) }, { upsert: true });
+}
+
+async function guardarCopia(id) {
+  try {
+    await leerOrden(id);
+  } catch (err) {
+    console.error('No se pudo guardar la copia local de la venta.');
+  }
+}
+
+async function leerVendedores(uid, actualId) {
+  try {
+    const filas = await ejecutar(uid, 'res.users', 'search_read', [[['share', '=', false], ['active', '=', true]]], {
+      fields: ['name'],
+      limit: 200,
+      order: 'name asc',
+    });
+    const listaUsuarios = filas.map((fila) => ({ id: fila.id, nombre: texto(fila.name) })).filter((fila) => fila.nombre);
+    if (actualId && !listaUsuarios.some((fila) => fila.id === actualId)) {
+      const actual = await ejecutar(uid, 'res.users', 'read', [[actualId], ['name']]);
+      if (actual[0]) listaUsuarios.unshift({ id: actual[0].id, nombre: texto(actual[0].name) });
+    }
+    return listaUsuarios;
+  } catch (err) {
+    return [];
+  }
+}
+
+function armarOrden(pedido, lineas, vendedores) {
+  const estado = pedido.state || '';
+  const base = armarVenta(pedido);
+  return {
+    ...base,
+    editable: estado !== 'cancel' && estado !== 'sale',
+    pasos: PASOS.map((paso) => ({ ...paso, actual: paso.id === estado })),
+    lineas: lineas.map(armarLinea),
+    vendedores,
+    pdf: '',
+    puedeConfirmar: estado === 'draft' || estado === 'sent',
+    puedeCancelar: estado === 'draft' || estado === 'sent' || estado === 'sale',
+    puedeBorrador: estado === 'cancel',
+    puedeAgregar: estado === 'draft' || estado === 'sent',
+  };
+}
+
+const REPORTE_RESPALDO = 'studio_customization.cotizacion_en_pdf_2a768261-3d1e-42f7-8912-d60d2101f3ca';
+let reporteVenta = '';
+
+async function xmlReporteVenta(uid) {
+  if (reporteVenta) return reporteVenta;
+  try {
+    const acciones = await ejecutar(uid, 'ir.actions.report', 'search_read', [[
+      ['model', '=', 'sale.order'],
+      ['report_type', '=', 'qweb-pdf'],
+      ['binding_model_id', '!=', false],
+      ['report_name', '=', 'sale.report_saleorder_copy_3'],
+    ]], { fields: ['id'], limit: 1, order: 'write_date desc' });
+    const accionId = acciones[0] && acciones[0].id;
+    if (accionId) {
+      const datos = await ejecutar(uid, 'ir.model.data', 'search_read', [[
+        ['model', '=', 'ir.actions.report'],
+        ['res_id', '=', accionId],
+      ]], { fields: ['module', 'name'], limit: 1 });
+      if (datos[0] && datos[0].module && datos[0].name) {
+        reporteVenta = `${datos[0].module}.${datos[0].name}`;
+        return reporteVenta;
+      }
+    }
+  } catch (err) {
+    reporteVenta = REPORTE_RESPALDO;
+    return reporteVenta;
+  }
+  reporteVenta = REPORTE_RESPALDO;
+  return reporteVenta;
+}
+
+async function urlReporte(uid, id) {
+  const base = String(process.env.ODOO_URL || '').trim().replace(/\/$/, '');
+  const n = Number(id);
+  if (!base || !n) return '';
+  const nombre = await xmlReporteVenta(uid);
+  return `${base}/report/pdf/${nombre}/${n}`;
+}
+
+async function leerOrden(id) {
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'sale.order', 'search_read', [[['id', '=', id]]], {
+    fields: CAMPOS,
+    limit: 1,
+  });
+  if (!pedidos.length) return null;
+  const lineas = await ejecutar(uid, 'sale.order.line', 'search_read', [[['order_id', '=', id]]], {
+    fields: CAMPOS_LINEA,
+    order: 'sequence asc, id asc',
+    limit: 200,
+  });
+  const usuarios = await leerVendedores(uid, Array.isArray(pedidos[0].user_id) ? pedidos[0].user_id[0] : null);
+  const orden = armarOrden(pedidos[0], lineas, usuarios);
+  orden.pdf = await urlReporte(uid, orden.id);
+  await reflejarVenta(orden, uid);
+  return orden;
+}
+
+async function idCliente(uid, nombre, clienteId) {
+  const elegido = Number(clienteId);
+  if (Number.isInteger(elegido) && elegido > 0) {
+    const marcado = await ejecutar(uid, 'res.partner', 'search_read', [[
+      ['id', '=', elegido],
+      ['customer_rank', '>', 0],
+    ]], { fields: ['id'], limit: 1 });
+    if (marcado.length) return marcado[0].id;
+  }
+  const limpio = String(nombre || '').trim();
+  if (!limpio) throw fallo('Completá el cliente.', 400);
+  const exactos = await ejecutar(uid, 'res.partner', 'search_read', [[['name', '=', limpio]]], {
+    fields: ['id'],
+    limit: 5,
+  });
+  if (exactos.length === 1) return exactos[0].id;
+  if (exactos.length > 1) throw fallo('Hay más de un cliente con ese nombre. Elegí uno de la lista.', 400);
+  const parecidos = await ejecutar(uid, 'res.partner', 'search_read', [[
+    ['customer_rank', '>', 0],
+    ['name', 'ilike', limpio],
+  ]], { fields: ['name'], limit: 8 });
+  if (parecidos.length === 1) return parecidos[0].id;
+  const mismos = parecidos.filter((fila) => fold(texto(fila.name)) === fold(limpio));
+  if (mismos.length === 1) return mismos[0].id;
+  if (parecidos.length > 1) throw fallo('Hay varios clientes. Elegí uno de la lista.', 400);
+  throw fallo('No encontré ese cliente.', 400);
+}
+
+async function buscarClientes(consulta) {
+  const q = String(consulta || '').trim().replace(/[%\\]/g, '');
+  if (!q) return [];
+  const uid = await sesion();
+  const prefijo = await ejecutar(uid, 'res.partner', 'search_read', [[
+    ['customer_rank', '>', 0],
+    ['name', '=ilike', `${q}%`],
+  ]], { fields: ['name', 'city'], limit: 8, order: 'name asc' });
+  let resto = [];
+  if (prefijo.length < 8) {
+    const contiene = await ejecutar(uid, 'res.partner', 'search_read', [[
+      ['customer_rank', '>', 0],
+      ['name', 'ilike', q],
+    ]], { fields: ['name', 'city'], limit: 24, order: 'name asc' });
+    const ids = new Set(prefijo.map((fila) => fila.id));
+    const clave = fold(q);
+    resto = contiene.filter((fila) => !ids.has(fila.id) && !fold(texto(fila.name)).startsWith(clave));
+  }
+  return [...prefijo, ...resto].slice(0, 8).map((fila) => ({
+    id: fila.id,
+    nombre: texto(fila.name),
+    ciudad: texto(fila.city),
+  })).filter((fila) => fila.nombre);
+}
+
+async function buscarProducto(uid, consulta, productoId) {
+  const elegido = Number(productoId);
+  if (Number.isInteger(elegido) && elegido > 0) {
+    const marcado = await ejecutar(uid, 'product.product', 'search_read', [[
+      ['id', '=', elegido],
+      ['sale_ok', '=', true],
+    ]], { fields: ['name', 'uom_id'], limit: 1 });
+    if (marcado.length) return marcado[0];
+  }
+  const q = String(consulta || '').trim();
+  if (!q) return null;
+  const filas = await ejecutar(uid, 'product.product', 'search_read', [[
+    ['sale_ok', '=', true],
+    '|', '|',
+    ['default_code', '=ilike', q],
+    ['name', '=ilike', q],
+    ['name', 'ilike', q],
+  ]], { fields: ['name', 'uom_id', 'default_code'], limit: 8 });
+  const exacto = filas.find((producto) => fold(texto(producto.default_code)) === fold(q) || fold(texto(producto.name)) === fold(q));
+  if (exacto) return exacto;
+  if (filas.length === 1) return filas[0];
+  if (!filas.length) throw fallo('No encontré ese producto.', 400);
+  throw fallo('Hay varios productos. Elegí uno de la lista.', 400);
+}
+
+async function buscarProductos(consulta) {
+  const q = String(consulta || '').trim().replace(/[%\\]/g, '');
+  if (!q) return [];
+  const uid = await sesion();
+  const prefijo = await ejecutar(uid, 'product.product', 'search_read', [[
+    ['sale_ok', '=', true],
+    '|',
+    ['default_code', '=ilike', `${q}%`],
+    ['name', '=ilike', `${q}%`],
+  ]], { fields: ['name', 'default_code'], limit: 8, order: 'name asc' });
+  let resto = [];
+  if (prefijo.length < 8) {
+    const contiene = await ejecutar(uid, 'product.product', 'search_read', [[
+      ['sale_ok', '=', true],
+      '|',
+      ['default_code', 'ilike', q],
+      ['name', 'ilike', q],
+    ]], { fields: ['name', 'default_code'], limit: 24, order: 'name asc' });
+    const ids = new Set(prefijo.map((fila) => fila.id));
+    const clave = fold(q);
+    resto = contiene.filter((fila) => {
+      if (ids.has(fila.id)) return false;
+      return !fold(texto(fila.default_code)).startsWith(clave) && !fold(texto(fila.name)).startsWith(clave);
+    });
+  }
+  const clave = fold(q);
+  return [...prefijo, ...resto].sort((a, b) => {
+    const pa = fold(texto(a.default_code)).startsWith(clave) ? 0 : 1;
+    const pb = fold(texto(b.default_code)).startsWith(clave) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return texto(a.name).localeCompare(texto(b.name), 'es', { sensitivity: 'base' });
+  }).slice(0, 8).map((fila) => ({
+    id: fila.id,
+    nombre: texto(fila.name),
+    codigo: texto(fila.default_code),
+  })).filter((fila) => fila.nombre);
+}
+
+async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioTexto, productoId) {
+  const producto = await buscarProducto(uid, consulta, productoId);
+  if (!producto) throw fallo('No encontré ese producto.', 400);
+  const cantidad = numero(cantidadTexto);
+  const precio = parsePrecio(precioTexto);
+  const valores = {
+    order_id: ordenId,
+    product_id: producto.id,
+    name: texto(producto.name),
+    product_uom_qty: cantidad == null || cantidad <= 0 ? 1 : cantidad,
+    price_unit: precio == null ? 0 : precio,
+    customer_lead: 0,
+  };
+  const unidad = Array.isArray(producto.uom_id) ? producto.uom_id[0] : null;
+  if (unidad) valores.product_uom_id = unidad;
+  await ejecutar(uid, 'sale.order.line', 'create', [[valores]]);
+}
+
+async function guardarOrden(id, body, userId) {
+  const uid = await sesion();
+  const orden = await leerOrden(id);
+  if (!orden) throw fallo('No encontré la cotización.', 404);
+  const antes = fotoVenta(orden);
+  if (orden.estado === 'cancel') throw fallo('Esta cotización no se puede editar.', 400);
+  const valores = {
+    client_order_ref: String(body.referencia || '').trim(),
+    x_studio_ttulo: String(body.titulo || '').trim(),
+  };
+  const entrega = odooDia(body.entrega);
+  if (entrega) valores.commitment_date = entrega;
+  const vendedor = Number(body.vendedor);
+  if (Number.isInteger(vendedor) && vendedor > 0) valores.user_id = vendedor;
+  if (orden.estado !== 'sale') {
+    const plazo = odooDia(body.plazo);
+    if (plazo) valores.date_order = plazo;
+    const nombre = String(body.cliente || '').trim();
+    const elegido = Number(body.clienteId);
+    const cambioId = Number.isInteger(elegido) && elegido > 0 && elegido !== orden.clienteId;
+    if (cambioId || (nombre && nombre !== orden.cliente)) {
+      const partnerId = await idCliente(uid, nombre, body.clienteId);
+      valores.partner_id = partnerId;
+      valores.partner_invoice_id = partnerId;
+      valores.partner_shipping_id = partnerId;
+    }
+  }
+  await ejecutar(uid, 'sale.order', 'write', [[id], valores]);
+  if (orden.editable) {
+    const propias = new Map(orden.lineas.map((linea) => [linea.id, linea]));
+    const ids = lista(body.lineaId);
+    const cantidades = lista(body.cantidad);
+    const precios = lista(body.precio);
+    const detalles = lista(body.detalle);
+    for (let i = 0; i < ids.length; i += 1) {
+      const lineaId = Number(ids[i]);
+      const actual = propias.get(lineaId);
+      if (!actual || actual.tipo) continue;
+      const cambios = {};
+      const detalle = String(detalles[i] || '').trim();
+      if (detalle && detalle !== actual.detalle) cambios.name = detalle;
+      const cantidad = numero(cantidades[i]);
+      if (cantidad != null && Math.abs(cantidad - actual.cantidad) > 0.0001) cambios.product_uom_qty = cantidad;
+      if (!actual.precioBloqueado) {
+        const precio = parsePrecio(precios[i]);
+        if (precio != null && Math.abs(precio - actual.precio) > 0.009) cambios.price_unit = precio;
+      }
+      if (Object.keys(cambios).length) {
+        await ejecutar(uid, 'sale.order.line', 'write', [[lineaId], cambios]);
+      }
+    }
+    if (orden.puedeAgregar && String(body.nuevoProducto || '').trim()) {
+      await agregarProducto(uid, id, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, body.nuevoProductoId);
+    }
+  }
+  await guardarCopia(id);
+  if (!userId) return;
+  try {
+    const luego = await leerOrden(id);
+    if (luego) await registrarDiferenciasVenta(id, userId, antes, fotoVenta(luego));
+  } catch (err) {
+    console.error('No se pudo registrar la actividad de la venta.');
+  }
+}
+
+async function crearCotizacion(body) {
+  const uid = await sesion();
+  const partnerId = await idCliente(uid, body.cliente, body.clienteId);
+  const defecto = await ejecutar(uid, 'sale.order', 'default_get', [[
+    'company_id', 'pricelist_id', 'picking_policy', 'warehouse_id',
+  ]]);
+  const companyId = Array.isArray(defecto.company_id) ? defecto.company_id[0] : defecto.company_id;
+  let pricelistId = Array.isArray(defecto.pricelist_id) ? defecto.pricelist_id[0] : defecto.pricelist_id;
+  if (!pricelistId) {
+    const clientes = await ejecutar(uid, 'res.partner', 'read', [[partnerId], ['property_product_pricelist']]);
+    const lista = clientes[0] && clientes[0].property_product_pricelist;
+    pricelistId = Array.isArray(lista) ? lista[0] : null;
+  }
+  const valores = {
+    partner_id: partnerId,
+    partner_invoice_id: partnerId,
+    partner_shipping_id: partnerId,
+    company_id: companyId,
+    picking_policy: defecto.picking_policy || 'direct',
+    x_studio_ttulo: String(body.titulo || '').trim(),
+  };
+  if (pricelistId) valores.pricelist_id = pricelistId;
+  const warehouseId = Array.isArray(defecto.warehouse_id) ? defecto.warehouse_id[0] : defecto.warehouse_id;
+  if (warehouseId) valores.warehouse_id = warehouseId;
+  const dia = odooDia(body.entrega);
+  if (dia) valores.commitment_date = dia;
+  const creado = await ejecutar(uid, 'sale.order', 'create', [[valores]]);
+  const id = idCreado(creado);
+  if (!id) throw fallo('No se pudo crear la cotización.', 502);
+  if (String(body.producto || '').trim()) {
+    try {
+      await agregarProducto(uid, id, body.producto, body.cantidad, body.precio, body.productoId);
+    } catch (err) {
+      try { await ejecutar(uid, 'sale.order', 'unlink', [[id]]); } catch (unlinkErr) {
+        try { await ejecutar(uid, 'sale.order', 'action_cancel', [[id]]); } catch (cancelErr) { /* queda en Odoo */ }
+      }
+      throw err;
+    }
+  }
+  await guardarCopia(id);
+  return id;
+}
+
+async function accionOrden(id, accion) {
+  const uid = await sesion();
+  const metodos = {
+    confirmar: 'action_confirm',
+    cancelar: 'action_cancel',
+    borrador: 'action_draft',
+  };
+  const metodo = metodos[accion];
+  if (!metodo) throw fallo('Esa acción no existe.', 400);
+  await ejecutar(uid, 'sale.order', metodo, [[id]]);
+  await guardarCopia(id);
+}
+
+module.exports = {
+  leerVentasLocal,
+  sincronizarVentas,
+  leerOrden,
+  guardarOrden,
+  crearCotizacion,
+  accionOrden,
+  buscarClientes,
+  buscarProductos,
+};

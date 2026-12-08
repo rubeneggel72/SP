@@ -1,4 +1,4 @@
-<%- include('partials/header') %>
+<%- include('partials/header', { claseCuerpo: 'login' }) %>
 <section class="panel auth">
   <h1>Ingresar</h1>
   <p class="lede">Descriptivos para armar cotizaciones.</p>
@@ -12,6 +12,5 @@
     </label>
     <button class="primario" type="submit">Ingresar</button>
   </form>
-  <p class="pie-auth">¿No tenés cuenta? <a href="/signup">Crear cuenta</a></p>
 </section>
 <%- include('partials/footer') %>

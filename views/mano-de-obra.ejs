@@ -1,0 +1,66 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Mano de obra</h1>
+  </div>
+  <button class="primario" type="submit" form="precios-mano">Guardar</button>
+</div>
+<section class="panel tabla-panel">
+  <form id="precios-mano" method="post" action="/administrador/indice/mano-de-obra"></form>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Mano de obra</th>
+          <th>Precio</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% roles.forEach(function (rol, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= rol.etiqueta %></td>
+            <td>
+              <span class="precio-linea">
+                <input form="precios-mano" class="precio-hora" type="text" inputmode="decimal" name="<%= rol.id %>" value="<%= valores[rol.id] == null ? '' : String(valores[rol.id]).replace('.', ',') %>" aria-label="Precio de <%= rol.etiqueta %>" placeholder="Precio">
+                <span>USD</span>
+              </span>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel tabla-panel">
+  <h2>Cotización del dólar</h2>
+  <% if (!dolar) { %>
+    <p class="vacio">No se pudo leer la cotización del dólar.</p>
+  <% } else { %>
+    <p class="ayuda">Dólar U.S.A. venta del Banco Nación. Se actualiza cuando cambia el valor del día.</p>
+    <dl class="datos-orden">
+      <div>
+        <dt>Venta</dt>
+        <dd id="dolar-venta">$ <%= formatPrecio(dolar.venta) %></dd>
+      </div>
+      <div>
+        <dt>Fecha</dt>
+        <dd id="dolar-fecha"><%= dolar.fecha || '—' %></dd>
+      </div>
+    </dl>
+    <script>
+      setInterval(function () {
+        fetch('/administrador/indice/mano-de-obra/dolar')
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (data) {
+            if (!data || !data.venta) return;
+            const venta = document.getElementById('dolar-venta');
+            const fecha = document.getElementById('dolar-fecha');
+            if (venta) venta.textContent = '$ ' + data.venta;
+            if (fecha) fecha.textContent = data.fecha || '—';
+          })
+          .catch(function () {});
+      }, 5 * 60 * 1000);
+    </script>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

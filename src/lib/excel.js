@@ -55,23 +55,33 @@ function valorVisible(value, esPrecio) {
   return String(value).replace(/\s+/g, ' ').trim().replace(/[.;]\s*$/, '');
 }
 
-function parsearFila(row) {
+function parsearFila(row, opciones = {}) {
   const campos = [];
   let codigo = '';
   let modelo = '';
   let nombre = '';
   let familia = '';
   let precioEst = null;
+  const aliasVacios = opciones.columnasVacias || null;
+  let vacio = 0;
 
-  for (const [header, raw] of Object.entries(row)) {
-    if (!header || header.startsWith('__EMPTY')) continue;
-    if (header === '__proto__' || header === 'constructor' || header === 'prototype') continue;
+  for (const [headerOriginal, raw] of Object.entries(row)) {
+    let header = headerOriginal;
+    if (header.startsWith('__EMPTY')) {
+      if (!aliasVacios) continue;
+      header = aliasVacios[vacio] || '';
+      vacio += 1;
+      if (!header) continue;
+    }
+    if (!header || header === '__proto__' || header === 'constructor' || header === 'prototype') continue;
     const key = clave(header);
     if (!key) continue;
     const tipo = clasificar(key);
     const visible = valorVisible(raw, tipo === 'precio');
     if (!visible) continue;
-    const nombreCampo = etiqueta(header);
+    const nombreCampo = opciones.libre
+      ? String(header).trim().replace(/:+\s*$/, '').replace(/\s+/g, ' ')
+      : etiqueta(header);
     if (!nombreCampo) continue;
     campos.push({ nombre: nombreCampo, valor: visible });
     if (tipo === 'codigo' && !codigo) codigo = visible.slice(0, 120);
@@ -82,7 +92,27 @@ function parsearFila(row) {
   }
 
   if (!campos.length) return null;
-  if (!codigo && !modelo && !nombre) return null;
+  const tomar = (campoNombre) => {
+    if (!campoNombre) return '';
+    const campo = campos.find((item) => fold(item.nombre) === fold(campoNombre));
+    return campo ? campo.valor : '';
+  };
+  if (!codigo && !modelo && !nombre) {
+    if (!opciones.libre) return null;
+    const pot = campos.find((campo) => fold(campo.nombre) === 'potencia');
+    const tipo = campos.find((campo) => fold(campo.nombre) === 'tipo arranque');
+    const cable = campos.find((campo) => fold(campo.nombre) === 'tipo cable');
+    if (pot) {
+      codigo = pot.valor.slice(0, 120);
+      if (!modelo) modelo = pot.valor;
+    }
+    if (tipo && !nombre) nombre = tipo.valor;
+    if (cable && !familia) familia = cable.valor;
+  }
+  if (!codigo) codigo = tomar(opciones.codigoCampo).slice(0, 120);
+  if (!modelo) modelo = tomar(opciones.modeloCampo);
+  if (!nombre) nombre = tomar(opciones.nombreCampo);
+  if (!familia) familia = tomar(opciones.familiaCampo);
   if (!codigo) {
     const base = campos.map((c) => `${c.nombre}=${c.valor}`).join('|');
     codigo = `GEN-${crypto.createHash('sha1').update(base).digest('hex').slice(0, 12)}`;
@@ -102,30 +132,76 @@ function parsearFila(row) {
   };
 }
 
-function parsearExcel(buffer) {
+function valorDe(producto, nombre) {
+  const campo = (producto.campos || []).find((item) => fold(item.nombre) === fold(nombre));
+  return campo ? campo.valor : '';
+}
+
+function ponerCampo(producto, nombre, valor) {
+  if (!valor) return;
+  const campo = producto.campos.find((item) => fold(item.nombre) === fold(nombre));
+  if (campo) campo.valor = valor;
+  else producto.campos.push({ nombre, valor });
+}
+
+function aplicarFila(producto, opciones, memoria) {
+  const ancla = opciones.reiniciarCon;
+  if (ancla) {
+    const actual = valorDe(producto, ancla);
+    const previo = memoria[fold(ancla)];
+    if (actual && (!previo || previo.valor !== actual)) {
+      Object.keys(memoria).forEach((key) => {
+        if (key !== fold(ancla)) delete memoria[key];
+      });
+    }
+  }
+  (opciones.rellenar || []).forEach((nombre) => {
+    const actual = valorDe(producto, nombre);
+    if (actual) memoria[fold(nombre)] = { nombre, valor: actual };
+    else if (memoria[fold(nombre)]) ponerCampo(producto, memoria[fold(nombre)].nombre, memoria[fold(nombre)].valor);
+  });
+  if (opciones.codigoCompuesto) {
+    const partes = opciones.codigoCompuesto.map((nombre) => valorDe(producto, nombre)).filter(Boolean);
+    if (partes.length) producto.codigo = partes.join('-').slice(0, 120);
+  }
+  if (opciones.nombreCampo && valorDe(producto, opciones.nombreCampo)) producto.nombre = valorDe(producto, opciones.nombreCampo);
+  if (opciones.modeloCampo && valorDe(producto, opciones.modeloCampo)) producto.modelo = valorDe(producto, opciones.modeloCampo);
+  if (opciones.familiaCampo && valorDe(producto, opciones.familiaCampo)) producto.familia = valorDe(producto, opciones.familiaCampo);
+  producto.modeloFold = fold(producto.modelo);
+  producto.nombreFold = fold(producto.nombre);
+  producto.familiaFold = fold(producto.familia);
+  producto.descripcion = armarDescripcion(producto.campos, producto.nombre);
+}
+
+function parsearExcel(buffer, opciones = {}) {
   const wb = XLSX.read(buffer, { type: 'buffer', cellDates: true });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   if (!sheet) return [];
   const rows = XLSX.utils.sheet_to_json(sheet, { defval: null, raw: true, blankrows: false });
   const map = new Map();
+  const memoria = {};
+  const completar = opciones.rellenar || opciones.codigoCompuesto;
   for (const row of rows) {
-    const producto = parsearFila(row);
-    if (producto) map.set(producto.codigo, producto);
+    const producto = parsearFila(row, opciones);
+    if (!producto) continue;
+    if (completar) aplicarFila(producto, opciones, memoria);
+    map.set(producto.codigo, producto);
   }
   return [...map.values()];
 }
 
-async function importarProductos(buffer, { reemplazar }) {
-  const productos = parsearExcel(buffer);
+async function importarProductos(buffer, opciones = {}) {
+  const { reemplazar, modelo = Product, vacio } = opciones;
+  const productos = parsearExcel(buffer, opciones);
   if (!productos.length) {
-    const error = new Error('El archivo no tiene productos con código, modelo o nombre.');
+    const error = new Error(vacio || 'El archivo no tiene productos con código, modelo o nombre.');
     error.status = 400;
     throw error;
   }
 
   const codigos = productos.map((p) => p.codigo);
-  const existentes = await Product.countDocuments({ codigo: { $in: codigos } });
-  await Product.bulkWrite(
+  const existentes = await modelo.countDocuments({ codigo: { $in: codigos } });
+  await modelo.bulkWrite(
     productos.map((p) => ({
       updateOne: {
         filter: { codigo: p.codigo },
@@ -138,7 +214,7 @@ async function importarProductos(buffer, { reemplazar }) {
 
   let quitados = 0;
   if (reemplazar) {
-    const res = await Product.deleteMany({ codigo: { $nin: codigos } });
+    const res = await modelo.deleteMany({ codigo: { $nin: codigos } });
     quitados = res.deletedCount || 0;
   }
 
@@ -158,7 +234,7 @@ function columnaCodigo(headers) {
   return headers.find((header) => CLAVES_CODIGO.has(clave(header))) || '';
 }
 
-function encabezados(productos) {
+function encabezados(productos, conCodigo = true) {
   const headers = [];
   const vistos = new Set();
   for (const producto of productos) {
@@ -169,12 +245,12 @@ function encabezados(productos) {
       headers.push(nombre);
     }
   }
-  if (!columnaCodigo(headers)) headers.unshift('Cod. calipso');
+  if (conCodigo && !columnaCodigo(headers)) headers.unshift('Cod. calipso');
   return headers;
 }
 
-function exportarExcel(productos) {
-  const headers = encabezados(productos);
+function exportarExcel(productos, hoja = 'PRODUCTOS', conCodigo = true) {
+  const headers = encabezados(productos, conCodigo);
   const filas = [headers];
   const ordenados = [...productos].sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'es'));
   for (const producto of ordenados) {
@@ -191,7 +267,7 @@ function exportarExcel(productos) {
   }
   const sheet = XLSX.utils.aoa_to_sheet(filas);
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, sheet, 'PRODUCTOS');
+  XLSX.utils.book_append_sheet(wb, sheet, hoja);
   return XLSX.write(wb, { bookType: 'biff8', type: 'buffer' });
 }
 

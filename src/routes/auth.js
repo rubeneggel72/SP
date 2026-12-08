@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { asyncRoute } = require('../lib/asyncRoute');
+const { inicioDe } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 
 const router = express.Router();
@@ -13,7 +14,13 @@ function emailValido(email) {
 function entrar(req, user, next, done) {
   req.session.regenerate((err) => {
     if (err) return next(err);
-    req.session.user = { id: String(user._id), email: user.email, nivel: user.nivel };
+    req.session.user = {
+      id: String(user._id),
+      email: user.email,
+      nivel: user.nivel,
+      nombre: user.nombre || '',
+      avatar: user.avatar || '',
+    };
     req.session.save((saveErr) => {
       if (saveErr) return next(saveErr);
       return done();
@@ -22,7 +29,7 @@ function entrar(req, user, next, done) {
 }
 
 router.get('/login', (req, res) => {
-  if (req.session.user) return res.redirect('/cotizaciones');
+  if (req.session.user) return res.redirect(inicioDe(req.session.user));
   res.render('login', { title: 'Ingresar', error: null, email: '' });
 });
 
@@ -38,16 +45,26 @@ router.post('/login', asyncRoute(async (req, res, next) => {
       email,
     });
   }
-  entrar(req, user, next, () => res.redirect('/cotizaciones'));
+  entrar(req, user, next, () => res.redirect(inicioDe(user)));
 }));
 
-router.get('/signup', (req, res) => {
-  if (req.session.user && req.session.user.nivel !== 'administrador') return res.redirect('/cotizaciones');
+async function puedeCrearCuenta(req) {
+  if (req.session.user && req.session.user.nivel === 'administrador') return true;
+  return (await User.countDocuments()) === 0;
+}
+
+function negarAlta(req, res) {
+  if (!req.session.user) return res.redirect('/login');
+  return res.redirect(inicioDe(req.session.user));
+}
+
+router.get('/signup', asyncRoute(async (req, res) => {
+  if (!(await puedeCrearCuenta(req))) return negarAlta(req, res);
   res.render('signup', { title: 'Crear cuenta', error: null, email: '' });
-});
+}));
 
 router.post('/signup', asyncRoute(async (req, res, next) => {
-  if (req.session.user && req.session.user.nivel !== 'administrador') return res.redirect('/cotizaciones');
+  if (!(await puedeCrearCuenta(req))) return negarAlta(req, res);
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   const confirmar = String(req.body.confirmar || '');
@@ -77,7 +94,7 @@ router.post('/signup', asyncRoute(async (req, res, next) => {
     avisar(req, 'ok', `Se creó ${user.email} como usuario. Desde la lista podés cambiar el nivel.`);
     return res.redirect('/usuarios');
   }
-  entrar(req, user, next, () => res.redirect('/cotizaciones'));
+  entrar(req, user, next, () => res.redirect(inicioDe(user)));
 }));
 
 router.post('/logout', (req, res) => {

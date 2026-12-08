@@ -47,7 +47,10 @@ function parsePrecio(value) {
   if (value == null) return null;
   const s = String(value).trim();
   if (!s) return null;
-  const n = Number(s.replace(/\s/g, '').replace(',', '.'));
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
   if (!Number.isFinite(n) || n < 0 || n > 1e9) return null;
   return Math.round(n * 100) / 100;
 }

@@ -1,0 +1,77 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Contabilidad</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre el comprobante. Actualizar los copia desde Odoo a Sputnik.</p>
+  </div>
+  <div class="acciones-top">
+    <form method="post" action="/administracion/contabilidad/actualizar">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <nav class="filtros-conta" aria-label="Tipo de comprobante">
+    <% filtros.forEach(function (filtro) { %>
+      <a class="<%= filtro.activo ? 'primario' : 'boton' %>" href="<%= filtro.url %>"><%= filtro.etiqueta %></a>
+    <% }) %>
+  </nav>
+  <form class="buscador" method="get" action="/administracion/contabilidad">
+    <input type="search" name="q" value="<%= q %>" placeholder="contacto+número+referencia" aria-label="Filtrar comprobantes">
+    <% if (tipo) { %><input type="hidden" name="tipo" value="<%= tipo %>"><% } %>
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= tipo ? '/administracion/contabilidad?tipo=' + tipo : '/administracion/contabilidad' %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>"><a href="<%= hrefColumna('numero') %>">Nº<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'tipo' ? ' activa' : '' %>"><a href="<%= hrefColumna('tipo') %>">Tipo<i><%= col === 'tipo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'contacto' ? ' activa' : '' %>"><a href="<%= hrefColumna('contacto') %>">Contacto<i><%= col === 'contacto' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'fecha' ? ' activa' : '' %>"><a href="<%= hrefColumna('fecha') %>">Fecha<i><%= col === 'fecha' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'vencimiento' ? ' activa' : '' %>"><a href="<%= hrefColumna('vencimiento') %>">Vencimiento<i><%= col === 'vencimiento' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'diario' ? ' activa' : '' %>"><a href="<%= hrefColumna('diario') %>">Diario<i><%= col === 'diario' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'referencia' ? ' activa' : '' %>"><a href="<%= hrefColumna('referencia') %>">Referencia<i><%= col === 'referencia' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'total' ? ' activa' : '' %>"><a href="<%= hrefColumna('total') %>">Total<i><%= col === 'total' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'residual' ? ' activa' : '' %>"><a href="<%= hrefColumna('residual') %>">Saldo<i><%= col === 'residual' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'pago' ? ' activa' : '' %>"><a href="<%= hrefColumna('pago') %>">Pago<i><%= col === 'pago' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!movimientos.length) { %>
+          <tr>
+            <td colspan="11" class="vacio"><%= aviso || (q || tipo ? 'Ningún comprobante coincide con el filtro.' : 'No hay comprobantes en Odoo.') %></td>
+          </tr>
+        <% } %>
+        <% movimientos.forEach(function (mov, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/administracion/contabilidad/<%= mov.id %>" title="Doble clic para abrir el comprobante">
+            <td><a class="lista recorte" href="/administracion/contabilidad/<%= mov.id %>" title="<%= mov.numero || 'Borrador' %>"><%= mov.numero || 'Borrador' %></a></td>
+            <td><span class="recorte" title="<%= mov.tipoEtiqueta %>"><%= mov.tipoEtiqueta || '—' %></span></td>
+            <td><span class="recorte"<% if (mov.contacto) { %> title="<%= mov.contacto %>"<% } %>><%= mov.contacto || '—' %></span></td>
+            <td><%= mov.fecha ? formatDia(mov.fecha) : '—' %></td>
+            <td><%= mov.vencimiento ? formatDia(mov.vencimiento) : '—' %></td>
+            <td><span class="recorte"<% if (mov.diario) { %> title="<%= mov.diario %>"<% } %>><%= mov.diario || '—' %></span></td>
+            <td><span class="recorte"<% if (mov.referencia) { %> title="<%= mov.referencia %>"<% } %>><%= mov.referencia || '—' %></span></td>
+            <td class="num"><%= mov.total == null ? '—' : formatPrecio(mov.total) %><% if (mov.moneda) { %> <%= mov.moneda %><% } %></td>
+            <td class="num"><%= mov.residual == null ? '—' : formatPrecio(mov.residual) %></td>
+            <td><% if (mov.estadoEtiqueta) { %><span class="estado-prod <%= mov.estadoClase %>"><%= mov.estadoEtiqueta %></span><% } else { %>—<% } %></td>
+            <td><% if (mov.pagoEtiqueta) { %><span class="estado-prod <%= mov.pagoClase %>"><%= mov.pagoEtiqueta %></span><% } else { %>—<% } %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=15"></script>
+<%- include('partials/footer') %>

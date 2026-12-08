@@ -1,0 +1,46 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Editar perfil</h1>
+  </div>
+  <button class="primario" type="submit" form="perfil">Guardar</button>
+</div>
+<section class="panel perfil-panel">
+  <form id="perfil" method="post" action="/perfil" enctype="multipart/form-data">
+    <div class="perfil-cuerpo">
+      <div class="perfil-foto">
+        <% if (currentUser.avatar) { %>
+          <img id="perfil-vista" class="avatar grande" src="<%= currentUser.avatar %>" alt="">
+        <% } else { %>
+          <span id="perfil-vista" class="avatar avatar-vacio grande"><%= (currentUser.nombre || currentUser.email || '?').charAt(0).toUpperCase() %></span>
+        <% } %>
+        <label class="perfil-cambiar">Cambiar
+          <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif" aria-label="Cambiar foto">
+        </label>
+        <p class="ayuda">Si no elegís una foto, se usa la de Odoo. La que subas acá queda solo en esta web.</p>
+      </div>
+      <label class="perfil-usuario">Usuario
+        <input type="text" name="nombre" maxlength="80" required value="<%= currentUser.nombre || '' %>" placeholder="Usuario" aria-label="Usuario">
+      </label>
+    </div>
+  </form>
+</section>
+<script>
+  (function () {
+    const input = document.querySelector('.perfil-cambiar input');
+    if (!input) return;
+    input.addEventListener('change', function () {
+      const archivo = input.files && input.files[0];
+      if (!archivo) return;
+      const url = URL.createObjectURL(archivo);
+      const actual = document.getElementById('perfil-vista');
+      const img = document.createElement('img');
+      img.id = 'perfil-vista';
+      img.className = 'avatar grande';
+      img.alt = '';
+      img.src = url;
+      actual.replaceWith(img);
+    });
+  }());
+</script>
+<%- include('partials/footer') %>

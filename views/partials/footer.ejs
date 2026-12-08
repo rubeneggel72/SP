@@ -1,3 +1,118 @@
   </main>
+  <% if (typeof currentUser !== 'undefined' && currentUser && !simple && seccion !== 'chat') { %>
+  <div class="burbuja" data-pendientes="<%= chatPendientes || 0 %>">
+    <section class="burbuja-panel" hidden>
+      <header>
+        <button id="burbuja-volver" type="button" hidden aria-label="Volver al listado">←</button>
+        <div id="burbuja-quien" class="burbuja-quien"></div>
+        <a id="burbuja-grande" href="/chat" title="Abrir en grande" aria-label="Abrir el chat en grande">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8a2 2 0 0 1 2 2v9H8a2 2 0 0 1-2-2V4z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6 9H5a1 1 0 0 0-1 1v8l3-2h7a1 1 0 0 0 1-1v-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </a>
+        <button id="burbuja-cerrar" type="button" aria-label="Cerrar">×</button>
+      </header>
+      <div id="burbuja-contactos" class="burbuja-contactos" hidden></div>
+      <div id="burbuja-mensajes" class="burbuja-mensajes"></div>
+      <form id="burbuja-form" hidden>
+        <input id="burbuja-texto" type="text" maxlength="2000" placeholder="Escribí un mensaje…" autocomplete="off">
+        <button type="submit" aria-label="Enviar">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l15-7-4 16-3.2-6.2L4 12z" fill="currentColor"/></svg>
+        </button>
+      </form>
+    </section>
+    <button class="burbuja-boton" type="button" aria-label="Abrir chat" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H9l-3.2 2.4A.8.8 0 0 1 4.5 16.7V6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      <span class="campana-punto"<%= chatPendientes ? '' : ' hidden' %>></span>
+    </button>
+  </div>
+  <script src="/js/burbuja.js?v=2"></script>
+  <% } %>
+  <script>
+    (function () {
+      const venta = document.getElementById('nav-dolar-venta');
+      const fecha = document.getElementById('nav-dolar-fecha');
+      if (!venta || !fecha) return;
+      const leer = () => {
+        fetch('/dolar')
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (!data || !data.venta) {
+              venta.textContent = '—';
+              fecha.textContent = '—';
+              return;
+            }
+            venta.textContent = '$ ' + data.venta;
+            fecha.textContent = data.fecha || '—';
+          })
+          .catch(() => {
+            venta.textContent = '—';
+            fecha.textContent = '—';
+          });
+      };
+      leer();
+      setInterval(leer, 5 * 60 * 1000);
+    })();
+    (function () {
+      const boton = document.querySelector('.tema');
+      if (!boton) return;
+      const pintar = () => {
+        const oscuro = document.documentElement.getAttribute('data-tema') === 'oscuro';
+        boton.setAttribute('aria-label', oscuro ? 'Usar tema claro' : 'Usar tema oscuro');
+        boton.setAttribute('aria-pressed', oscuro ? 'true' : 'false');
+      };
+      pintar();
+      boton.addEventListener('click', () => {
+        const oscuro = document.documentElement.getAttribute('data-tema') === 'oscuro';
+        if (oscuro) document.documentElement.removeAttribute('data-tema');
+        else document.documentElement.setAttribute('data-tema', 'oscuro');
+        try { localStorage.setItem('sputnik-tema', oscuro ? 'claro' : 'oscuro'); } catch (error) {}
+        pintar();
+      });
+    })();
+    (function () {
+      const caja = document.querySelector('.campana');
+      if (!caja) return;
+      const boton = caja.querySelector('.campana-boton');
+      const panel = caja.querySelector('.campana-panel');
+      const cerrar = () => {
+        panel.hidden = true;
+        caja.classList.remove('abierta');
+        boton.setAttribute('aria-expanded', 'false');
+      };
+      boton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const abrir = panel.hidden;
+        if (!abrir) return cerrar();
+        panel.hidden = false;
+        caja.classList.add('abierta');
+        boton.setAttribute('aria-expanded', 'true');
+      });
+      document.addEventListener('click', (event) => {
+        if (!caja.contains(event.target)) cerrar();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') cerrar();
+      });
+    })();
+    (function () {
+      const menu = document.querySelector('.rol-menu');
+      if (!menu) return;
+      const boton = menu.querySelector('.who-rol');
+      const cerrar = () => {
+        menu.classList.remove('abierto');
+        boton.setAttribute('aria-expanded', 'false');
+      };
+      boton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const abierto = menu.classList.toggle('abierto');
+        boton.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+      });
+      document.addEventListener('click', (event) => {
+        if (!menu.contains(event.target)) cerrar();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') cerrar();
+      });
+    })();
+  </script>
 </body>
 </html>

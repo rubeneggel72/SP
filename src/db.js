@@ -4,4 +4,12 @@ async function connectDB(uri) {
   await mongoose.connect(uri);
 }
 
-module.exports = { connectDB };
+function baseCrm() {
+  return mongoose.connection.useDb('CRM', { useCache: true });
+}
+
+function baseProyectos() {
+  return mongoose.connection.useDb('Proyectos', { useCache: true });
+}
+
+module.exports = { connectDB, baseCrm, baseProyectos };

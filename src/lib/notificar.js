@@ -1,0 +1,96 @@
+const User = require('../models/User');
+const Notificacion = require('../models/Notificacion');
+const AvisoRol = require('../models/AvisoRol');
+const { IDS } = require('./roles');
+const { nombreVisible } = require('./perfil');
+
+function datosAutor(autor) {
+  return {
+    autor: autor && autor.id ? autor.id : null,
+    autorEmail: autor && autor.email ? autor.email : '',
+    autorNombre: nombreVisible(autor),
+    autorAvatar: autor && autor.avatar ? autor.avatar : '',
+  };
+}
+
+const TIPOS_AVISO = [
+  { id: 'corte', etiqueta: 'Corte nuevo' },
+];
+
+async function avisosPorRol() {
+  const filas = await AvisoRol.find().lean();
+  const mapa = {};
+  filas.forEach((fila) => {
+    mapa[fila.rol] = fila.tipos || [];
+  });
+  return mapa;
+}
+
+async function guardarAvisosPorRol(body) {
+  const ops = IDS.map((rol) => {
+    const tipos = TIPOS_AVISO
+      .map((tipo) => tipo.id)
+      .filter((tipo) => [].concat(body[tipo] || []).includes(rol));
+    return {
+      updateOne: {
+        filter: { rol },
+        update: { $set: { tipos } },
+        upsert: true,
+      },
+    };
+  });
+  if (ops.length) await AvisoRol.bulkWrite(ops);
+}
+
+const AREA_A_ROL = {
+  compras: 'compras',
+  produccion: 'produccion',
+  calidad: 'calidad',
+  ingenieria: 'ingenieria',
+};
+
+async function notificarDocumentoNuevo({ autor, titulo, ordenId, documentoId, areas }) {
+  const niveles = Object.entries(AREA_A_ROL)
+    .filter(([area]) => areas && areas[area])
+    .map(([, rol]) => rol)
+    .filter((rol) => IDS.includes(rol));
+  if (!niveles.length) return;
+  const usuarios = await User.find({ nivel: { $in: niveles } }).select('_id').lean();
+  if (!usuarios.length) return;
+  const firma = datosAutor(autor);
+  await Notificacion.insertMany(usuarios.map((usuario) => ({
+    tipo: 'documento',
+    destinatario: String(usuario._id),
+    ...firma,
+    titulo: titulo || '',
+    orden: ordenId,
+    documento: documentoId,
+    leida: false,
+  })));
+}
+
+async function notificarCorteNuevo({ autor, titulo, ordenId, corteId }) {
+  const roles = await AvisoRol.find({ tipos: 'corte' }).select('rol').lean();
+  const niveles = roles.map((fila) => fila.rol).filter((rol) => IDS.includes(rol));
+  if (!niveles.length) return;
+  const usuarios = await User.find({ nivel: { $in: niveles } }).select('_id').lean();
+  if (!usuarios.length) return;
+  const firma = datosAutor(autor);
+  await Notificacion.insertMany(usuarios.map((usuario) => ({
+    tipo: 'corte',
+    destinatario: String(usuario._id),
+    ...firma,
+    titulo: titulo || '',
+    orden: ordenId,
+    corte: corteId,
+    leida: false,
+  })));
+}
+
+module.exports = {
+  TIPOS_AVISO,
+  avisosPorRol,
+  guardarAvisosPorRol,
+  notificarCorteNuevo,
+  notificarDocumentoNuevo,
+};

@@ -1,0 +1,73 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Órdenes de venta</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+  </div>
+  <form method="post" action="/produccion/ventas/actualizar">
+    <button class="primario" type="submit">Actualizar</button>
+  </form>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/produccion/ventas">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente+título" aria-label="Filtrar órdenes de venta">
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/produccion/ventas<%= col ? '?col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>" data-col="numero"><a href="<%= hrefColumna('numero') %>">Nº de orden<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'venta' ? ' activa' : '' %>" data-col="venta"><a href="<%= hrefColumna('venta') %>">Fecha de venta<i><%= col === 'venta' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'entrega' ? ' activa' : '' %>" data-col="entrega"><a href="<%= hrefColumna('entrega') %>">Fecha de entrega<i><%= col === 'entrega' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'vendedor' ? ' activa' : '' %>" data-col="vendedor"><a href="<%= hrefColumna('vendedor') %>">Vendedor<i><%= col === 'vendedor' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'cliente' ? ' activa' : '' %>" data-col="cliente"><a href="<%= hrefColumna('cliente') %>">Cliente<i><%= col === 'cliente' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'titulo' ? ' activa' : '' %>" data-col="titulo"><a href="<%= hrefColumna('titulo') %>">Título<i><%= col === 'titulo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'despacho' ? ' activa' : '' %>" data-col="despacho"><a href="<%= hrefColumna('despacho') %>">Entrega<i><%= col === 'despacho' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'costo' ? ' activa' : '' %>" data-col="costo"><a href="<%= hrefColumna('costo') %>">Costo de mano de obra<i><%= col === 'costo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!ventas.length) { %>
+          <tr>
+            <td colspan="8" class="vacio"><%= aviso || (q ? 'Ninguna orden coincide con la búsqueda.' : 'No hay órdenes de venta en Odoo.') %></td>
+          </tr>
+        <% } %>
+        <% ventas.forEach(function (venta, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>" data-numero="<%= venta.numero %>" data-venta="<%= venta.ventaMs || '' %>" data-entrega="<%= venta.entregaMs || '' %>" data-vendedor="<%= venta.vendedor %>" data-cliente="<%= venta.cliente %>" data-titulo="<%= venta.titulo %>" data-despacho="<%= venta.entregaEtiqueta %>" data-costo="<%= venta.costoManoObra == null ? '' : venta.costoManoObra %>">
+            <td>
+              <% if (venta.url) { %>
+                <a class="lista recorte" href="<%= venta.url %>" target="_blank" rel="noopener noreferrer" title="<%= venta.numero %>"><%= venta.numero || '—' %></a>
+              <% } else { %>
+                <span class="recorte"<% if (venta.numero) { %> title="<%= venta.numero %>"<% } %>><%= venta.numero || '—' %></span>
+              <% } %>
+            </td>
+            <td><%= venta.fechaVenta ? formatDia(venta.fechaVenta) : '—' %></td>
+            <td><%= venta.fechaEntrega ? formatDia(venta.fechaEntrega) : '—' %></td>
+            <td><span class="recorte"<% if (venta.vendedor) { %> title="<%= venta.vendedor %>"<% } %>><%= venta.vendedor || '—' %></span></td>
+            <td><span class="recorte"<% if (venta.cliente) { %> title="<%= venta.cliente %>"<% } %>><%= venta.cliente || '—' %></span></td>
+            <td><span class="recorte"<% if (venta.titulo) { %> title="<%= venta.titulo %>"<% } %>><%= venta.titulo || '—' %></span></td>
+            <td>
+              <% if (venta.entregaEtiqueta) { %>
+                <span class="estado-prod <%= venta.entregaClase %>"><%= venta.entregaEtiqueta %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td class="num"<% if (venta.horasManoObra) { %> title="<%= venta.horasManoObra %> h"<% } %>><%= venta.costoManoObra == null ? '—' : formatPrecio(venta.costoManoObra) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=14"></script>
+<%- include('partials/footer') %>

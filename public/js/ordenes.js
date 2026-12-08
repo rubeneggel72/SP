@@ -1,3 +1,6 @@
+const corteMarcado = document.querySelector('tr.corte-marcado');
+if (corteMarcado) corteMarcado.scrollIntoView({ block: 'center' });
+
 document.querySelectorAll('tr.abre').forEach((tr) => {
   tr.addEventListener('dblclick', (event) => {
     if (event.target.closest('a, button, input, form')) return;
@@ -6,7 +9,7 @@ document.querySelectorAll('tr.abre').forEach((tr) => {
       window.open(oc.dataset.oc, '_blank', 'noopener');
       return;
     }
-    if (tr.dataset.href) window.open(tr.dataset.href, '_blank', 'noopener');
+    if (tr.dataset.href) window.location.href = tr.dataset.href;
   });
 });
 
@@ -66,11 +69,47 @@ if (document.body.classList.contains('lista-fit')) {
   });
 }
 
+const origenInfo = document.createElement('aside');
+origenInfo.className = 'origen-info';
+origenInfo.hidden = true;
+document.body.appendChild(origenInfo);
+
+document.querySelectorAll('td.origen-dato[data-cliente]').forEach((td) => {
+  const mostrar = () => {
+    origenInfo.replaceChildren();
+    [
+      ['Cliente', td.dataset.cliente],
+      ['Título', td.dataset.titulo],
+      ['Producto', td.dataset.producto],
+    ].forEach(([etiqueta, valor]) => {
+      const fila = document.createElement('div');
+      const nombre = document.createElement('span');
+      const dato = document.createElement('strong');
+      nombre.textContent = etiqueta;
+      dato.textContent = valor || '—';
+      fila.append(nombre, dato);
+      origenInfo.append(fila);
+    });
+    origenInfo.hidden = false;
+    const margen = 12;
+    const fila = td.closest('tr');
+    const arriba = (fila || td).getBoundingClientRect().top;
+    const alto = origenInfo.offsetHeight;
+    const tope = Math.min(Math.max(margen, arriba), window.innerHeight - alto - margen);
+    origenInfo.style.top = `${tope}px`;
+  };
+
+  td.addEventListener('pointerenter', mostrar);
+  td.addEventListener('pointerleave', () => { origenInfo.hidden = true; });
+});
+
 document.querySelectorAll('button.nota-ver').forEach((boton) => {
   const fila = boton.closest('tr');
   const detalle = fila ? fila.nextElementSibling : null;
   if (!detalle || !detalle.classList.contains('nota-fila')) return;
-  const cerrar = () => { detalle.hidden = true; };
+  const form = detalle.querySelector('form.nota-editar');
+  let editando = false;
+  const cerrar = () => { if (!editando) detalle.hidden = true; };
   boton.addEventListener('pointerdown', (event) => {
     if (event.button != null && event.button !== 0) return;
     event.preventDefault();
@@ -79,4 +118,82 @@ document.querySelectorAll('button.nota-ver').forEach((boton) => {
   });
   boton.addEventListener('pointerup', cerrar);
   boton.addEventListener('pointercancel', cerrar);
+  boton.addEventListener('dblclick', (event) => {
+    if (!form) return;
+    event.preventDefault();
+    event.stopPropagation();
+    editando = true;
+    detalle.hidden = false;
+    const texto = detalle.querySelector('.nota-texto');
+    if (texto) texto.hidden = true;
+    form.hidden = false;
+    const area = form.querySelector('textarea');
+    if (area) area.focus();
+  });
 });
+
+(function () {
+  const tabla = document.querySelector('table.orden-vivo');
+  if (!tabla || !tabla.tBodies[0]) return;
+  const tbody = tabla.tBodies[0];
+  const numericas = new Set(['creacion', 'compra', 'esperada', 'precio', 'dolar', 'dolares', 'estimada', 'finalizacion', 'venta', 'entrega', 'costo', 'confirmacion', 'llegada', 'total', 'porc', 'fecha']);
+
+  const comparar = (col, dir) => (a, b) => {
+    const va = a.dataset[col] || '';
+    const vb = b.dataset[col] || '';
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    const cmp = numericas.has(col)
+      ? Number(va) - Number(vb)
+      : va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'desc' ? -cmp : cmp;
+  };
+
+  tabla.addEventListener('click', (event) => {
+    const link = event.target.closest('th.ordenable a');
+    if (!link || !tabla.contains(link)) return;
+    event.preventDefault();
+    const th = link.closest('th');
+    const col = th.dataset.col;
+    if (!col) return;
+    const flecha = th.querySelector('i');
+    const dir = th.classList.contains('activa') && flecha && flecha.textContent === '↑' ? 'desc' : 'asc';
+    const grupos = [];
+    const filas = Array.from(tbody.children);
+    for (let n = 0; n < filas.length; n += 1) {
+      const tr = filas[n];
+      if (tr.classList.contains('nota-fila') || tr.querySelector('.vacio')) continue;
+      const nota = filas[n + 1] && filas[n + 1].classList.contains('nota-fila') ? filas[n + 1] : null;
+      grupos.push({ tr, nota });
+    }
+    grupos.sort((a, b) => comparar(col, dir)(a.tr, b.tr));
+    const frag = document.createDocumentFragment();
+    grupos.forEach(({ tr, nota }) => {
+      frag.append(tr);
+      if (nota) frag.append(nota);
+    });
+    tbody.append(frag);
+    grupos.forEach(({ tr }, i) => {
+      tr.classList.toggle('banda', i % 2 === 1);
+    });
+    tabla.querySelectorAll('th.ordenable').forEach((otro) => {
+      const activo = otro.dataset.col === col;
+      otro.classList.toggle('activa', activo);
+      const marca = otro.querySelector('i');
+      if (marca) marca.textContent = activo ? (dir === 'desc' ? '↓' : '↑') : '';
+      const ancla = otro.querySelector('a');
+      if (!ancla) return;
+      const url = new URL(ancla.getAttribute('href'), window.location.href);
+      url.searchParams.set('col', otro.dataset.col);
+      url.searchParams.set('dir', activo && dir === 'asc' ? 'desc' : 'asc');
+      url.searchParams.delete('page');
+      ancla.setAttribute('href', `${url.pathname}?${url.searchParams}`);
+    });
+    const visible = new URL(window.location.href);
+    visible.searchParams.set('col', col);
+    visible.searchParams.set('dir', dir);
+    visible.searchParams.delete('page');
+    history.replaceState(null, '', `${visible.pathname}?${visible.searchParams}`);
+  });
+})();

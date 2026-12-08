@@ -1,5 +1,16 @@
 const mongoose = require('mongoose');
 
+const estadoProduccionSchema = new mongoose.Schema(
+  {
+    estado: { type: String, required: true },
+    autor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    autorNombre: { type: String, default: '' },
+    autorAvatar: { type: String, default: '' },
+    creadoEn: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const ordenSchema = new mongoose.Schema(
   {
     odooId: { type: Number, required: true, unique: true },
@@ -19,6 +30,7 @@ const ordenSchema = new mongoose.Schema(
     vendedor: { type: String, default: '' },
     textoFold: { type: String, default: '' },
     oculto: { type: Boolean, default: false },
+    estadosProduccion: { type: [estadoProduccionSchema], default: [] },
   },
   { collection: 'Ordenes Manufactura', timestamps: true }
 );

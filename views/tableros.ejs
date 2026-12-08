@@ -1,0 +1,66 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Tableros de Potencia</h1>
+    <p class="ayuda"><%= catalogo %> en el catálogo.</p>
+  </div>
+</div>
+
+<section class="panel carga">
+  <h2>Cargar o actualizar desde Excel</h2>
+  <p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p>
+  <form method="post" action="/administrador/tableros/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los tableros que no figuren en el Excel. ¿Continuar?')) return false;">
+    <label class="archivo">Archivo
+      <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="reemplazar" value="1">
+      Reemplazar el catálogo (borra los que no estén en el archivo)
+    </label>
+    <div class="acciones-top">
+      <button class="primario" type="submit">Cargar Excel</button>
+      <a class="boton" href="/administrador/tableros/descargar">Descargar Excel</a>
+    </div>
+  </form>
+</section>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/administrador/tableros">
+    <input type="search" name="q" value="<%= q %>" placeholder="estrella+95" aria-label="Filtrar tableros">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/administrador/tableros">Limpiar</a><% } %>
+  </form>
+  <p class="meta"><%= total %> resultado<%= total === 1 ? '' : 's' %><% if (q) { %> para «<%= q %>»<% } %>. Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <% columnas.forEach(function (col) { %>
+            <th><%= col %></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!tableros.length) { %>
+          <tr>
+            <td colspan="<%= columnas.length || 1 %>" class="vacio">
+              <%= catalogo ? 'Ningún tablero coincide con la búsqueda.' : 'El catálogo está vacío. Subí un Excel.' %>
+            </td>
+          </tr>
+        <% } %>
+        <% tableros.forEach(function (p, i) { %>
+          <% const valores = {}; (p.campos || []).forEach(function (campo) { valores[campo.nombre] = campo.valor; }); %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <% columnas.forEach(function (col) { %>
+              <td><%= valores[col] || '—' %></td>
+            <% }) %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

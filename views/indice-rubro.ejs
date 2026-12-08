@@ -1,0 +1,16 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= rubro %></h1>
+    <p class="ayuda">Valor hora del índice para este rol.</p>
+  </div>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/administrador/indice/mano-de-obra/<%= rol %>">
+    <label class="ancho">Valor hora
+      <input type="number" name="valor" min="0" step="0.01" required value="<%= valor == null ? '' : valor %>" aria-label="Valor hora de <%= rubro %>">
+    </label>
+    <button class="primario ancho" type="submit">Guardar</button>
+  </form>
+</section>
+<%- include('partials/footer') %>

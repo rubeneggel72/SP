@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>O. Manufactura</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic en un renglón para abrir el detalle. El cliente, el título y las fechas salen de la orden de venta que coincide con el número de origen.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
   </div>
   <form method="post" action="/produccion/actualizar">
     <button class="primario" type="submit">Actualizar</button>
@@ -16,7 +16,6 @@
     <button class="boton" type="submit">Buscar</button>
     <% if (q) { %><a class="boton" href="/produccion/ordenes<%= verOcultos ? '?ocultos=1' : '' %>">Limpiar</a><% } %>
   </form>
-  <p class="ayuda">Separá con + las palabras que tienen que aparecer todas. La coma y el punto cuentan igual.</p>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
     <table class="datos">
@@ -28,6 +27,8 @@
           <th>Fecha de venta</th>
           <th>Fecha entrega</th>
           <th class="recorte">Referencia</th>
+          <th>Estado</th>
+          <th class="num">Costo mano de obra</th>
           <th class="num">Cantidad</th>
           <th class="recorte">Producto</th>
           <th>Equipo</th>
@@ -39,7 +40,7 @@
       <tbody>
         <% if (!ordenes.length) { %>
           <tr>
-            <td colspan="12" class="vacio">
+            <td colspan="14" class="vacio">
               <%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes. Usá Actualizar para traerlas desde Odoo.' %>
             </td>
           </tr>
@@ -52,6 +53,13 @@
             <td><%= orden.fechaVenta ? formatDia(orden.fechaVenta) : '—' %></td>
             <td><%= orden.fechaEntrega ? formatDia(orden.fechaEntrega) : '—' %></td>
             <td><span class="recorte"<% if (orden.referencia) { %> title="<%= orden.referencia %>"<% } %>><%= orden.referencia || '—' %></span></td>
+            <td>
+              <% if (orden.estadoActual) { %>
+                <% const estado = estadosProduccion.find(function (item) { return item.id === orden.estadoActual; }); %>
+                <span class="estado-prod <%= orden.estadoActual %>"><%= estado ? estado.etiqueta : orden.estadoActual %></span>
+              <% } else { %>—<% } %>
+            </td>
+            <td class="num"<% if (orden.horasManoObra) { %> title="<%= orden.horasManoObra %> h"<% } %>><%= orden.costoManoObra == null ? '—' : formatPrecio(orden.costoManoObra) %></td>
             <td class="num"><%= formatCantidad(orden.cantidad) %></td>
             <td><span class="recorte"<% if (orden.producto) { %> title="<%= orden.producto %>"<% } %>><%= orden.producto || '—' %></span></td>
             <td><%= orden.equipo ? 'Sí' : 'No' %></td>
@@ -87,5 +95,5 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=6"></script>
+<script src="/js/ordenes.js?v=11"></script>
 <%- include('partials/footer') %>

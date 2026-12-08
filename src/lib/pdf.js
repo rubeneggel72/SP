@@ -59,9 +59,10 @@ function generarPdf(quote) {
     const left = doc.page.margins.left;
     const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
     const bottom = doc.page.height - doc.page.margins.bottom;
-    const colCant = 62;
-    const colPrecio = 88;
-    const colDesc = width - colCant - colPrecio;
+    const colCant = 52;
+    const colUnit = 78;
+    const colVenta = 84;
+    const colDesc = width - colCant - colUnit - colVenta;
     const descWidth = colDesc - 8;
     const maxTextH = doc.page.height - doc.page.margins.top - doc.page.margins.bottom - 36;
 
@@ -83,7 +84,8 @@ function generarPdf(quote) {
       const ty = y + 5;
       doc.text('CANTIDAD', left + 4, ty, { width: colCant - 8, lineBreak: false });
       doc.text('DESCRIPCIÓN', left + colCant + 4, ty, { width: colDesc - 8, lineBreak: false });
-      doc.text('PRECIO', left + colCant + colDesc, ty, { width: colPrecio - 6, align: 'right', lineBreak: false });
+      doc.text('P. UNITARIO', left + colCant + colDesc, ty, { width: colUnit - 6, align: 'right', lineBreak: false });
+      doc.text('PRECIO VENTA', left + colCant + colDesc + colUnit, ty, { width: colVenta - 6, align: 'right', lineBreak: false });
       doc.y = y + 18;
       doc.fillColor('#1c2421').font('Helvetica');
     }
@@ -157,6 +159,9 @@ function generarPdf(quote) {
       const precioNum = explicito ? item.precioVenta : item.precioEst;
       const hayEstimado = !explicito && item.precioEst != null && item.precioEst !== '';
       const precioTxt = precioNum == null || precioNum === '' ? '—' : formatPrecio(precioNum);
+      const cantNum = Number(item.cantidad);
+      const importeNum = Number.isFinite(Number(precioNum)) && Number.isFinite(cantNum) ? cantNum * Number(precioNum) : null;
+      const importeTxt = importeNum == null ? '—' : formatPrecio(importeNum);
       const parts = splitToFit(desc);
       const zebra = index % 2 === 0;
 
@@ -183,7 +188,8 @@ function generarPdf(quote) {
         if (partIndex === 0) {
           doc.fillColor(hayEstimado ? '#1554c0' : '#1c2421');
           doc.font(hayEstimado ? 'Helvetica-Bold' : 'Helvetica');
-          doc.text(precioTxt, left + colCant + colDesc, ty, { width: colPrecio - 6, align: 'right' });
+          doc.text(precioTxt, left + colCant + colDesc, ty, { width: colUnit - 6, align: 'right' });
+          doc.text(importeTxt, left + colCant + colDesc + colUnit, ty, { width: colVenta - 6, align: 'right' });
         }
         doc.y = y + rowH;
         doc.save();
@@ -219,7 +225,7 @@ function generarPdf(quote) {
       doc.addPage();
     }
     doc.font('Helvetica').fontSize(8).fillColor('#5c6b62').text(
-      'Los precios en azul corresponden al precio estimado de catálogo, porque ese ítem no tiene un precio de venta cargado.',
+      'Los precios en azul corresponden al precio estimado de catálogo, porque ese ítem no tiene un precio venta unitario cargado.',
       left,
       doc.y,
       { width }

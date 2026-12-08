@@ -15,6 +15,7 @@ const corteSchema = new mongoose.Schema(
     fechaCompra: { type: Date, default: null },
     nota: { type: String, default: '' },
     textoFold: { type: String, default: '' },
+    autor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   },
   { collection: 'Cortes', timestamps: true }
 );

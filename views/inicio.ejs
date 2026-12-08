@@ -1,0 +1,83 @@
+<%- include('partials/header', { claseCuerpo: 'inicio' }) %>
+<% const quien = currentUser.nombre || currentUser.email; %>
+<section class="bienvenida">
+  <div class="bienvenida-quien">
+    <% if (currentUser.avatar) { %>
+      <img class="avatar bienvenida-foto" src="<%= currentUser.avatar %>" alt="">
+    <% } else { %>
+      <span class="avatar avatar-vacio bienvenida-foto"><%= quien.charAt(0).toUpperCase() %></span>
+    <% } %>
+    <div class="bienvenida-datos">
+      <p>Bienvenido</p>
+      <strong><%= quien %></strong>
+      <span class="bienvenida-rol"><%= etiquetaNivel(currentUser.nivel) %></span>
+      <form method="post" action="/logout">
+        <button type="submit">Cerrar sesión</button>
+      </form>
+    </div>
+  </div>
+  <nav class="bienvenida-nav" aria-label="Secciones">
+    <% if (veVentas) { %>
+    <div class="bienvenida-bloque">
+      <a href="/ventas">Ventas</a>
+      <div class="bienvenida-sub">
+        <a href="/ventas/crm">CRM</a>
+        <a href="/ventas">Cotizaciones y órdenes</a>
+        <a href="/cotizaciones">Pre-Editor</a>
+      </div>
+    </div>
+    <% } %>
+    <% if (veProyectos) { %>
+    <div class="bienvenida-bloque">
+      <a href="/proyectos">Proyectos</a>
+    </div>
+    <% } %>
+    <div class="bienvenida-bloque">
+      <a href="/productos">Stock</a>
+      <div class="bienvenida-sub">
+        <span class="sin-destino">Expedición</span>
+      </div>
+    </div>
+    <% if (veIngenieria) { %>
+    <div class="bienvenida-bloque">
+      <span class="sin-destino">Ingeniería</span>
+    </div>
+    <% } %>
+    <% if (veCompras) { %>
+    <div class="bienvenida-bloque">
+      <a href="/compras">Compras</a>
+    </div>
+    <% } %>
+    <% if (veProduccion) { %>
+    <div class="bienvenida-bloque">
+      <a href="/produccion">Producción</a>
+      <div class="bienvenida-sub">
+        <form method="post" action="/produccion/actualizar">
+          <button type="submit">Actualizar</button>
+        </form>
+        <a href="/produccion/ordenes">Listado de O. Manufactura</a>
+        <a href="/produccion/ventas">Órdenes de venta</a>
+        <a href="/produccion/cortes">Listado de Cortes</a>
+        <a href="/produccion/documentos">Listado de Documentos</a>
+        <a href="/produccion/asignacion">Asignación de trabajos</a>
+        <a href="/produccion/personal">Personal</a>
+        <a href="/produccion/tercerizacion">Tercerización</a>
+      </div>
+    </div>
+    <% } %>
+    <% if (veCalidad) { %>
+    <div class="bienvenida-bloque">
+      <span class="sin-destino">Calidad</span>
+    </div>
+    <% } %>
+    <% if (veAdministracion) { %>
+    <div class="bienvenida-bloque">
+      <span class="sin-destino">Administración</span>
+      <div class="bienvenida-sub">
+        <a href="/administracion/contabilidad">Contabilidad</a>
+      </div>
+    </div>
+    <% } %>
+  </nav>
+</section>
+<%- include('partials/footer') %>

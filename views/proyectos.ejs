@@ -1,0 +1,58 @@
+<%- include('partials/header', { claseCuerpo: 'proyectos' }) %>
+<div class="encabezado crm-encabezado">
+  <h1>Proyectos</h1>
+  <p class="ayuda"><%= total %> <%= total === 1 ? 'proyecto' : 'proyectos' %>.</p>
+  <input type="search" id="filtro-kanban" data-filtro-kanban placeholder="Buscar proyecto" aria-label="Buscar proyectos">
+  <form method="post" action="/proyectos/actualizar">
+    <button class="boton" type="submit">Actualizar</button>
+  </form>
+</div>
+<% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+<div class="kanban" data-api="/proyectos">
+  <% columnas.forEach(function (columna) { %>
+    <section class="kanban-col" data-etapa="<%= columna.odooId %>">
+      <header>
+        <div>
+          <strong><%= columna.nombre %></strong>
+          <span class="kanban-cuenta"><%= columna.total %></span>
+          <button type="button" class="kanban-mas" aria-label="Agregar en <%= columna.nombre %>">+</button>
+        </div>
+        <div class="kanban-barra" aria-hidden="true">
+          <i class="on_track" data-estado="on_track" style="width:<%= columna.barra.on_track || 0 %>%"></i>
+          <i class="done" data-estado="done" style="width:<%= columna.barra.done || 0 %>%"></i>
+          <i class="at_risk" data-estado="at_risk" style="width:<%= columna.barra.at_risk || 0 %>%"></i>
+          <i class="on_hold" data-estado="on_hold" style="width:<%= columna.barra.on_hold || 0 %>%"></i>
+          <i class="off_track" data-estado="off_track" style="width:<%= columna.barra.off_track || 0 %>%"></i>
+        </div>
+      </header>
+      <form class="kanban-nueva" hidden method="post" action="/proyectos">
+        <input type="hidden" name="etapa" value="<%= columna.odooId %>">
+        <input type="text" name="nombre" required maxlength="200" aria-label="Nombre" autocomplete="off">
+        <button class="boton" type="submit">Agregar</button>
+      </form>
+      <div class="kanban-lista">
+        <% columna.tarjetas.forEach(function (proyecto) { %>
+          <article class="kanban-card" draggable="true" tabindex="0" data-id="<%= proyecto.odooId %>" data-href="/proyectos/<%= proyecto.odooId %>" data-actividad="<%= proyecto.estado %>" data-texto="<%= proyecto.texto %>">
+            <a class="kanban-titulo" href="/proyectos/<%= proyecto.odooId %>"><%= proyecto.nombre || 'Sin nombre' %></a>
+            <% if (proyecto.cliente) { %><div class="kanban-cliente"><%= proyecto.cliente %></div><% } %>
+            <div class="kanban-cliente"><% if (!proyecto.tareas) { %>Sin tareas<% } else if (proyecto.abiertas && proyecto.abiertas !== proyecto.tareas) { %><%= proyecto.abiertas %> abiertas · <%= proyecto.tareas %><% } else { %><%= proyecto.tareas %> <%= proyecto.tareas === 1 ? 'tarea' : 'tareas' %><% } %></div>
+            <% if (proyecto.inicio || proyecto.fin) { %>
+              <div class="kanban-cliente"><%= proyecto.inicio ? diaVisible(proyecto.inicio) : '—' %> – <%= proyecto.fin ? diaVisible(proyecto.fin) : '—' %></div>
+            <% } %>
+            <% if (proyecto.responsable) { %>
+              <footer>
+                <% if (proyecto.tieneAvatar) { %>
+                  <img class="avatar" src="/compras/avatar/<%= proyecto.responsableId %>" alt="" title="<%= proyecto.responsable %>">
+                <% } else { %>
+                  <span class="avatar avatar-vacio" title="<%= proyecto.responsable %>"><%= proyecto.responsable.charAt(0).toUpperCase() %></span>
+                <% } %>
+              </footer>
+            <% } %>
+          </article>
+        <% }) %>
+      </div>
+    </section>
+  <% }) %>
+</div>
+<script src="/js/crm.js?v=6"></script>
+<%- include('partials/footer') %>

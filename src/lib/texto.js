@@ -56,4 +56,4 @@ function filtroOrdenes(q) {
   return { $and: terms.map((term) => ({ textoFold: termRegex(term) })) };
 }
 
-module.exports = { fold, etiqueta, clave, termRegex, filtroProductos, filtroOrdenes };
+module.exports = { fold, etiqueta, clave, termRegex, terminosBusqueda, filtroProductos, filtroOrdenes };

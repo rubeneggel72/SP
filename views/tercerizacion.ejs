@@ -1,0 +1,197 @@
+<%- include('partials/header') %>
+<% function hrefColumna(nombre) {
+  const params = new URLSearchParams();
+  params.set('col', nombre);
+  params.set('dir', col === nombre && dir === 'asc' ? 'desc' : 'asc');
+  return '/produccion/tercerizacion?' + params.toString();
+} %>
+<div class="encabezado">
+  <div>
+    <h1>Tercerización</h1>
+    <p class="ayuda"><%= registros.length %> <%= registros.length === 1 ? 'registro' : 'registros' %>.</p>
+  </div>
+  <% if (puedeEditar) { %>
+    <a class="primario" href="/produccion/tercerizacion/nuevo">Agregar registro</a>
+  <% } %>
+</div>
+
+<section class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="ordenable<%= col === 'orden' ? ' activa' : '' %>" data-col="orden"><a href="<%= hrefColumna('orden') %>">Orden de fabricación<i><%= col === 'orden' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'empleado' ? ' activa' : '' %>" data-col="empleado"><a href="<%= hrefColumna('empleado') %>">Nombre del empleado tercero<i><%= col === 'empleado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'precio' ? ' activa' : '' %>" data-col="precio"><a href="<%= hrefColumna('precio') %>">Precio acordado<i><%= col === 'precio' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'creacion' ? ' activa' : '' %>" data-col="creacion"><a href="<%= hrefColumna('creacion') %>">Fecha de creación<i><%= col === 'creacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'dolar' ? ' activa' : '' %>" data-col="dolar"><a href="<%= hrefColumna('dolar') %>">Cotización del dólar<i><%= col === 'dolar' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'dolares' ? ' activa' : '' %>" data-col="dolares"><a href="<%= hrefColumna('dolares') %>">Precio en dólares<i><%= col === 'dolares' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estimada' ? ' activa' : '' %>" data-col="estimada"><a href="<%= hrefColumna('estimada') %>">Fecha estimada de entrega<i><%= col === 'estimada' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'finalizacion' ? ' activa' : '' %>" data-col="finalizacion"><a href="<%= hrefColumna('finalizacion') %>">Fecha de finalización<i><%= col === 'finalizacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>" data-col="estado"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th>Nota</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!registros.length) { %>
+          <tr>
+            <td colspan="10" class="vacio">Todavía no hay registros.</td>
+          </tr>
+        <% } %>
+        <% registros.forEach(function (item, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %><%= puedeEditar && (!item.cerrado || esAdmin) ? ' fila-editable' : '' %>" data-id="<%= item._id %>" data-orden="<%= item.ordenTexto %>" data-empleado="<%= item.empleadoTexto %>" data-precio="<%= item.precio == null ? '' : item.precio %>" data-creacion="<%= item.createdAt ? new Date(item.createdAt).getTime() : '' %>" data-dolar="<%= item.cotizacionDolar == null ? '' : item.cotizacionDolar %>" data-dolares="<%= item.precioDolares == null ? '' : item.precioDolares %>" data-estimada="<%= marcaDia(item.fechaEstimada) %>" data-finalizacion="<%= item.fechaFinalizacion ? new Date(item.fechaFinalizacion).getTime() : '' %>" data-estado="<%= item.estadoEtiqueta %>">
+            <td data-campo="orden" data-valor="<%= item.orden && item.orden._id ? item.orden._id : '' %>">
+              <% if (item.orden && item.orden._id && !(puedeEditar && (!item.cerrado || esAdmin))) { %>
+                <a class="lista" href="/produccion/ordenes/<%= item.orden._id %>"><%= item.ordenTexto || 'Orden' %></a>
+              <% } else { %><%= item.ordenTexto || '—' %><% } %>
+            </td>
+            <td data-campo="empleado" data-valor="<%= item.empleado && item.empleado._id ? item.empleado._id : '' %>"><%= item.empleadoTexto || '—' %></td>
+            <td class="num" data-campo="precio" data-valor="<%= item.precio == null ? '' : String(item.precio).replace('.', ',') %>">$ <%= formatPrecio(item.precio) %></td>
+            <td data-campo="creacion" data-valor="<%= item.creacionISO %>"><%= item.createdAt ? formatFecha(item.createdAt) : '—' %></td>
+            <td class="num" data-campo="dolar" data-valor="<%= item.cotizacionDolar == null ? '' : String(item.cotizacionDolar).replace('.', ',') %>"><%= item.cotizacionDolar == null ? '—' : ('$ ' + formatPrecio(item.cotizacionDolar)) %></td>
+            <td class="num" data-campo="dolares" data-valor="<%= item.precioDolares == null ? '' : String(item.precioDolares).replace('.', ',') %>"><%= item.precioDolares == null ? '—' : ('US$ ' + formatPrecio(item.precioDolares)) %></td>
+            <td data-campo="estimada" data-valor="<%= item.fechaEstimada || '' %>"><%= item.fechaEstimadaTexto || '—' %></td>
+            <td data-campo="finalizacion" data-valor="<%= item.finalizacionISO %>"><%= item.fechaFinalizacion ? formatFecha(item.fechaFinalizacion) : '—' %></td>
+            <td data-campo="estado" data-valor="<%= item.estado %>">
+              <span class="estado-tercero <%= item.estado %>"><%= item.estadoEtiqueta %></span>
+            </td>
+            <td class="nota" data-campo="nota" data-valor="<%= item.nota || '' %>">
+              <% if (String(item.nota || '').trim()) { %>
+                <button type="button" class="nota-ver">nota</button>
+              <% } else { %>
+                <span class="nota-vacia">---</span>
+              <% } %>
+            </td>
+          </tr>
+          <% if (String(item.nota || '').trim()) { %>
+            <tr class="nota-fila" hidden>
+              <td colspan="10"><%= item.nota %></td>
+            </tr>
+          <% } %>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script src="/js/ordenes.js?v=13"></script>
+<% if (puedeEditar) { %>
+<script>
+  (function () {
+    const opciones = <%- JSON.stringify(opciones).replace(/</g, '\\u003c') %>;
+    const tipos = {
+      orden: 'orden',
+      empleado: 'empleado',
+      precio: 'texto',
+      creacion: 'fecha',
+      dolar: 'texto',
+      dolares: 'texto',
+      estimada: 'fecha',
+      finalizacion: 'fecha',
+      estado: 'estado',
+      nota: 'nota',
+    };
+    let ocupada = null;
+
+    function control(campo, valor) {
+      const tipo = tipos[campo];
+      let el;
+      if (tipo === 'orden' || tipo === 'empleado' || tipo === 'estado') {
+        el = document.createElement('select');
+        const lista = tipo === 'orden' ? opciones.ordenes : (tipo === 'empleado' ? opciones.empleados : opciones.estados);
+        lista.forEach(function (item) {
+          const opcion = document.createElement('option');
+          opcion.value = item.id;
+          opcion.textContent = item.etiqueta;
+          if (item.id === valor) opcion.selected = true;
+          el.append(opcion);
+        });
+      } else if (tipo === 'fecha') {
+        el = document.createElement('input');
+        el.type = 'date';
+        el.value = valor || '';
+      } else if (tipo === 'nota') {
+        el = document.createElement('textarea');
+        el.rows = 3;
+        el.maxLength = 4000;
+        el.value = valor || '';
+      } else {
+        el = document.createElement('input');
+        el.type = 'text';
+        el.inputMode = 'decimal';
+        el.value = valor || '';
+      }
+      return el;
+    }
+
+    async function guardar(tr, campo, valor) {
+      const res = await fetch('/produccion/tercerizacion/' + tr.dataset.id + '/campo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ campo: campo, valor: valor }),
+      });
+      const data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(data.error || 'No se pudo guardar.');
+      window.location.reload();
+    }
+
+    document.querySelectorAll('tr.fila-editable').forEach(function (tr) {
+      tr.querySelectorAll('a.lista').forEach(function (enlace) {
+        enlace.addEventListener('click', function (event) { event.preventDefault(); });
+      });
+      tr.addEventListener('dblclick', function (event) {
+        const td = event.target.closest('td');
+        if (!td || !tr.contains(td) || !td.dataset.campo || ocupada) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const campo = td.dataset.campo;
+        const anterior = td.innerHTML;
+        const valor = td.dataset.valor || '';
+        const el = control(campo, valor);
+        ocupada = td;
+        td.classList.add('editando');
+        td.textContent = '';
+        td.append(el);
+        el.focus();
+        if (typeof el.select === 'function' && el.tagName !== 'SELECT') el.select();
+        let listo = false;
+        const cancelar = function () {
+          if (listo) return;
+          listo = true;
+          ocupada = null;
+          td.classList.remove('editando');
+          td.innerHTML = anterior;
+        };
+        const enviar = function () {
+          if (listo) return;
+          listo = true;
+          guardar(tr, campo, el.value).catch(function (error) {
+            listo = false;
+            ocupada = null;
+            td.classList.remove('editando');
+            td.innerHTML = anterior;
+            window.alert(error.message);
+          });
+        };
+        el.addEventListener('keydown', function (tecla) {
+          if (tecla.key === 'Escape') cancelar();
+          if (tecla.key === 'Enter' && el.tagName !== 'TEXTAREA') {
+            tecla.preventDefault();
+            enviar();
+          }
+        });
+        if (el.tagName === 'SELECT' || el.type === 'date') {
+          el.addEventListener('change', enviar);
+          el.addEventListener('blur', function () {
+            window.setTimeout(function () { if (!listo) cancelar(); }, 200);
+          });
+        } else {
+          el.addEventListener('blur', function () {
+            window.setTimeout(function () { if (!listo) enviar(); }, 120);
+          });
+        }
+      });
+    });
+  }());
+</script>
+<% } %>
+<%- include('partials/footer') %>

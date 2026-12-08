@@ -1,0 +1,67 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Notificaciones</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'notificación' : 'notificaciones' %>.</p>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <% if (!avisos.length) { %>
+    <p class="vacio">Todavía no hay notificaciones.</p>
+  <% } else { %>
+    <form id="avisos-form" method="post" action="/notificaciones/leidas">
+      <input type="hidden" name="page" value="<%= pagina %>">
+      <div class="aviso-barra">
+        <label class="aviso-check">
+          <input type="checkbox" id="avisos-todas" aria-label="Seleccionar todas">
+        </label>
+        <button class="boton" type="submit" name="leida" value="1">Marcar como leído</button>
+        <button class="boton" type="submit" name="leida" value="0">Marcar como no leído</button>
+      </div>
+      <div class="aviso-lista">
+        <% avisos.forEach(function (aviso) { %>
+          <div class="aviso-fila<%= aviso.leida ? '' : ' no-leida' %>">
+            <label class="aviso-check">
+              <input type="checkbox" name="ids" value="<%= aviso._id %>" aria-label="Seleccionar notificación">
+            </label>
+            <a class="aviso-item" href="/notificaciones/<%= aviso._id %>">
+              <% const quien = aviso.autorNombre || aviso.autorEmail || 'Alguien'; %>
+              <% if (aviso.autorAvatar) { %>
+                <img class="avatar" src="<%= aviso.autorAvatar %>" alt="">
+              <% } else { %>
+                <span class="avatar avatar-vacio"><%= quien.charAt(0).toUpperCase() %></span>
+              <% } %>
+              <span class="aviso-texto">
+                <strong><%= quien %> agregó un nuevo <%= aviso.tipo === 'documento' ? 'documento' : 'corte' %></strong>
+                <span><%= aviso.titulo || 'Sin título' %></span>
+                <time><%= aviso.createdAt ? formatFecha(aviso.createdAt) : '' %></time>
+              </span>
+            </a>
+          </div>
+        <% }) %>
+      </div>
+    </form>
+    <script>
+      (function () {
+        const todas = document.getElementById('avisos-todas');
+        const form = document.getElementById('avisos-form');
+        if (!todas || !form) return;
+        const cajas = () => Array.from(form.querySelectorAll('input[name="ids"]'));
+        todas.addEventListener('change', () => {
+          cajas().forEach((caja) => { caja.checked = todas.checked; });
+        });
+        form.addEventListener('change', (event) => {
+          if (event.target.name !== 'ids') return;
+          const lista = cajas();
+          todas.checked = lista.length > 0 && lista.every((caja) => caja.checked);
+          todas.indeterminate = !todas.checked && lista.some((caja) => caja.checked);
+        });
+      })();
+    </script>
+  <% } %>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

@@ -21,6 +21,13 @@ function urlCompra(compraId) {
   return `${url}/odoo/purchase/${id}`;
 }
 
+function urlVenta(ventaId) {
+  const { url } = config();
+  const id = Number(ventaId);
+  if (!url || !id) return '';
+  return `${url}/odoo/orders/${id}`;
+}
+
 function fallo(mensaje, status) {
   const error = new Error(mensaje);
   error.status = status;
@@ -53,13 +60,17 @@ async function rpc(servicio, metodo, args) {
   return data.result;
 }
 
+let uidListo = null;
+
 async function sesion() {
+  if (uidListo) return uidListo;
   const { url, db, user, key } = config();
   if (!url || !db || !user || !key) {
     throw fallo('Falta configurar la conexión con Odoo.', 400);
   }
   const uid = await rpc('common', 'authenticate', [db, user, key, {}]);
   if (!uid) throw fallo('Odoo rechazó el usuario o la clave de API.', 400);
+  uidListo = uid;
   return uid;
 }
 
@@ -233,4 +244,12 @@ async function enviarCotizacion(quote, modo) {
   };
 }
 
-module.exports = { enviarCotizacion, sesion, ejecutar, texto, fallo, urlBom, urlCompra };
+function urlReporteCompra(compraId, estado) {
+  const { url } = config();
+  const id = Number(compraId);
+  if (!url || !id) return '';
+  const nombre = estado === 'purchase' ? 'purchase.report_purchaseorder' : 'purchase.report_purchasequotation';
+  return `${url}/report/pdf/${nombre}/${id}`;
+}
+
+module.exports = { enviarCotizacion, sesion, ejecutar, texto, fallo, urlBom, urlCompra, urlVenta, urlReporteCompra };

@@ -4,16 +4,30 @@ const express = require('express');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
 const { connectDB } = require('./src/db');
-const { attachUser } = require('./src/middleware/auth');
+const { attachUser, refrescarPerfil, inicioDe } = require('./src/middleware/auth');
+const { cargarNotificaciones } = require('./src/middleware/notificaciones');
 const { formatPrecio, formatFecha, formatDia, formatCantidad } = require('./src/lib/format');
 const { ROLES, etiquetaNivel } = require('./src/lib/roles');
 const authRoutes = require('./src/routes/auth');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
+const tableroRoutes = require('./src/routes/tableros');
+const sensorRoutes = require('./src/routes/sensores');
 const quoteRoutes = require('./src/routes/quotes');
 const produccionRoutes = require('./src/routes/produccion');
+const compraRoutes = require('./src/routes/compras');
+const crmRoutes = require('./src/routes/crm');
+const proyectoRoutes = require('./src/routes/proyectos');
+const ventaRoutes = require('./src/routes/ventas');
+const contabilidadRoutes = require('./src/routes/contabilidad');
+const seccionRoutes = require('./src/routes/secciones');
 const adminRoutes = require('./src/routes/admin');
+const notificacionRoutes = require('./src/routes/notificaciones');
+const chatRoutes = require('./src/routes/chat');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
+const TiempoProduccion = require('./src/models/TiempoProduccion');
+const ValorHora = require('./src/models/ValorHora');
+const RegistroTercerizacion = require('./src/models/RegistroTercerizacion');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -53,15 +67,29 @@ app.use(session({
 }));
 
 app.use(attachUser);
+app.use(refrescarPerfil);
+app.use(cargarNotificaciones);
 app.use(authRoutes);
 app.use(userRoutes);
 app.use(productRoutes);
+app.use(tableroRoutes);
+app.use(sensorRoutes);
 app.use(quoteRoutes);
 app.use(produccionRoutes);
+app.use(compraRoutes);
+app.use(crmRoutes);
+app.use(proyectoRoutes);
+app.use(ventaRoutes);
+app.use(contabilidadRoutes);
+app.use(seccionRoutes);
 app.use(adminRoutes);
+app.use(notificacionRoutes);
+app.use(chatRoutes);
 
 app.get('/', (req, res) => {
-  res.redirect(req.session.user ? '/cotizaciones' : '/login');
+  if (!req.session.user) return res.redirect('/login');
+  res.locals.seccion = 'inicio';
+  return res.render('inicio', { title: 'Inicio' });
 });
 
 app.use((req, res) => {
@@ -85,6 +113,24 @@ app.use((err, req, res, next) => {
 connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
+    try {
+      await TiempoProduccion.createCollection();
+    } catch (err) {
+      if (err.code !== 48 && err.codeName !== 'NamespaceExists') throw err;
+    }
+    await TiempoProduccion.syncIndexes();
+    try {
+      await ValorHora.createCollection();
+    } catch (err) {
+      if (err.code !== 48 && err.codeName !== 'NamespaceExists') throw err;
+    }
+    await ValorHora.syncIndexes();
+    try {
+      await RegistroTercerizacion.createCollection();
+    } catch (err) {
+      if (err.code !== 48 && err.codeName !== 'NamespaceExists') throw err;
+    }
+    await RegistroTercerizacion.syncIndexes();
     app.listen(PORT, () => {
       console.log(`Sputnik listo en http://localhost:${PORT}`);
     });

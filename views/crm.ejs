@@ -1,0 +1,70 @@
+<%- include('partials/header', { claseCuerpo: 'crm' }) %>
+<div class="encabezado crm-encabezado">
+  <h1>CRM</h1>
+  <p class="ayuda"><%= total %> <%= total === 1 ? 'oportunidad' : 'oportunidades' %>.</p>
+  <input type="search" id="filtro-crm" placeholder="Buscar oportunidad o cliente" aria-label="Buscar en el CRM">
+  <form method="post" action="/ventas/crm/actualizar">
+    <button class="boton" type="submit">Actualizar</button>
+  </form>
+</div>
+<% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+<div class="kanban" data-api="/ventas/crm">
+  <% columnas.forEach(function (columna) { %>
+    <section class="kanban-col<%= columna.ganada ? ' ganada' : '' %>" data-etapa="<%= columna.odooId %>">
+      <header>
+        <div>
+          <strong><%= columna.nombre %></strong>
+          <span class="kanban-cuenta"><%= columna.total %></span>
+          <button type="button" class="kanban-mas" aria-label="Agregar en <%= columna.nombre %>">+</button>
+        </div>
+        <b class="kanban-suma" data-moneda="<%= columna.moneda %>"><%= formatPrecio(columna.ingreso) %><% if (columna.moneda) { %> <%= columna.moneda %><% } %></b>
+        <div class="kanban-barra" aria-hidden="true">
+          <i class="overdue" style="width:<%= columna.barra.overdue %>%"></i>
+          <i class="today" style="width:<%= columna.barra.today %>%"></i>
+          <i class="planned" style="width:<%= columna.barra.planned %>%"></i>
+        </div>
+      </header>
+      <form class="kanban-nueva" hidden method="post" action="/ventas/crm">
+        <input type="hidden" name="etapa" value="<%= columna.odooId %>">
+        <input type="text" name="nombre" required maxlength="200" aria-label="Nombre" autocomplete="off">
+        <button class="boton" type="submit">Agregar</button>
+      </form>
+      <div class="kanban-lista">
+        <% columna.tarjetas.forEach(function (tarjeta) { %>
+          <article class="kanban-card actividad-<%= tarjeta.actividad || 'nada' %>" draggable="true" tabindex="0" data-id="<%= tarjeta.odooId %>" data-href="/ventas/crm/<%= tarjeta.odooId %>" data-ingreso="<%= tarjeta.ingreso || 0 %>" data-actividad="<%= tarjeta.actividad %>" data-texto="<%= tarjeta.texto %>">
+            <a class="kanban-titulo" href="/ventas/crm/<%= tarjeta.odooId %>"><%= tarjeta.nombre || 'Sin nombre' %></a>
+            <% if (tarjeta.ingreso) { %>
+              <div class="kanban-ingreso"><%= formatPrecio(tarjeta.ingreso) %><% if (tarjeta.moneda) { %> <%= tarjeta.moneda %><% } %></div>
+            <% } %>
+            <% if (tarjeta.cliente) { %>
+              <div class="kanban-cliente"><%= tarjeta.cliente %></div>
+            <% } else if (tarjeta.contacto || tarjeta.empresa) { %>
+              <div class="kanban-cliente"><%= tarjeta.contacto || tarjeta.empresa %></div>
+            <% } %>
+            <% if (tarjeta.etiquetas && tarjeta.etiquetas.length) { %>
+              <div class="kanban-tags">
+                <% tarjeta.etiquetas.forEach(function (tag) { %>
+                  <span<% if (tag.color) { %> style="background:<%= tag.color %>"<% } %>><%= tag.nombre %></span>
+                <% }) %>
+              </div>
+            <% } %>
+            <footer>
+              <span class="estrellas" aria-label="Prioridad">
+                <% [1, 2, 3].forEach(function (nivel) { %>
+                  <button type="button" data-prioridad="<%= nivel %>" class="<%= Number(tarjeta.prioridad) >= nivel ? 'llena' : '' %>" aria-label="Prioridad <%= nivel %>">★</button>
+                <% }) %>
+              </span>
+              <% if (tarjeta.tieneAvatar) { %>
+                <img class="avatar" src="/compras/avatar/<%= tarjeta.vendedorId %>" alt="" title="<%= tarjeta.vendedor %>">
+              <% } else if (tarjeta.vendedor) { %>
+                <span class="avatar avatar-vacio" title="<%= tarjeta.vendedor %>"><%= tarjeta.vendedor.charAt(0).toUpperCase() %></span>
+              <% } %>
+            </footer>
+          </article>
+        <% }) %>
+      </div>
+    </section>
+  <% }) %>
+</div>
+<script src="/js/crm.js?v=6"></script>
+<%- include('partials/footer') %>

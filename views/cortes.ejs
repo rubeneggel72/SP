@@ -2,32 +2,37 @@
 <div class="encabezado">
   <div>
     <h1>Cortes</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'corte' : 'cortes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic en un renglón para abrir el corte. La cantidad recibida sale de la orden de compra en Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'corte' : 'cortes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
   </div>
 </div>
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/produccion/cortes">
     <input type="search" name="q" value="<%= q %>" placeholder="proveedor+plano" aria-label="Filtrar cortes">
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/produccion/cortes">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="/produccion/cortes<%= col ? '?col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
   </form>
-  <p class="ayuda">Separá con + las palabras que tienen que aparecer todas. La coma y el punto cuentan igual.</p>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap alta">
-    <table class="datos">
+    <table class="datos orden-vivo">
       <thead>
         <tr>
+          <th class="ordenable<%= col === 'usuario' ? ' activa' : '' %>" data-col="usuario"><a href="<%= hrefColumna('usuario') %>">Usuario<i><%= col === 'usuario' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th>ID</th>
-          <th>Orden</th>
+          <th class="ordenable<%= col === 'origen' ? ' activa' : '' %>" data-col="origen"><a href="<%= hrefColumna('origen') %>">Nº de origen<i><%= col === 'origen' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'orden' ? ' activa' : '' %>" data-col="orden"><a href="<%= hrefColumna('orden') %>">Orden<i><%= col === 'orden' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th>Link</th>
-          <th>Nombre del archivo</th>
+          <th class="ordenable<%= col === 'nombre' ? ' activa' : '' %>" data-col="nombre"><a href="<%= hrefColumna('nombre') %>">Nombre del archivo<i><%= col === 'nombre' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="num">Cantidad</th>
-          <th>Fecha creación</th>
+          <th class="ordenable<%= col === 'creacion' ? ' activa' : '' %>" data-col="creacion"><a href="<%= hrefColumna('creacion') %>">Fecha creación<i><%= col === 'creacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th>Nº orden de compra</th>
-          <th>Proveedor</th>
-          <th>Fecha de compra</th>
-          <th>Fecha esperada</th>
+          <th class="ordenable<%= col === 'proveedor' ? ' activa' : '' %>" data-col="proveedor"><a href="<%= hrefColumna('proveedor') %>">Proveedor<i><%= col === 'proveedor' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'compra' ? ' activa' : '' %>" data-col="compra"><a href="<%= hrefColumna('compra') %>">Fecha de compra<i><%= col === 'compra' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'esperada' ? ' activa' : '' %>" data-col="esperada"><a href="<%= hrefColumna('esperada') %>">Fecha esperada<i><%= col === 'esperada' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="num">Cantidad recibida</th>
           <th>Nota</th>
         </tr>
@@ -35,14 +40,31 @@
       <tbody>
         <% if (!cortes.length) { %>
           <tr>
-            <td colspan="12" class="vacio">
+            <td colspan="14" class="vacio">
               <%= q ? 'Ningún corte coincide con la búsqueda.' : 'Todavía no hay cortes.' %>
             </td>
           </tr>
         <% } %>
         <% cortes.forEach(function (corte, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" <% if (corte.orden) { %>data-href="/produccion/ordenes/<%= corte.orden._id %>/cortes/<%= corte._id %>"<% } %> title="Doble clic para abrir">
+          <tr class="abre <%= String(corte._id) === corteMarcado ? 'corte-marcado' : '' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" <% if (corte.orden) { %>data-href="/produccion/ordenes/<%= corte.orden._id %>/cortes/<%= corte._id %>"<% } %> data-usuario="<%= corte.autorNombre || '' %>" data-origen="<%= (corte.orden && corte.orden.origen) || '' %>" data-orden="<%= (corte.orden && corte.orden.referencia) || '' %>" data-nombre="<%= corte.nombre || '' %>" data-creacion="<%= corte.createdAt ? new Date(corte.createdAt).getTime() : '' %>" data-proveedor="<%= corte.proveedor || '' %>" data-compra="<%= corte.fechaCompra ? new Date(corte.fechaCompra).getTime() : '' %>" data-esperada="<%= corte.fechaEsperada ? new Date(corte.fechaEsperada).getTime() : '' %>" title="Doble clic para abrir">
+            <td>
+              <% if (corte.autorNombre) { %>
+                <span class="corte-autor">
+                  <% if (corte.autorFoto) { %>
+                    <img class="avatar" src="<%= corte.autorFoto %>" alt="">
+                  <% } else { %>
+                    <span class="avatar avatar-vacio"><%= corte.autorInicial %></span>
+                  <% } %>
+                  <span><%= corte.autorNombre %></span>
+                </span>
+              <% } else { %>—<% } %>
+            </td>
             <td><%= corte.numero %></td>
+            <td class="origen-dato"<% if (corte.orden) { %> data-cliente="<%= corte.orden.cliente || '—' %>" data-titulo="<%= corte.orden.titulo || '—' %>" data-producto="<%= corte.orden.producto || '—' %>"<% } %>>
+              <% if (corte.orden && corte.orden.urlOrigen) { %>
+                <a class="lista" href="<%= corte.orden.urlOrigen %>" target="_blank" rel="noopener noreferrer" title="Abrir la orden de venta en Odoo"><%= corte.orden.origen %></a>
+              <% } else { %><%= (corte.orden && corte.orden.origen) || '—' %><% } %>
+            </td>
             <td>
               <% if (corte.orden) { %>
                 <a class="lista" href="/produccion/ordenes/<%= corte.orden._id %>" target="_blank" rel="noopener noreferrer"><%= corte.orden.referencia || 'Orden' %></a>
@@ -58,7 +80,11 @@
             <td><%= corte.nombre || '—' %></td>
             <td class="num"><%= formatCantidad(corte.cantidad == null ? 1 : corte.cantidad) %></td>
             <td><%= corte.createdAt ? formatFecha(corte.createdAt) : '—' %></td>
-            <td <% if (corte.urlCompra) { %>class="oc" data-oc="<%= corte.urlCompra %>" title="Doble clic para abrir la orden de compra en Odoo"<% } %>><%= corte.ordenCompra || '—' %></td>
+            <td>
+              <% if (corte.urlCompra) { %>
+                <a class="lista" href="<%= corte.urlCompra %>" target="_blank" rel="noopener noreferrer" title="Abrir la orden de compra en Odoo"><%= corte.ordenCompra %></a>
+              <% } else { %><%= corte.ordenCompra || '—' %><% } %>
+            </td>
             <td><%= corte.proveedor || '—' %></td>
             <td><%= corte.fechaCompra ? formatDia(corte.fechaCompra) : '—' %></td>
             <td><%= corte.fechaEsperada ? formatDia(corte.fechaEsperada) : '—' %></td>
@@ -73,7 +99,7 @@
           </tr>
           <% if (String(corte.nota || '').trim()) { %>
             <tr class="nota-fila" hidden>
-              <td colspan="12"><%= corte.nota %></td>
+              <td colspan="14"><%= corte.nota %></td>
             </tr>
           <% } %>
         <% }) %>
@@ -84,5 +110,5 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=3"></script>
+<script src="/js/ordenes.js?v=11"></script>
 <%- include('partials/footer') %>

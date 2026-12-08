@@ -3,7 +3,7 @@
   <div class="encabezado">
     <div>
       <h1>Agregar producto</h1>
-      <p class="ayuda">Doble clic en una fila para sumarlo a «<%= quote.titulo || 'la cotización' %>». Podés agregar varios. Separá con + las palabras que tienen que aparecer todas, en Nombre, Familia o Modelo. La coma y el punto cuentan igual.</p>
+      <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
     </div>
   </div>
   <p id="aviso" class="estado" role="status"></p>
@@ -46,5 +46,5 @@
     <% } %>
   </section>
 </div>
-<script src="/js/buscar.js"></script>
+<script src="/js/buscar.js?v=2"></script>
 <%- include('partials/footer') %>

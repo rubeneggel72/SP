@@ -2,10 +2,11 @@
 <div class="encabezado">
   <div>
     <h1>Cotización</h1>
-    <p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio de venta queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p>
+    <p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio venta unitario queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/cotizaciones">Volver</a>
+    <button class="boton" type="button" id="btn-actividad" aria-expanded="false" aria-controls="panel-actividad">Actividad</button>
     <button class="boton" type="button" id="btn-pdf">PDF</button>
     <button class="boton" type="button" id="btn-odoo">Enviar a Odoo</button>
     <button class="primario" type="submit" form="form-cotizacion">Guardar</button>
@@ -36,31 +37,34 @@
     <h2>Ítems</h2>
     <button class="primario" type="button" id="agregar">Agregar ítem</button>
   </div>
-
   <div class="panel tabla-panel">
-    <div class="tabla-wrap alta">
+    <div class="tabla-wrap">
       <table class="datos items">
         <thead>
           <tr>
             <th class="col-cant">Cantidad</th>
+            <th class="num col-un">Un. montaje</th>
             <th>Modelo</th>
             <th>Nombre</th>
             <th>Familia</th>
             <th class="num">Precio est.</th>
             <th class="col-desc">Descripción</th>
-            <th class="num col-precio">Precio de venta</th>
+            <th class="num col-precio">Precio venta unitario</th>
+            <th class="num col-importe">Precio de venta</th>
           </tr>
         </thead>
         <tbody id="items-body">
           <% if (!quote.items.length) { %>
-            <tr id="vacio"><td colspan="7" class="vacio">Todavía no hay ítems. Agregá productos con el botón de arriba.</td></tr>
+            <tr id="vacio"><td colspan="9" class="vacio">Todavía no hay ítems. Agregá productos con el botón de arriba.</td></tr>
           <% } %>
           <% quote.items.forEach(function (item, i) { %>
-            <tr class="item <%= i % 2 ? 'banda' : '' %>" data-id="<%= item._id %>" data-precio-est="<%= item.precioEst == null ? '' : item.precioEst %>">
+            <% const bloqueado = ['montaje-mecanico', 'montaje-electrico', 'cables-montaje', 'tableros-potencia', 'tablero-hmi', 'plc', 'scada', 'cero-velocidad'].includes(item.automatico); %>
+            <tr class="item <%= i % 2 ? 'banda' : '' %>" data-id="<%= item._id %>" data-precio-est="<%= item.precioEst == null ? '' : item.precioEst %>" data-d="<%= item.dMontaje == null ? '' : item.dMontaje %>" data-op="<%= item.opMontaje == null ? '' : item.opMontaje %>" data-auto="<%= item.automatico || '' %>" data-manual-precio="<%= item.precioManual ? '1' : '' %>">
               <td class="col-cant">
                 <button type="button" class="arrastre" draggable="true" title="Arrastrar para cambiar el orden" aria-label="Arrastrar para cambiar el orden">⋮⋮</button>
-                <input class="cant" type="number" min="0" step="0.001" value="<%= item.cantidad %>" aria-label="Cantidad" required>
+                <input class="cant" type="number" min="0" step="0.001" value="<%= item.cantidad %>" aria-label="Cantidad" <%= bloqueado ? 'readonly' : '' %> required>
               </td>
+              <td class="num col-un">—</td>
               <td class="modelo"><%= item.modelo || '—' %></td>
               <td class="nombre"><%= item.nombre || '—' %></td>
               <td class="familia"><%= item.familia || '—' %></td>
@@ -70,11 +74,12 @@
                 <button type="button" class="quitar" title="Quitar ítem" aria-label="Quitar ítem">×</button>
               </td>
               <td class="col-precio">
-                <input class="precio <%= item.precioEst != null ? 'usa-est' : '' %>" type="number" min="0" step="0.01" <% if (item.precioVenta != null) { %>value="<%= item.precioVenta %>"<% } %> <% if (item.precioEst != null) { %>placeholder="<%= formatPrecio(item.precioEst) %>"<% } %> aria-label="Precio de venta">
+                <input class="precio <%= item.precioEst != null ? 'usa-est' : '' %>" type="text" inputmode="decimal" <% if (item.precioVenta != null) { %>value="<%= String(item.precioVenta).replace('.', ',') %>"<% } %> <% if (item.precioEst != null) { %>placeholder="<%= String(item.precioEst).replace('.', ',') %>"<% } %> aria-label="Precio venta unitario">
               </td>
+              <td class="num col-importe">—</td>
             </tr>
             <tr class="desc-row" hidden>
-              <td colspan="7">
+              <td colspan="9">
                 <div class="desc-label">Descripción</div>
                 <div class="desc-text"><%= item.descripcion || 'Este producto no tiene campos con datos.' %></div>
               </td>
@@ -83,19 +88,264 @@
         </tbody>
       </table>
     </div>
-    <div class="total-linea">
-      <span>Total cotizado</span>
-      <strong id="total-cotizado">0,00</strong>
+    <div class="totales-cotizacion">
+      <div class="total-linea">
+        <span>Un. montaje</span>
+        <strong id="total-montaje">0</strong>
+      </div>
+      <div class="total-linea">
+        <span>Total cotizado</span>
+        <strong id="total-cotizado">0,00</strong>
+      </div>
+    </div>
+  </div>
+
+  <section class="panel montajes-panel">
+    <h2>Adicionales</h2>
+    <div class="montajes">
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="montaje-mecanico" <%= quote.montajeMecanico ? 'checked' : '' %>> Montaje mecánico</label>
+        <div class="montaje-cuenta">
+          <input id="unidades-montaje" type="text" readonly aria-label="Días de montaje mecánico" value="">
+          <span class="montaje-unidad">días</span>
+          <span class="montaje-importe" id="importe-montaje-mecanico" title="Día de montaje mecánico">—</span>
+        </div>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="montaje-electrico" <%= quote.montajeElectrico ? 'checked' : '' %>> Montaje eléctrico</label>
+        <div class="montaje-cuenta">
+          <input id="suma-mo-tendido" type="text" readonly aria-label="Días de montaje eléctrico" title="Suma de MO tendido" value="">
+          <span class="montaje-unidad">días</span>
+          <span class="montaje-importe" id="importe-montaje-electrico" title="Día de montaje eléctrico">—</span>
+        </div>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="cables-montaje" <%= quote.cablesMontaje ? 'checked' : '' %>> Cables montaje</label>
+        <div class="montaje-cuenta">
+          <span class="montaje-importe" id="suma-cables-montaje" title="Costo de cables">—</span>
+        </div>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="tableros-potencia" <%= quote.tablerosPotencia ? 'checked' : '' %>> Tableros de potencia</label>
+        <div class="montaje-cuenta">
+          <input id="suma-mo-total" type="text" readonly aria-label="Horas de electricidad" title="Suma de MO" value="">
+          <span class="montaje-unidad">hs</span>
+          <span class="montaje-importe" id="importe-electricidad" title="Hora electricidad">—</span>
+        </div>
+        <div class="montaje-extra">
+          <span class="montaje-par"><span class="montaje-unidad">materiales tableros</span> <strong id="suma-arrancador">—</strong></span>
+          <span class="montaje-par"><span class="montaje-unidad">Cantidad de Gabinetes</span> <strong id="suma-gabinetes">—</strong></span>
+          <span class="montaje-par"><span class="montaje-unidad">costo de gabinetes</span> <strong id="costo-gabinetes">—</strong></span>
+        </div>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="tablero-hmi" <%= quote.tableroHmi ? 'checked' : '' %>> Tablero HMI</label>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="plc" <%= quote.plc ? 'checked' : '' %>> PLC</label>
+        <div class="montaje-cuenta">
+          <strong id="modulos-plc">—</strong>
+          <span class="montaje-unidad">modulos</span>
+        </div>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="scada" <%= quote.scada ? 'checked' : '' %>> Scada</label>
+      </div>
+      <div class="montaje-bloque">
+        <label class="check"><input type="checkbox" id="cero-velocidad" <%= quote.ceroVelocidad ? 'checked' : '' %>> Cero velocidad</label>
+      </div>
+    </div>
+  </section>
+
+  <div class="encabezado chico electricos-titulo">
+    <h2>Tableros eléctricos y cableado</h2>
+    <button class="boton" id="agregar-motor" type="button">Agregar</button>
+  </div>
+  <div class="panel tabla-panel">
+    <div class="tabla-wrap">
+      <table class="datos electricos">
+        <colgroup>
+          <col class="e-cant">
+          <col class="e-nombre">
+          <col class="e-pot">
+          <col class="e-check">
+          <col class="e-check">
+          <col class="e-cables">
+          <col class="e-tipo">
+          <col class="e-mo">
+          <col class="e-tendido">
+          <col class="e-espacio">
+          <col class="e-ctab">
+          <col class="e-largo">
+          <col class="e-costo">
+          <col class="e-costo">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Cant</th>
+            <th>Nombre</th>
+            <th>Pot. [ CV ]</th>
+            <th class="centro">Variador</th>
+            <th class="centro">Arr. suave</th>
+            <th class="num">Cant. cables</th>
+            <th>Tipo de cable</th>
+            <th class="num">MO</th>
+            <th class="num">MO tendido</th>
+            <th class="num">Espacio</th>
+            <th class="num">C. tablero</th>
+            <th>Long. cable</th>
+            <th class="num">Costo arrancador</th>
+            <th class="num">Costo cable</th>
+          </tr>
+        </thead>
+        <tbody id="electricos-body">
+          <% if (!quote.electricos.length) { %>
+            <tr id="elec-vacio"><td colspan="14" class="vacio">Todavía no hay motores en los ítems.</td></tr>
+          <% } %>
+          <% quote.electricos.forEach(function (linea, i) { %>
+            <tr class="elec <%= i % 2 ? 'banda' : '' %>" data-item="<%= linea.manual ? '' : linea.item %>" data-orden="<%= linea.orden || 0 %>" data-manual="<%= linea.manual ? '1' : '' %>">
+              <td><input class="elec-cant" type="number" min="0" step="0.001" value="<%= linea.cantidad %>" aria-label="Cantidad"></td>
+              <td class="elec-nombre">
+                <% if (linea.manual) { %>
+                  <input class="elec-nombre-input" type="text" value="<%= linea.nombre || '' %>" aria-label="Nombre">
+                  <button class="quitar" type="button" title="Quitar motor" aria-label="Quitar motor">×</button>
+                <% } else { %>
+                  <%= linea.nombre || '—' %>
+                <% } %>
+              </td>
+              <td class="elec-pot">
+                <% if (linea.manual) { %>
+                  <input class="elec-pot-input" type="text" inputmode="decimal" value="<%= linea.potencia || '' %>" aria-label="Potencia">
+                <% } else { %>
+                  <%= linea.potencia || '—' %>
+                <% } %>
+              </td>
+              <td class="centro"><input class="elec-var" type="checkbox" <%= linea.variador ? 'checked' : '' %> aria-label="Variador"></td>
+              <td class="centro"><input class="elec-sua" type="checkbox" <%= linea.arranqueSuave ? 'checked' : '' %> aria-label="Arranque suave"></td>
+              <td class="num"><input class="elec-cables-input" type="text" inputmode="decimal" value="<%= linea.cantCables == null ? '' : String(linea.cantCables).replace('.', ',') %>" <%= linea.cantCables != null ? 'data-manual="1"' : '' %> aria-label="Cantidad de cables"></td>
+              <td class="elec-tipo">—</td>
+              <td class="num elec-mo">—</td>
+              <td class="num elec-tendido">—</td>
+              <td class="num elec-espacio">—</td>
+              <td class="num elec-ctab">—</td>
+              <td><input class="elec-largo" type="number" min="0" step="0.01" value="<%= linea.largoCable == null ? 40 : linea.largoCable %>" aria-label="Largo de cable"></td>
+              <td class="num elec-arr"><%= linea.costoArrancador == null ? '—' : formatPrecio(linea.costoArrancador) %></td>
+              <td class="num elec-cab"><%= linea.costoCable == null ? '—' : formatPrecio(linea.costoCable) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td class="num" id="suma-cant">—</td>
+            <td colspan="6" class="num">Total</td>
+            <td class="num" id="suma-mo">—</td>
+            <td class="num" id="suma-tendido">—</td>
+            <td class="num" id="suma-espacio">—</td>
+            <td></td>
+            <td></td>
+            <td class="num" id="suma-arr">—</td>
+            <td class="num" id="suma-cab">—</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <div class="encabezado chico electricos-titulo">
+    <h2>Sensores / accionamientos y cableado</h2>
+  </div>
+  <div class="panel tabla-panel">
+    <div class="tabla-wrap">
+      <table class="datos electricos sensores">
+        <colgroup>
+          <col class="s-cant">
+          <col class="s-nombre">
+          <col class="s-sap">
+          <col class="s-cables">
+          <col class="s-tipo">
+          <col class="s-mo">
+          <col class="s-tendido">
+          <col class="s-espacio">
+          <col class="s-largo">
+          <col class="s-costo">
+          <col class="s-costo">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Cant</th>
+            <th>Nombre</th>
+            <th>S-A-P</th>
+            <th class="num">Cant. cables</th>
+            <th>Tipo de cable</th>
+            <th class="num">MO</th>
+            <th class="num">MO tendido</th>
+            <th class="num">Espacio</th>
+            <th>Long. cable</th>
+            <th class="num">Costo mat</th>
+            <th class="num">Costo cable</th>
+          </tr>
+        </thead>
+        <tbody id="sensores-body">
+          <% if (!quote.sensores.length) { %>
+            <tr id="sen-vacio"><td colspan="11" class="vacio">Todavía no hay sensores en los ítems.</td></tr>
+          <% } %>
+          <% quote.sensores.forEach(function (linea, i) { %>
+            <tr class="sen <%= i % 2 ? 'banda' : '' %>" data-item="<%= linea.item %>" data-orden="<%= linea.orden || 0 %>" data-clave="<%= claveSensor(linea.grupo, linea.sensorId) %>">
+              <td><input class="sen-cant" type="number" min="0" step="0.001" value="<%= linea.cantidad %>" aria-label="Cantidad"></td>
+              <td class="sen-nombre"><%= linea.nombre || '—' %></td>
+              <td class="sen-sap"><%= linea.sap || ((linea.grupo && linea.sensorId) ? (linea.grupo + ' · ' + linea.sensorId) : '—') %></td>
+              <td class="num"><input class="sen-cables-input" type="text" inputmode="decimal" value="<%= linea.cantCables == null ? '' : String(linea.cantCables).replace('.', ',') %>" <%= linea.cantCables != null ? 'data-manual="1"' : '' %> aria-label="Cantidad de cables"></td>
+              <td class="sen-tipo">—</td>
+              <td class="num sen-mo">—</td>
+              <td class="num sen-tendido">—</td>
+              <td class="num sen-espacio">—</td>
+              <td><input class="sen-largo" type="number" min="0" step="0.01" value="<%= linea.largoCable == null ? 40 : linea.largoCable %>" aria-label="Largo de cable"></td>
+              <td class="num sen-mat"><%= linea.costoMat == null ? '—' : formatPrecio(linea.costoMat) %></td>
+              <td class="num sen-cab"><%= linea.costoCable == null ? '—' : formatPrecio(linea.costoCable) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+        <tfoot>
+          <tr>
+            <td class="num" id="suma-sen-cant">—</td>
+            <td colspan="4" class="num">Total</td>
+            <td class="num" id="suma-sen-mo">—</td>
+            <td class="num" id="suma-sen-tendido">—</td>
+            <td class="num" id="suma-sen-espacio">—</td>
+            <td></td>
+            <td class="num" id="suma-sen-mat">—</td>
+            <td class="num" id="suma-sen-cab">—</td>
+          </tr>
+        </tfoot>
+      </table>
     </div>
   </div>
 </form>
 
+<aside id="panel-actividad" class="actividad-panel" hidden>
+  <div class="actividad-cabeza">
+    <h2>Actividad</h2>
+    <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
+  </div>
+  <div class="actividad-modos" role="tablist">
+    <button type="button" class="actividad-modo activo" data-tipo="mensaje" role="tab" aria-selected="true">Enviar mensaje</button>
+    <button type="button" class="actividad-modo" data-tipo="nota" role="tab" aria-selected="false">Registrar una nota</button>
+  </div>
+  <form id="form-actividad" class="actividad-form">
+    <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí un mensaje…" required></textarea>
+    <p id="actividad-error" class="actividad-error" role="status"></p>
+    <button class="primario" type="submit" id="actividad-publicar">Enviar</button>
+  </form>
+  <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
+</aside>
+
 <template id="tpl-item">
-  <tr class="item" data-id="" data-precio-est="">
+  <tr class="item" data-id="" data-precio-est="" data-d="" data-op="" data-auto="">
     <td class="col-cant">
       <button type="button" class="arrastre" draggable="true" title="Arrastrar para cambiar el orden" aria-label="Arrastrar para cambiar el orden">⋮⋮</button>
       <input class="cant" type="number" min="0" step="0.001" value="1" aria-label="Cantidad" required>
     </td>
+    <td class="num col-un">—</td>
     <td class="modelo"></td>
     <td class="nombre"></td>
     <td class="familia"></td>
@@ -105,11 +355,12 @@
       <button type="button" class="quitar" title="Quitar ítem" aria-label="Quitar ítem">×</button>
     </td>
     <td class="col-precio">
-      <input class="precio" type="number" min="0" step="0.01" aria-label="Precio de venta">
+      <input class="precio" type="text" inputmode="decimal" aria-label="Precio venta unitario">
     </td>
+    <td class="num col-importe">—</td>
   </tr>
   <tr class="desc-row" hidden>
-    <td colspan="7">
+    <td colspan="9">
       <div class="desc-label">Descripción</div>
       <div class="desc-text"></div>
     </td>
@@ -130,6 +381,11 @@
   </form>
 </dialog>
 
+<script id="piezas-auto" type="application/json"><%- JSON.stringify(piezasAuto || {}).replace(/</g, '\\u003c') %></script>
+<script id="indices-montaje" type="application/json"><%- JSON.stringify(indicesMontaje || {}).replace(/</g, '\\u003c') %></script>
+<script id="tarifas-electricas" type="application/json"><%- JSON.stringify(tarifasElectricas || []).replace(/</g, '\\u003c') %></script>
+<script id="tarifas-sensores" type="application/json"><%- JSON.stringify(tarifasSensores || []).replace(/</g, '\\u003c') %></script>
+<% if (avisoMontaje) { %><p class="aviso-montaje" hidden><%= avisoMontaje %></p><% } %>
 <script src="/js/ojo.js"></script>
-<script src="/js/cotizacion.js?v=12"></script>
+<script src="/js/cotizacion.js?v=36"></script>
 <%- include('partials/footer') %>
