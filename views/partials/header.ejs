@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=154">
+  <link rel="stylesheet" href="/css/app.css?v=159">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -29,63 +29,101 @@
       <nav>
         <% if (veVentas) { %>
         <div class="menu">
+          <% if (nav.ventas || nav.ordenesVenta) { %>
           <a class="<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' ? 'activo' : '' %>" href="/ventas">Ventas</a>
+          <% } else { %>
+          <span class="sin-destino<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' ? ' activo' : '' %>">Ventas</span>
+          <% } %>
+          <% if (nav.crm || nav.ordenesVenta || nav.preeditor) { %>
           <div class="submenu">
-            <a href="/ventas/crm">CRM</a>
-            <a href="/ventas">Cotizaciones y órdenes</a>
-            <a href="/cotizaciones">Pre-Editor</a>
+            <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
+            <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
+            <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
           </div>
+          <% } %>
         </div>
         <% } %>
-        <% if (veProyectos) { %>
+        <% if (nav.proyectos) { %>
         <div class="menu">
           <a class="<%= seccion === 'proyectos' ? 'activo' : '' %>" href="/proyectos">Proyectos</a>
         </div>
         <% } %>
+        <% if (nav.tableros) { %>
         <div class="menu">
+          <a class="<%= seccion === 'tablero' ? 'activo' : '' %>" href="/tableros">Tableros</a>
+        </div>
+        <% } %>
+        <% if (nav.contactos) { %>
+        <div class="menu">
+          <a class="<%= seccion === 'contacto' ? 'activo' : '' %>" href="/contactos">Contactos</a>
+        </div>
+        <% } %>
+        <% if (nav.stock || nav.expedicion) { %>
+        <div class="menu">
+          <% if (nav.stock) { %>
           <a class="<%= seccion === 'productos' || seccion === 'expedicion' ? 'activo' : '' %>" href="/productos">Stock</a>
+          <% } else { %>
+          <span class="sin-destino<%= seccion === 'expedicion' ? ' activo' : '' %>">Stock</span>
+          <% } %>
+          <% if (nav.expedicion) { %>
           <div class="submenu">
             <span class="sin-destino">Expedición</span>
           </div>
+          <% } %>
         </div>
-        <% if (veIngenieria) { %>
+        <% } %>
+        <% if (nav.ingenieria) { %>
         <div class="menu">
           <span class="sin-destino<%= seccion === 'ingenieria' ? ' activo' : '' %>">Ingeniería</span>
         </div>
         <% } %>
-        <% if (veCompras) { %>
+        <% if (nav.compras) { %>
         <div class="menu">
           <a class="<%= seccion === 'compras' ? 'activo' : '' %>" href="/compras">Compras</a>
         </div>
         <% } %>
         <% if (veProduccion) { %>
         <div class="menu">
+          <% if (nav.produccion) { %>
           <a class="<%= seccion === 'produccion' ? 'activo' : '' %>" href="/produccion">Producción</a>
+          <% } else { %>
+          <span class="sin-destino<%= seccion === 'produccion' ? ' activo' : '' %>">Producción</span>
+          <% } %>
+          <% if (nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion) { %>
           <div class="submenu">
+            <% if (nav.actualizar) { %>
             <form method="post" action="/produccion/actualizar">
               <button type="submit">Actualizar</button>
             </form>
-            <a href="/produccion/ordenes">Listado de O. Manufactura</a>
-            <a href="/produccion/ventas">Órdenes de venta</a>
-            <a href="/produccion/cortes">Listado de Cortes</a>
-            <a href="/produccion/documentos">Listado de Documentos</a>
-            <a href="/produccion/asignacion">Asignación de trabajos</a>
-            <a href="/produccion/personal">Personal</a>
-            <a href="/produccion/tercerizacion">Tercerización</a>
+            <% } %>
+            <% if (nav.manufactura) { %><a href="/produccion/ordenes">Listado de O. Manufactura</a><% } %>
+            <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Órdenes de venta</a><% } %>
+            <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de Cortes</a><% } %>
+            <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>
+            <% if (nav.asignacion) { %><a href="/produccion/asignacion">Asignación de trabajos</a><% } %>
+            <% if (nav.personal) { %><a href="/produccion/personal">Personal</a><% } %>
+            <% if (nav.tercerizacion) { %><a href="/produccion/tercerizacion">Tercerización</a><% } %>
           </div>
+          <% } %>
         </div>
         <% } %>
-        <% if (veCalidad) { %>
+        <% if (nav.calidad) { %>
         <div class="menu">
           <span class="sin-destino<%= seccion === 'calidad' ? ' activo' : '' %>">Calidad</span>
         </div>
         <% } %>
-        <% if (veAdministracion) { %>
+        <% if (nav.administracion || nav.contabilidad) { %>
         <div class="menu">
+          <% if (nav.administracion) { %>
           <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' ? ' activo' : '' %>">Administración</span>
+          <% } else { %>
+          <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
+          <% } %>
+          <% if (nav.administracion && nav.contabilidad) { %>
           <div class="submenu">
             <a href="/administracion/contabilidad">Contabilidad</a>
           </div>
+          <% } %>
         </div>
         <% } %>
       </nav>

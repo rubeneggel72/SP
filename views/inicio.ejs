@@ -19,63 +19,101 @@
   <nav class="bienvenida-nav" aria-label="Secciones">
     <% if (veVentas) { %>
     <div class="bienvenida-bloque">
+      <% if (nav.ventas || nav.ordenesVenta) { %>
       <a href="/ventas">Ventas</a>
+      <% } else { %>
+      <span class="sin-destino">Ventas</span>
+      <% } %>
+      <% if (nav.crm || nav.ordenesVenta || nav.preeditor) { %>
       <div class="bienvenida-sub">
-        <a href="/ventas/crm">CRM</a>
-        <a href="/ventas">Cotizaciones y órdenes</a>
-        <a href="/cotizaciones">Pre-Editor</a>
+        <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
+        <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
+        <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
       </div>
+      <% } %>
     </div>
     <% } %>
-    <% if (veProyectos) { %>
+    <% if (nav.proyectos) { %>
     <div class="bienvenida-bloque">
       <a href="/proyectos">Proyectos</a>
     </div>
     <% } %>
+    <% if (nav.tableros) { %>
     <div class="bienvenida-bloque">
+      <a href="/tableros">Tableros</a>
+    </div>
+    <% } %>
+    <% if (nav.contactos) { %>
+    <div class="bienvenida-bloque">
+      <a href="/contactos">Contactos</a>
+    </div>
+    <% } %>
+    <% if (nav.stock || nav.expedicion) { %>
+    <div class="bienvenida-bloque">
+      <% if (nav.stock) { %>
       <a href="/productos">Stock</a>
+      <% } else { %>
+      <span class="sin-destino">Stock</span>
+      <% } %>
+      <% if (nav.expedicion) { %>
       <div class="bienvenida-sub">
         <span class="sin-destino">Expedición</span>
       </div>
+      <% } %>
     </div>
-    <% if (veIngenieria) { %>
+    <% } %>
+    <% if (nav.ingenieria) { %>
     <div class="bienvenida-bloque">
       <span class="sin-destino">Ingeniería</span>
     </div>
     <% } %>
-    <% if (veCompras) { %>
+    <% if (nav.compras) { %>
     <div class="bienvenida-bloque">
       <a href="/compras">Compras</a>
     </div>
     <% } %>
     <% if (veProduccion) { %>
     <div class="bienvenida-bloque">
+      <% if (nav.produccion) { %>
       <a href="/produccion">Producción</a>
+      <% } else { %>
+      <span class="sin-destino">Producción</span>
+      <% } %>
+      <% if (nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion) { %>
       <div class="bienvenida-sub">
+        <% if (nav.actualizar) { %>
         <form method="post" action="/produccion/actualizar">
           <button type="submit">Actualizar</button>
         </form>
-        <a href="/produccion/ordenes">Listado de O. Manufactura</a>
-        <a href="/produccion/ventas">Órdenes de venta</a>
-        <a href="/produccion/cortes">Listado de Cortes</a>
-        <a href="/produccion/documentos">Listado de Documentos</a>
-        <a href="/produccion/asignacion">Asignación de trabajos</a>
-        <a href="/produccion/personal">Personal</a>
-        <a href="/produccion/tercerizacion">Tercerización</a>
+        <% } %>
+        <% if (nav.manufactura) { %><a href="/produccion/ordenes">Listado de O. Manufactura</a><% } %>
+        <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Órdenes de venta</a><% } %>
+        <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de Cortes</a><% } %>
+        <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>
+        <% if (nav.asignacion) { %><a href="/produccion/asignacion">Asignación de trabajos</a><% } %>
+        <% if (nav.personal) { %><a href="/produccion/personal">Personal</a><% } %>
+        <% if (nav.tercerizacion) { %><a href="/produccion/tercerizacion">Tercerización</a><% } %>
       </div>
+      <% } %>
     </div>
     <% } %>
-    <% if (veCalidad) { %>
+    <% if (nav.calidad) { %>
     <div class="bienvenida-bloque">
       <span class="sin-destino">Calidad</span>
     </div>
     <% } %>
-    <% if (veAdministracion) { %>
+    <% if (nav.administracion || nav.contabilidad) { %>
     <div class="bienvenida-bloque">
+      <% if (nav.administracion) { %>
       <span class="sin-destino">Administración</span>
+      <% } else { %>
+      <a href="/administracion/contabilidad">Contabilidad</a>
+      <% } %>
+      <% if (nav.administracion && nav.contabilidad) { %>
       <div class="bienvenida-sub">
         <a href="/administracion/contabilidad">Contabilidad</a>
       </div>
+      <% } %>
     </div>
     <% } %>
   </nav>

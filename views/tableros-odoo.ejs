@@ -1,0 +1,178 @@
+<%- include('partials/header', { claseCuerpo: 'tablero' }) %>
+<div class="tablero-pagina">
+  <aside class="tablero-lado">
+    <h1>Tableros</h1>
+    <% grupos.forEach(function (grupo) { %>
+      <section>
+        <strong><%= grupo.nombre %></strong>
+        <% grupo.tableros.forEach(function (item) { %>
+          <a class="<%= tablero && tablero.id === item.id ? 'activo' : '' %>" href="/tableros/<%= item.id %><%= tablero && tablero.periodo ? '?periodo=' + tablero.periodo : '' %>"><%= item.nombre %></a>
+        <% }) %>
+      </section>
+    <% }) %>
+  </aside>
+  <div class="tablero-cuerpo">
+    <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+    <% if (tablero) { %>
+      <div class="encabezado">
+        <div>
+          <h1><%= tablero.nombre %></h1>
+          <% if (tablero.grupo) { %><p class="ayuda"><%= tablero.grupo %></p><% } %>
+        </div>
+        <% if (tablero.tienePeriodo) { %>
+          <form method="get" action="/tableros/<%= tablero.id %>">
+            <label>Período
+              <select name="periodo" onchange="this.form.submit()">
+                <% tablero.periodos.forEach(function (opcion) { %>
+                  <option value="<%= opcion[0] %>" <%= tablero.periodo === opcion[0] ? 'selected' : '' %>><%= opcion[1] %></option>
+                <% }) %>
+              </select>
+            </label>
+          </form>
+        <% } %>
+      </div>
+      <% (tablero.filas || []).forEach(function (fila) { %>
+        <% if (fila.tipo === 'kpis') { %>
+          <div class="tablero-kpis">
+            <% fila.items.forEach(function (figura) { %>
+              <article class="tablero-kpi<%= figura.indice != null ? ' abre' : '' %>" style="background: <%= figura.fondo %>"<% if (figura.indice != null) { %> data-figura="<%= figura.indice %>" title="Ver registros"<% } %>>
+                <span><%= figura.titulo || '—' %></span>
+                <strong><%= figura.valor %></strong>
+                <% if (figura.detalle) { %><small class="<%= figura.tono %>"><%= figura.detalle %></small><% } %>
+              </article>
+            <% }) %>
+          </div>
+        <% } else if (fila.tipo === 'graficos') { %>
+          <div class="tablero-graficos">
+            <% fila.items.forEach(function (figura) { %>
+              <%- include('partials/tablero-figura', { figura: figura }) %>
+            <% }) %>
+          </div>
+        <% } else if (fila.item && fila.item.clase === 'titulo') { %>
+          <h2 class="tablero-seccion"><%= fila.item.titulo %></h2>
+        <% } else if (fila.item) { %>
+          <%- include('partials/tablero-figura', { figura: fila.item }) %>
+        <% } %>
+      <% }) %>
+    <% } %>
+  </div>
+</div>
+<% if (tablero) { %>
+<div class="tablero-velo" id="tablero-velo" hidden>
+  <section class="tablero-detalle" role="dialog" aria-modal="true" aria-labelledby="tablero-detalle-titulo">
+    <header>
+      <h2 id="tablero-detalle-titulo">Detalle</h2>
+      <button type="button" id="tablero-detalle-cerrar">Cerrar</button>
+    </header>
+    <p class="ayuda" id="tablero-detalle-cuenta"></p>
+    <div id="tablero-detalle-cuerpo"></div>
+    <div class="tablero-detalle-paginas" id="tablero-detalle-paginas" hidden>
+      <button type="button" id="tablero-detalle-antes">Anterior</button>
+      <span id="tablero-detalle-pagina"></span>
+      <button type="button" id="tablero-detalle-sigue">Siguiente</button>
+    </div>
+  </section>
+</div>
+<script>
+(function () {
+  const velo = document.getElementById('tablero-velo');
+  const titulo = document.getElementById('tablero-detalle-titulo');
+  const cuenta = document.getElementById('tablero-detalle-cuenta');
+  const cuerpo = document.getElementById('tablero-detalle-cuerpo');
+  const paginas = document.getElementById('tablero-detalle-paginas');
+  const textoPagina = document.getElementById('tablero-detalle-pagina');
+  const tableroId = <%- JSON.stringify(tablero.id) %>;
+  const periodo = <%- JSON.stringify(tablero.periodo || '') %>;
+  let pedido = null;
+
+  function celda(valor) {
+    const td = document.createElement('td');
+    td.textContent = valor || '—';
+    return td;
+  }
+
+  function pintar(data) {
+    titulo.textContent = data.titulo || 'Detalle';
+    const desde = data.total ? ((data.pagina - 1) * 40) + 1 : 0;
+    const hasta = data.total ? Math.min(data.total, data.pagina * 40) : 0;
+    cuenta.textContent = data.total ? (desde + '–' + hasta + ' de ' + data.total.toLocaleString('es-AR') + ' registros') : 'No hay registros para este dato.';
+    cuerpo.replaceChildren();
+    if (!data.filas || !data.filas.length) return;
+    const tabla = document.createElement('table');
+    tabla.className = 'datos';
+    const thead = document.createElement('thead');
+    const filaHead = document.createElement('tr');
+    data.columnas.forEach(function (columna) {
+      const th = document.createElement('th');
+      th.textContent = columna.etiqueta;
+      filaHead.appendChild(th);
+    });
+    thead.appendChild(filaHead);
+    const tbody = document.createElement('tbody');
+    data.filas.forEach(function (fila) {
+      const tr = document.createElement('tr');
+      data.columnas.forEach(function (columna) {
+        tr.appendChild(celda(fila[columna.clave]));
+      });
+      tbody.appendChild(tr);
+    });
+    tabla.appendChild(thead);
+    tabla.appendChild(tbody);
+    const wrap = document.createElement('div');
+    wrap.className = 'tabla-wrap';
+    wrap.appendChild(tabla);
+    cuerpo.appendChild(wrap);
+    const hayPaginas = data.paginas > 1;
+    paginas.hidden = !hayPaginas;
+    textoPagina.textContent = data.pagina + ' / ' + data.paginas;
+    document.getElementById('tablero-detalle-antes').disabled = data.pagina <= 1;
+    document.getElementById('tablero-detalle-sigue').disabled = data.pagina >= data.paginas;
+  }
+
+  function abrir(figura, punto, pagina) {
+    pedido = { figura: figura, punto: punto, pagina: pagina || 1 };
+    velo.hidden = false;
+    titulo.textContent = 'Detalle';
+    cuenta.textContent = 'Cargando desde Odoo…';
+    cuerpo.replaceChildren();
+    paginas.hidden = true;
+    const params = new URLSearchParams({
+      periodo: periodo,
+      figura: String(figura),
+      pagina: String(pedido.pagina),
+    });
+    if (punto !== '' && punto != null) params.set('punto', String(punto));
+    fetch('/tableros/' + tableroId + '/detalle?' + params.toString(), { headers: { Accept: 'application/json' } })
+      .then(function (res) { return res.json().then(function (data) { return { ok: res.ok, data: data }; }); })
+      .then(function (resultado) {
+        if (!pedido || pedido.figura !== figura || String(pedido.punto) !== String(punto) || pedido.pagina !== (pagina || 1)) return;
+        if (!resultado.ok) {
+          cuenta.textContent = (resultado.data && resultado.data.error) || 'No se pudo leer el detalle.';
+          return;
+        }
+        pintar(resultado.data);
+      })
+      .catch(function () {
+        cuenta.textContent = 'No se pudo leer el detalle en Odoo.';
+      });
+  }
+
+  document.querySelector('.tablero-cuerpo').addEventListener('click', function (ev) {
+    const figura = ev.target.closest('[data-figura]');
+    if (!figura) return;
+    const punto = ev.target.closest('[data-punto]');
+    abrir(figura.getAttribute('data-figura'), punto ? punto.getAttribute('data-punto') : '', 1);
+  });
+  document.getElementById('tablero-detalle-cerrar').addEventListener('click', function () { velo.hidden = true; });
+  velo.addEventListener('click', function (ev) { if (ev.target === velo) velo.hidden = true; });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') velo.hidden = true; });
+  document.getElementById('tablero-detalle-antes').addEventListener('click', function () {
+    if (pedido && pedido.pagina > 1) abrir(pedido.figura, pedido.punto, pedido.pagina - 1);
+  });
+  document.getElementById('tablero-detalle-sigue').addEventListener('click', function () {
+    if (pedido) abrir(pedido.figura, pedido.punto, pedido.pagina + 1);
+  });
+})();
+</script>
+<% } %>
+<%- include('partials/footer') %>

@@ -1,6 +1,6 @@
 const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireRol } = require('../middleware/auth');
+const { requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
@@ -78,7 +78,7 @@ function abrirError(res, err, respaldo) {
 
 const router = express.Router();
 
-router.get('/administracion/contabilidad/contactos', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.get('/administracion/contabilidad/contactos', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   try {
     const contactos = await buscarContactos(req.query.q);
     return res.json(contactos);
@@ -87,7 +87,7 @@ router.get('/administracion/contabilidad/contactos', requireRol('administracion'
   }
 }));
 
-router.post('/administracion/contabilidad/actualizar', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.post('/administracion/contabilidad/actualizar', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarContabilidad();
     avisar(req, 'ok', resumen.mensaje);
@@ -97,7 +97,7 @@ router.post('/administracion/contabilidad/actualizar', requireRol('administracio
   return res.redirect('/administracion/contabilidad');
 }));
 
-router.get('/administracion/contabilidad', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.get('/administracion/contabilidad', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const tipo = Object.prototype.hasOwnProperty.call(TIPOS, req.query.tipo) ? req.query.tipo : '';
   const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
@@ -170,7 +170,7 @@ router.get('/administracion/contabilidad', requireRol('administracion'), asyncRo
   });
 }));
 
-router.get('/administracion/contabilidad/:id', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.get('/administracion/contabilidad/:id', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   const id = idMovimiento(req.params.id);
   if (!id) return res.redirect('/administracion/contabilidad');
   try {
@@ -185,7 +185,7 @@ router.get('/administracion/contabilidad/:id', requireRol('administracion'), asy
   }
 }));
 
-router.post('/administracion/contabilidad/:id/guardar', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.post('/administracion/contabilidad/:id/guardar', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   const id = idMovimiento(req.params.id);
   if (!id) return res.redirect('/administracion/contabilidad');
   try {
@@ -197,7 +197,7 @@ router.post('/administracion/contabilidad/:id/guardar', requireRol('administraci
   return res.redirect(`/administracion/contabilidad/${id}`);
 }));
 
-router.post('/administracion/contabilidad/:id/accion', requireRol('administracion'), asyncRoute(async (req, res) => {
+router.post('/administracion/contabilidad/:id/accion', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
   const id = idMovimiento(req.params.id);
   if (!id) return res.redirect('/administracion/contabilidad');
   try {

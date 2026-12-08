@@ -1,6 +1,6 @@
 const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireRol, requireUser } = require('../middleware/auth');
+const { requireAlgunaSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { clip } = require('../lib/format');
@@ -68,7 +68,7 @@ const MENSAJES_ACCION = {
   borrador: 'Volvió a cotización.',
 };
 
-router.post('/ventas/actualizar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/actualizar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarVentas();
     avisar(req, 'ok', resumen.mensaje);
@@ -78,7 +78,7 @@ router.post('/ventas/actualizar', requireRol('ventas'), asyncRoute(async (req, r
   return res.redirect('/ventas');
 }));
 
-router.get('/ventas/clientes', requireUser, asyncRoute(async (req, res) => {
+router.get('/ventas/clientes', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   try {
     res.json(await buscarClientes(req.query.q));
   } catch (err) {
@@ -86,7 +86,7 @@ router.get('/ventas/clientes', requireUser, asyncRoute(async (req, res) => {
   }
 }));
 
-router.get('/ventas/productos', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas/productos', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   try {
     res.json(await buscarProductos(req.query.q));
   } catch (err) {
@@ -94,7 +94,7 @@ router.get('/ventas/productos', requireRol('ventas'), asyncRoute(async (req, res
   }
 }));
 
-router.get('/ventas/nueva', requireRol('ventas'), (req, res) => {
+router.get('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), (req, res) => {
   res.render('venta-nueva', {
     title: 'Nueva cotización',
     seccion: 'ventas',
@@ -102,7 +102,7 @@ router.get('/ventas/nueva', requireRol('ventas'), (req, res) => {
   });
 });
 
-router.post('/ventas/nueva', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   try {
     const id = await crearCotizacion(req.body);
     try {
@@ -131,7 +131,7 @@ router.post('/ventas/nueva', requireRol('ventas'), asyncRoute(async (req, res) =
   }
 }));
 
-router.get('/ventas', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -185,7 +185,7 @@ router.get('/ventas', requireRol('ventas'), asyncRoute(async (req, res) => {
   });
 }));
 
-router.get('/ventas/:id/actividad', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).json({ error: 'La venta no existe.' });
   try {
@@ -198,7 +198,7 @@ router.get('/ventas/:id/actividad', requireRol('ventas'), asyncRoute(async (req,
   }
 }));
 
-router.post('/ventas/:id/actividad', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).json({ error: 'La venta no existe.' });
   const tipo = req.body.tipo === 'nota' ? 'nota' : req.body.tipo === 'mensaje' ? 'mensaje' : '';
@@ -217,7 +217,7 @@ router.post('/ventas/:id/actividad', requireRol('ventas'), asyncRoute(async (req
   }
 }));
 
-router.get('/ventas/:id', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
   let orden;
@@ -237,7 +237,7 @@ router.get('/ventas/:id', requireRol('ventas'), asyncRoute(async (req, res) => {
   });
 }));
 
-router.post('/ventas/:id/guardar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/:id/guardar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.redirect('/ventas');
   try {
@@ -249,7 +249,7 @@ router.post('/ventas/:id/guardar', requireRol('ventas'), asyncRoute(async (req, 
   return res.redirect(`/ventas/${id}`);
 }));
 
-router.post('/ventas/:id/accion', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/:id/accion', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   const accion = String(req.body.accion || '');
   if (!id) return res.redirect('/ventas');

@@ -1,7 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const Product = require('../models/Product');
-const { requireUser, requireAdmin } = require('../middleware/auth');
+const { requireSeccion, requireAdmin } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { filtroProductos } = require('../lib/texto');
@@ -53,7 +53,7 @@ async function listar(req) {
   };
 }
 
-router.get('/productos', requireUser, asyncRoute(async (req, res) => {
+router.get('/productos', requireSeccion('stock'), asyncRoute(async (req, res) => {
   const datos = await listar(req);
   const catalogo = await Product.countDocuments();
   res.render('productos', {

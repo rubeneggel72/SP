@@ -1,6 +1,6 @@
 const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireUser, quiereJson } = require('../middleware/auth');
+const { requireSeccion, quiereJson } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const Tarea = require('../models/Tarea');
 const {
@@ -20,7 +20,7 @@ const {
 
 const router = express.Router();
 
-router.use(requireUser);
+router.use(requireSeccion('proyectos'));
 
 function idNum(valor) {
   const id = Number(valor);

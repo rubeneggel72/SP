@@ -2,7 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Quote = require('../models/Quote');
 const Product = require('../models/Product');
-const { requireRol, quiereJson, veTodas } = require('../middleware/auth');
+const { requireSeccion, quiereJson, veTodas } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { filtroProductos } = require('../lib/texto');
@@ -378,7 +378,7 @@ async function sincronizarAdicionales(quote) {
   };
 }
 
-router.get('/cotizaciones', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/cotizaciones', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const filtro = veTodas(req.session.user) ? {} : { usuario: req.session.user.id };
   const total = await Quote.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / LIST_SIZE));
@@ -401,7 +401,7 @@ router.get('/cotizaciones', requireRol('ventas'), asyncRoute(async (req, res) =>
   });
 }));
 
-router.post('/cotizaciones', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await Quote.create({
     titulo: 'Nueva cotización',
     numero: '',
@@ -414,7 +414,7 @@ router.post('/cotizaciones', requireRol('ventas'), asyncRoute(async (req, res) =
   res.redirect(`/cotizaciones/${quote._id}`);
 }));
 
-router.get('/cotizaciones/:id/pdf', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/cotizaciones/:id/pdf', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   const pdf = await generarPdf(quote);
@@ -423,7 +423,7 @@ router.get('/cotizaciones/:id/pdf', requireRol('ventas'), asyncRoute(async (req,
   res.send(pdf);
 }));
 
-router.get('/cotizaciones/:id/buscar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/cotizaciones/:id/buscar', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   const q = String(req.query.q || '');
@@ -451,7 +451,7 @@ router.get('/cotizaciones/:id/buscar', requireRol('ventas'), asyncRoute(async (r
   });
 }));
 
-router.post('/cotizaciones/:id/items', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones/:id/items', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   if (!mongoose.isValidObjectId(req.body.productoId)) {
@@ -481,7 +481,7 @@ router.post('/cotizaciones/:id/items', requireRol('ventas'), asyncRoute(async (r
   res.json({ item: { ...itemJson(item), sensores: referenciasDe(product.campos) }, actividad });
 }));
 
-router.delete('/cotizaciones/:id/items/:itemId', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.delete('/cotizaciones/:id/items/:itemId', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   const item = quote.items.id(req.params.itemId);
@@ -499,7 +499,7 @@ router.delete('/cotizaciones/:id/items/:itemId', requireRol('ventas'), asyncRout
   res.json({ ok: true, actividad });
 }));
 
-router.post('/cotizaciones/:id/guardar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones/:id/guardar', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   const titulo = clip(req.body.titulo, 300) || 'Sin título';
@@ -590,7 +590,7 @@ router.post('/cotizaciones/:id/guardar', requireRol('ventas'), asyncRoute(async 
   res.redirect(`/cotizaciones/${quote._id}`);
 }));
 
-router.post('/cotizaciones/:id/odoo', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones/:id/odoo', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   try {
@@ -629,7 +629,7 @@ router.post('/cotizaciones/:id/odoo', requireRol('ventas'), asyncRoute(async (re
   }
 }));
 
-router.post('/cotizaciones/:id/borrar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones/:id/borrar', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   await quote.deleteOne();
@@ -646,13 +646,13 @@ async function indicesDeMontaje() {
   };
 }
 
-router.get('/cotizaciones/:id/actividad', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/cotizaciones/:id/actividad', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   res.json({ actividades: await listar(quote._id) });
 }));
 
-router.post('/cotizaciones/:id/actividad', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/cotizaciones/:id/actividad', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   const tipo = req.body.tipo === 'nota' ? 'nota' : req.body.tipo === 'mensaje' ? 'mensaje' : '';
@@ -662,7 +662,7 @@ router.post('/cotizaciones/:id/actividad', requireRol('ventas'), asyncRoute(asyn
   res.json({ actividad });
 }));
 
-router.get('/cotizaciones/:id', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/cotizaciones/:id', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
   let avisoMontaje = '';

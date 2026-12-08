@@ -1,0 +1,71 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Contactos</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'contacto' : 'contactos' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+  </div>
+  <div class="acciones-top">
+    <form method="post" action="/contactos/nuevo" class="inline">
+      <input type="text" name="nombre" maxlength="200" required placeholder="Nuevo contacto" aria-label="Nombre del contacto">
+      <select name="tipo" aria-label="Tipo de contacto">
+        <option value="empresa">Empresa</option>
+        <option value="persona">Persona</option>
+      </select>
+      <button class="primario" type="submit">Crear</button>
+    </form>
+    <form method="post" action="/contactos/actualizar">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <nav class="filtros-conta" aria-label="Tipo de contacto">
+    <% filtros.forEach(function (item) { %>
+      <a class="<%= item.activo ? 'primario' : 'boton' %>" href="<%= item.url %>"><%= item.etiqueta %></a>
+    <% }) %>
+  </nav>
+  <form class="buscador" method="get" action="/contactos">
+    <input type="search" name="q" value="<%= q %>" placeholder="nombre+teléfono+correo" aria-label="Buscar contactos">
+    <% if (filtro) { %><input type="hidden" name="filtro" value="<%= filtro %>"><% } %>
+    <% if (!(col === 'nombre' && dir === 'asc')) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <% const columnas = [['nombre', 'Nombre'], ['telefono', 'Teléfono'], ['email', 'Correo'], ['ciudad', 'Ciudad'], ['pais', 'País'], ['empresa', 'Empresa'], ['vendedor', 'Vendedor']]; %>
+          <% columnas.forEach(function (item) { %>
+            <th class="ordenable<%= col === item[0] ? ' activa' : '' %>"><a href="<%= hrefColumna(item[0]) %>"><%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!contactos.length) { %>
+          <tr><td colspan="7" class="vacio"><%= aviso || (q || filtro ? 'Ningún contacto coincide con el filtro.' : 'No hay contactos.') %></td></tr>
+        <% } %>
+        <% contactos.forEach(function (contacto, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/contactos/<%= contacto.odooId %>">
+            <td><a class="lista recorte" href="/contactos/<%= contacto.odooId %>" title="<%= contacto.nombre %>"><%= contacto.nombre || '—' %></a></td>
+            <td><span class="recorte"<% if (contacto.telefono) { %> title="<%= contacto.telefono %>"<% } %>><%= contacto.telefono || '—' %></span></td>
+            <td><span class="recorte"<% if (contacto.email) { %> title="<%= contacto.email %>"<% } %>><%= contacto.email || '—' %></span></td>
+            <td><%= contacto.ciudad || '—' %></td>
+            <td><%= contacto.pais || '—' %></td>
+            <td><span class="recorte"<% if (contacto.empresa) { %> title="<%= contacto.empresa %>"<% } %>><%= contacto.empresa || '—' %></span></td>
+            <td><%= contacto.vendedor || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=15"></script>
+<%- include('partials/footer') %>

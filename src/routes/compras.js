@@ -1,7 +1,7 @@
 const express = require('express');
 const multer = require('multer');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireUser, requireRol } = require('../middleware/auth');
+const { requireUser, requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
@@ -76,7 +76,7 @@ function comparar(col, dir) {
 
 const router = express.Router();
 
-router.post('/compras/actualizar', requireRol('compras'), asyncRoute(async (req, res) => {
+router.post('/compras/actualizar', requireSeccion('compras'), asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarCompras();
     avisar(req, 'ok', resumen.mensaje);
@@ -86,7 +86,7 @@ router.post('/compras/actualizar', requireRol('compras'), asyncRoute(async (req,
   return res.redirect('/compras');
 }));
 
-router.get('/compras', requireRol('compras'), asyncRoute(async (req, res) => {
+router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -158,7 +158,7 @@ router.get('/compras/avatar/:id', requireUser, asyncRoute(async (req, res) => {
   return res.send(imagen);
 }));
 
-router.get('/compras/productos', requireRol('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/productos', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   try {
     res.json(await buscarProductos(q));
@@ -167,7 +167,7 @@ router.get('/compras/productos', requireRol('compras'), asyncRoute(async (req, r
   }
 }));
 
-router.get('/compras/proveedores', requireRol('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/proveedores', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   try {
     res.json(await buscarProveedores(q));
@@ -176,7 +176,7 @@ router.get('/compras/proveedores', requireRol('compras'), asyncRoute(async (req,
   }
 }));
 
-router.get('/compras/nueva', requireRol('compras'), (req, res) => {
+router.get('/compras/nueva', requireSeccion('compras'), (req, res) => {
   res.render('compra-nueva', {
     title: 'Nuevo pedido',
     seccion: 'compras',
@@ -184,7 +184,7 @@ router.get('/compras/nueva', requireRol('compras'), (req, res) => {
   });
 });
 
-router.post('/compras/nueva', requireRol('compras'), asyncRoute(async (req, res) => {
+router.post('/compras/nueva', requireSeccion('compras'), asyncRoute(async (req, res) => {
   try {
     const id = await crearPedido(req.body);
     olvidarCompras();
@@ -209,7 +209,7 @@ router.post('/compras/nueva', requireRol('compras'), asyncRoute(async (req, res)
   }
 }));
 
-router.get('/compras/:id', requireRol('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/:id', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   let orden;
@@ -229,7 +229,7 @@ router.get('/compras/:id', requireRol('compras'), asyncRoute(async (req, res) =>
   });
 }));
 
-router.post('/compras/:id/guardar', requireRol('compras'), asyncRoute(async (req, res) => {
+router.post('/compras/:id/guardar', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.redirect('/compras');
   try {
@@ -242,7 +242,7 @@ router.post('/compras/:id/guardar', requireRol('compras'), asyncRoute(async (req
   return res.redirect(`/compras/${id}`);
 }));
 
-router.post('/compras/:id/accion', requireRol('compras'), asyncRoute(async (req, res) => {
+router.post('/compras/:id/accion', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   const accion = String(req.body.accion || '');
   if (!id) return res.redirect('/compras');
@@ -256,7 +256,7 @@ router.post('/compras/:id/accion', requireRol('compras'), asyncRoute(async (req,
   return res.redirect(`/compras/${id}`);
 }));
 
-router.post('/compras/:id/factura', requireRol('compras'), subirFacturaArchivo, asyncRoute(async (req, res) => {
+router.post('/compras/:id/factura', requireSeccion('compras'), subirFacturaArchivo, asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.redirect('/compras');
   try {

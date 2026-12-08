@@ -1,0 +1,109 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= contacto.nombre || 'Contacto' %></h1>
+    <p class="ayuda"><%= contacto.esEmpresa ? 'Empresa' : 'Persona' %><% if (contacto.ciudad) { %> · <%= contacto.ciudad %><% } %><% if (contacto.pais) { %>, <%= contacto.pais %><% } %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/contactos">Volver</a>
+  </div>
+</div>
+<form class="panel carga" method="post" action="/contactos/<%= contacto.id %>/guardar">
+  <div class="ficha">
+    <label>Nombre
+      <input type="text" name="nombre" maxlength="200" required value="<%= contacto.nombre %>">
+    </label>
+    <label>Tipo
+      <select name="tipo">
+        <option value="empresa" <%= contacto.esEmpresa ? 'selected' : '' %>>Empresa</option>
+        <option value="persona" <%= contacto.esEmpresa ? '' : 'selected' %>>Persona</option>
+      </select>
+    </label>
+    <label>Empresa relacionada
+      <select name="empresaId">
+        <option value="">—</option>
+        <% contacto.empresas.forEach(function (empresa) { %>
+          <option value="<%= empresa.id %>" <%= String(contacto.empresaId) === String(empresa.id) ? 'selected' : '' %>><%= empresa.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Puesto
+      <input type="text" name="puesto" maxlength="200" value="<%= contacto.puesto %>">
+    </label>
+    <label class="ancho">Calle
+      <input type="text" name="calle" maxlength="200" value="<%= contacto.calle %>">
+    </label>
+    <label class="ancho">Calle 2
+      <input type="text" name="calle2" maxlength="200" value="<%= contacto.calle2 %>">
+    </label>
+    <label>Ciudad
+      <input type="text" name="ciudad" maxlength="120" value="<%= contacto.ciudad %>">
+    </label>
+    <label>Código postal
+      <input type="text" name="cp" maxlength="20" value="<%= contacto.cp %>">
+    </label>
+    <label>Provincia
+      <input type="text" value="<%= contacto.provincia || '—' %>" readonly>
+    </label>
+    <label>País
+      <input type="text" value="<%= contacto.pais || '—' %>" readonly>
+    </label>
+    <label>Teléfono
+      <input type="text" name="telefono" maxlength="60" value="<%= contacto.telefono %>">
+    </label>
+    <label>Correo
+      <input type="email" name="email" maxlength="200" value="<%= contacto.email %>">
+    </label>
+    <label>Sitio web
+      <input type="text" name="web" maxlength="200" value="<%= contacto.web %>">
+    </label>
+    <label>Identificación fiscal
+      <input type="text" name="fiscal" maxlength="40" value="<%= contacto.fiscal %>">
+    </label>
+    <label>Vendedor
+      <input type="text" value="<%= contacto.vendedor || '—' %>" readonly>
+    </label>
+    <label>Etiquetas
+      <input type="text" value="<%= contacto.etiquetas || '—' %>" readonly>
+    </label>
+    <% if (contacto.tipo && contacto.tipo !== 'contact') { %>
+      <label>Dirección
+        <input type="text" value="<%= contacto.tipoEtiqueta %>" readonly>
+      </label>
+    <% } %>
+    <label class="ancho">Notas
+      <textarea name="notas" rows="4" maxlength="4000"><%= contacto.notas %></textarea>
+    </label>
+  </div>
+  <div class="acciones-top" style="margin: 12px 0 4px;">
+    <button class="primario" type="submit">Guardar</button>
+  </div>
+</form>
+<% if (contacto.hijos.length) { %>
+  <section class="panel tabla-panel" style="margin-top: 16px;">
+    <h2>Contactos</h2>
+    <div class="tabla-wrap">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Puesto</th>
+            <th>Teléfono</th>
+            <th>Correo</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% contacto.hijos.forEach(function (hijo, i) { %>
+            <tr class="<%= i % 2 ? 'banda' : '' %>">
+              <td><a class="lista" href="/contactos/<%= hijo.id %>"><%= hijo.nombre %></a></td>
+              <td><%= hijo.puesto || '—' %></td>
+              <td><%= hijo.telefono || '—' %></td>
+              <td><%= hijo.email || '—' %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </section>
+<% } %>
+<%- include('partials/footer') %>

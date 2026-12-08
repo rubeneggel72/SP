@@ -1,6 +1,6 @@
 const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireRol, quiereJson } = require('../middleware/auth');
+const { requireSeccion, quiereJson } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const {
   sincronizarCrm,
@@ -40,7 +40,7 @@ function barra(tarjetas) {
   };
 }
 
-router.post('/ventas/crm/actualizar', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/crm/actualizar', requireSeccion('crm'), asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarCrm();
     avisar(req, 'ok', resumen.mensaje);
@@ -50,7 +50,7 @@ router.post('/ventas/crm/actualizar', requireRol('ventas'), asyncRoute(async (re
   return res.redirect('/ventas/crm');
 }));
 
-router.get('/ventas/crm', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => {
   let aviso = '';
   let etapas = [];
   let oportunidades = [];
@@ -85,7 +85,7 @@ router.get('/ventas/crm', requireRol('ventas'), asyncRoute(async (req, res) => {
   });
 }));
 
-router.post('/ventas/crm', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => {
   try {
     await crearOportunidad(req.body);
     avisar(req, 'ok', 'Se creó la oportunidad.');
@@ -95,7 +95,7 @@ router.post('/ventas/crm', requireRol('ventas'), asyncRoute(async (req, res) => 
   return res.redirect('/ventas/crm');
 }));
 
-router.post('/ventas/crm/:id/etapa', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/crm/:id/etapa', requireSeccion('crm'), asyncRoute(async (req, res) => {
   const id = idOpp(req.params.id);
   if (!id) return quiereJson(req) ? res.status(404).json({ ok: false }) : res.redirect('/ventas/crm');
   try {
@@ -108,7 +108,7 @@ router.post('/ventas/crm/:id/etapa', requireRol('ventas'), asyncRoute(async (req
   }
 }));
 
-router.post('/ventas/crm/:id/prioridad', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/crm/:id/prioridad', requireSeccion('crm'), asyncRoute(async (req, res) => {
   const id = idOpp(req.params.id);
   if (!id) return quiereJson(req) ? res.status(404).json({ ok: false }) : res.redirect('/ventas/crm');
   try {
@@ -121,7 +121,7 @@ router.post('/ventas/crm/:id/prioridad', requireRol('ventas'), asyncRoute(async 
   }
 }));
 
-router.get('/ventas/crm/:id', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.get('/ventas/crm/:id', requireSeccion('crm'), asyncRoute(async (req, res) => {
   const id = idOpp(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La oportunidad no existe.' });
   let ficha;
@@ -143,7 +143,7 @@ router.get('/ventas/crm/:id', requireRol('ventas'), asyncRoute(async (req, res) 
   });
 }));
 
-router.post('/ventas/crm/:id', requireRol('ventas'), asyncRoute(async (req, res) => {
+router.post('/ventas/crm/:id', requireSeccion('crm'), asyncRoute(async (req, res) => {
   const id = idOpp(req.params.id);
   if (!id) return res.redirect('/ventas/crm');
   try {

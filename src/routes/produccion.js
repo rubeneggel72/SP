@@ -8,7 +8,7 @@ const Corte = require('../models/Corte');
 const Documento = require('../models/Documento');
 const User = require('../models/User');
 const Notificacion = require('../models/Notificacion');
-const { requireRol } = require('../middleware/auth');
+const { requireProduccionNav } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
@@ -204,7 +204,7 @@ function borradorDocumento(body) {
 
 function puedeCambiarDocumento(user, doc) {
   if (!user) return false;
-  if (user.nivel === 'administrador') return true;
+  if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
   return !!doc.creadoPor && String(doc.creadoPor) === String(user.id);
 }
 
@@ -282,21 +282,21 @@ async function mostrarOrden(res, orden, extra) {
     estadosProduccion: ESTADOS_PRODUCCION,
     historialProduccion: historial,
     personalHoras,
-    puedeEstado: !!usuario && (usuario.nivel === 'produccion' || usuario.nivel === 'administrador'),
+    puedeEstado: !!usuario && (usuario.nivel === 'produccion' || esAdministrador(usuario)),
     borrador: extra && extra.borrador,
   });
 }
 
-router.get('/produccion', requireRol('produccion'), (req, res) => {
+router.get('/produccion', requireProduccionNav, (req, res) => {
   res.render('produccion', { title: 'Producción', seccion: 'produccion' });
 });
 
 function esAdministrador(user) {
-  return !!user && user.nivel === 'administrador';
+  return !!user && (user.nivel === 'administrador' || user.nivel === 'supervisor');
 }
 
 function puedeCargarPersonal(user) {
-  return !!user && (user.nivel === 'produccion' || user.nivel === 'administrador');
+  return !!user && (user.nivel === 'produccion' || esAdministrador(user));
 }
 
 const IDS_ROL_EMPLEADO = new Set(ROLES_EMPLEADO.map((rol) => rol.id));
@@ -403,7 +403,7 @@ function leyendaHoras(horas) {
 }
 
 function puedeMarcarTiempo(user) {
-  return !!user && (user.nivel === 'produccion' || user.nivel === 'administrador');
+  return !!user && (user.nivel === 'produccion' || esAdministrador(user));
 }
 
 async function proyectosEnProceso() {
@@ -422,7 +422,7 @@ async function proyectosEnProceso() {
     .sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es'));
 }
 
-router.get('/produccion/asignacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/asignacion', requireProduccionNav, asyncRoute(async (req, res) => {
   const hoy = hoyISO();
   const pedido = parseDia(req.query.dia);
   const dia = pedido && pedido <= hoy ? pedido : hoy;
@@ -464,7 +464,7 @@ router.get('/produccion/asignacion', requireRol('produccion'), asyncRoute(async 
   });
 }));
 
-router.post('/produccion/asignacion/hora', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/asignacion/hora', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeMarcarTiempo(req.session.user)) {
     return res.status(403).json({ error: 'Solo Producción o un administrador puede cargar las horas.' });
   }
@@ -520,7 +520,7 @@ router.post('/produccion/asignacion/hora', requireRol('produccion'), asyncRoute(
   });
 }));
 
-router.get('/produccion/personal', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/personal', requireProduccionNav, asyncRoute(async (req, res) => {
   const empleados = await Empleado.find().sort({ createdAt: 1 }).lean();
   res.render('personal', {
     title: 'Personal',
@@ -528,11 +528,11 @@ router.get('/produccion/personal', requireRol('produccion'), asyncRoute(async (r
     empleados,
     rolesEmpleado: ROLES_EMPLEADO,
     puedeCargar: puedeCargarPersonal(req.session.user),
-    puedeEditar: req.session.user.nivel === 'administrador',
+    puedeEditar: esAdministrador(req.session.user),
   });
 }));
 
-router.post('/produccion/personal', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/personal', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede agregar empleados.');
     return res.redirect('/produccion/personal');
@@ -557,8 +557,8 @@ router.post('/produccion/personal', requireRol('produccion'), asyncRoute(async (
   return res.redirect('/produccion/personal');
 }));
 
-router.post('/produccion/personal/guardar', requireRol('produccion'), asyncRoute(async (req, res) => {
-  if (req.session.user.nivel !== 'administrador') {
+router.post('/produccion/personal/guardar', requireProduccionNav, asyncRoute(async (req, res) => {
+  if (!esAdministrador(req.session.user)) {
     avisar(req, 'error', 'Solo un administrador puede modificar el personal.');
     return res.redirect('/produccion/personal');
   }
@@ -579,8 +579,8 @@ router.post('/produccion/personal/guardar', requireRol('produccion'), asyncRoute
   return res.redirect('/produccion/personal');
 }));
 
-router.post('/produccion/personal/:id/borrar', requireRol('produccion'), asyncRoute(async (req, res) => {
-  if (req.session.user.nivel !== 'administrador') {
+router.post('/produccion/personal/:id/borrar', requireProduccionNav, asyncRoute(async (req, res) => {
+  if (!esAdministrador(req.session.user)) {
     avisar(req, 'error', 'Solo un administrador puede modificar el personal.');
     return res.redirect('/produccion/personal');
   }
@@ -689,7 +689,7 @@ async function datosTercerizacion() {
   return { ordenes, empleados };
 }
 
-router.get('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/tercerizacion', requireProduccionNav, asyncRoute(async (req, res) => {
   const columnas = new Set(Object.keys(ORDEN_TERCERIZACION));
   const col = columnas.has(req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
@@ -745,7 +745,7 @@ router.get('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(asy
   });
 }));
 
-router.get('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/tercerizacion/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede agregar un registro.');
     return res.redirect('/produccion/tercerizacion');
@@ -760,7 +760,7 @@ router.get('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRou
   });
 }));
 
-router.post('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/tercerizacion/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede agregar un registro.');
     return res.redirect('/produccion/tercerizacion');
@@ -812,7 +812,7 @@ router.post('/produccion/tercerizacion/nuevo', requireRol('produccion'), asyncRo
   return res.redirect('/produccion/tercerizacion');
 }));
 
-router.post('/produccion/tercerizacion/:id/campo', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/tercerizacion/:id/campo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     return res.status(403).json({ error: 'Solo Producción o un administrador puede editar.' });
   }
@@ -880,7 +880,7 @@ router.post('/produccion/tercerizacion/:id/campo', requireRol('produccion'), asy
   return res.json({ ok: true });
 }));
 
-router.post('/produccion/tercerizacion/:id/nota', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/tercerizacion/:id/nota', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede editar la nota.');
     return res.redirect('/produccion/tercerizacion');
@@ -904,7 +904,7 @@ router.post('/produccion/tercerizacion/:id/nota', requireRol('produccion'), asyn
   return res.redirect('/produccion/tercerizacion');
 }));
 
-router.post('/produccion/tercerizacion/:id/estado', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/tercerizacion/:id/estado', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede cambiar el estado.');
     return res.redirect('/produccion/tercerizacion');
@@ -930,7 +930,7 @@ router.post('/produccion/tercerizacion/:id/estado', requireRol('produccion'), as
   return res.redirect('/produccion/tercerizacion');
 }));
 
-router.post('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/tercerizacion', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede cargar la tercerización.');
     return res.redirect('/produccion/tercerizacion');
@@ -950,7 +950,7 @@ router.post('/produccion/tercerizacion', requireRol('produccion'), asyncRoute(as
   return res.redirect('/produccion/tercerizacion');
 }));
 
-router.post('/produccion/actualizar', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/actualizar', requireProduccionNav, asyncRoute(async (req, res) => {
   try {
     const resumen = await sincronizarOrdenes();
     avisar(req, 'ok', resumen.mensaje);
@@ -1058,12 +1058,12 @@ function textoVenta(venta) {
   ].filter((parte) => parte != null && String(parte).trim()).join(' '));
 }
 
-router.post('/produccion/ventas/actualizar', requireRol('produccion'), (req, res) => {
+router.post('/produccion/ventas/actualizar', requireProduccionNav, (req, res) => {
   olvidarVentas();
   return res.redirect('/produccion/ventas');
 });
 
-router.get('/produccion/ventas', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ventas', requireProduccionNav, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN_VENTAS, req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -1117,7 +1117,7 @@ router.get('/produccion/ventas', requireRol('produccion'), asyncRoute(async (req
   });
 }));
 
-router.get('/produccion/ordenes', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes', requireProduccionNav, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const verOcultos = String(req.query.ocultos || '') === '1';
   const filtro = filtroOrdenes(q);
@@ -1156,12 +1156,12 @@ router.get('/produccion/ordenes', requireRol('produccion'), asyncRoute(async (re
   });
 }));
 
-router.post('/produccion/ordenes/:id/estado', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/estado', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
   const usuario = req.session.user;
-  if (!usuario || (usuario.nivel !== 'produccion' && usuario.nivel !== 'administrador')) {
+  if (!usuario || (usuario.nivel !== 'produccion' && !esAdministrador(usuario))) {
     avisar(req, 'error', 'Solo Producción o un administrador puede agregar un estado.');
     return res.redirect(`/produccion/ordenes/${req.params.id}`);
   }
@@ -1192,7 +1192,7 @@ router.post('/produccion/ordenes/:id/estado', requireRol('produccion'), asyncRou
   return res.redirect(`/produccion/ordenes/${req.params.id}`);
 }));
 
-router.post('/produccion/ordenes/:id/ocultar', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/ocultar', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1329,7 +1329,7 @@ async function asignarUrlOrigen(cortes) {
   }
 }
 
-router.get('/produccion/cortes', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/cortes', requireProduccionNav, asyncRoute(async (req, res) => {
   await completarTextosPendientes();
   const vinculados = await Corte.find({ ordenCompra: { $nin: ['', null] } }).populate('orden').lean();
   if (vinculados.length) await aplicarRecibidas(vinculados);
@@ -1390,7 +1390,7 @@ router.get('/produccion/cortes', requireRol('produccion'), asyncRoute(async (req
   });
 }));
 
-router.get('/produccion/documentos', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/documentos', requireProduccionNav, asyncRoute(async (req, res) => {
   const todos = await Documento.find().populate('orden').lean();
   const usuario = req.session.user;
   const ops = todos.flatMap((doc) => {
@@ -1449,7 +1449,7 @@ router.get('/produccion/documentos', requireRol('produccion'), asyncRoute(async 
   });
 }));
 
-router.get('/produccion/ordenes/:id', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1460,7 +1460,7 @@ router.get('/produccion/ordenes/:id', requireRol('produccion'), asyncRoute(async
   return mostrarOrden(res, orden);
 }));
 
-router.post('/produccion/ordenes/:id/cortes', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1514,7 +1514,7 @@ async function cargarCorte(req, res) {
   return { orden, corte };
 }
 
-router.get('/produccion/ordenes/:id/documentos/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1531,7 +1531,7 @@ router.get('/produccion/ordenes/:id/documentos/nuevo', requireRol('produccion'),
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1599,7 +1599,7 @@ async function cargarDocumento(req) {
   return { orden, documento };
 }
 
-router.get('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
   const puede = puedeCambiarDocumento(req.session.user, datos.documento);
@@ -1614,7 +1614,7 @@ router.get('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion')
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
   if (!puedeCambiarDocumento(req.session.user, datos.documento)) {
@@ -1654,7 +1654,7 @@ router.post('/produccion/ordenes/:id/documentos/:docId', requireRol('produccion'
   return res.redirect(`/produccion/ordenes/${datos.orden._id}`);
 }));
 
-router.get('/produccion/ordenes/:id/cortes/nuevo', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1670,7 +1670,7 @@ router.get('/produccion/ordenes/:id/cortes/nuevo', requireRol('produccion'), asy
   });
 }));
 
-router.get('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   await aplicarRecibidas([datos.corte], datos.orden);
@@ -1682,7 +1682,7 @@ router.get('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'), 
   });
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   const cantidad = cantidadCorte(req.body.cantidad);
@@ -1757,7 +1757,7 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireRol('produccion'),
   return res.redirect(`/produccion/ordenes/${datos.orden._id}/cortes/${datos.corte._id}`);
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireRol('produccion'), asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireProduccionNav, asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
   if (datos.corte.confirmada) {

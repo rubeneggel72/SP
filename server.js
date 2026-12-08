@@ -12,6 +12,8 @@ const authRoutes = require('./src/routes/auth');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
 const tableroRoutes = require('./src/routes/tableros');
+const tableroOdooRoutes = require('./src/routes/tablerosOdoo');
+const contactoRoutes = require('./src/routes/contactos');
 const sensorRoutes = require('./src/routes/sensores');
 const quoteRoutes = require('./src/routes/quotes');
 const produccionRoutes = require('./src/routes/produccion');
@@ -25,6 +27,7 @@ const adminRoutes = require('./src/routes/admin');
 const notificacionRoutes = require('./src/routes/notificaciones');
 const chatRoutes = require('./src/routes/chat');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
+const { cargarNav } = require('./src/lib/navVisibilidad');
 const TiempoProduccion = require('./src/models/TiempoProduccion');
 const ValorHora = require('./src/models/ValorHora');
 const RegistroTercerizacion = require('./src/models/RegistroTercerizacion');
@@ -73,6 +76,8 @@ app.use(authRoutes);
 app.use(userRoutes);
 app.use(productRoutes);
 app.use(tableroRoutes);
+app.use(tableroOdooRoutes);
+app.use(contactoRoutes);
 app.use(sensorRoutes);
 app.use(quoteRoutes);
 app.use(produccionRoutes);
@@ -113,6 +118,7 @@ app.use((err, req, res, next) => {
 connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
+    await cargarNav();
     try {
       await TiempoProduccion.createCollection();
     } catch (err) {

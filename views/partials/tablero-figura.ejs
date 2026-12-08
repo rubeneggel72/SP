@@ -1,0 +1,8 @@
+<section class="panel tablero-grafico<%= figura.indice != null ? ' abre' : '' %>"<% if (figura.indice != null) { %> data-figura="<%= figura.indice %>" title="Ver registros"<% } %>>
+  <% if (figura.titulo) { %><h2><%= figura.titulo %></h2><% } %>
+  <% if (figura.vacio || !figura.svg) { %>
+    <p class="vacio">Sin datos para este período.</p>
+  <% } else { %>
+    <div class="tablero-svg"><%- figura.svg %></div>
+  <% } %>
+</section>

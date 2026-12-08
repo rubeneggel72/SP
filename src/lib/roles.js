@@ -1,6 +1,6 @@
 const ROLES = [
   { id: 'usuario', etiqueta: 'Usuario' },
-  { id: 'supervisor', etiqueta: 'Supervisor' },
+  { id: 'supervisor', etiqueta: 'Gerencia' },
   { id: 'administrador', etiqueta: 'Administrador' },
   { id: 'ventas', etiqueta: 'Ventas' },
   { id: 'compras', etiqueta: 'Compras' },

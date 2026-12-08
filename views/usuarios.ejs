@@ -89,4 +89,34 @@
     <button class="primario" type="submit">Guardar</button>
   </form>
 </section>
+<section class="panel tabla-panel">
+  <h2>Visibilidad del menú</h2>
+  <form method="post" action="/usuarios/menu">
+    <div class="tabla-wrap">
+      <table class="datos menu-rol">
+        <thead>
+          <tr>
+            <th>Rol</th>
+            <% seccionesNav.forEach(function (item) { %>
+              <th class="campo-rol"><%= item.etiqueta %></th>
+            <% }) %>
+          </tr>
+        </thead>
+        <tbody>
+          <% roles.forEach(function (rol, i) { %>
+            <tr class="<%= i % 2 ? 'banda' : '' %>">
+              <td><%= rol.etiqueta %></td>
+              <% seccionesNav.forEach(function (item) { %>
+                <td class="campo-rol">
+                  <input type="checkbox" name="<%= item.id %>" value="<%= rol.id %>" aria-label="<%= item.etiqueta %> para <%= rol.etiqueta %>" <%= (navDeRol[rol.id] || []).indexOf(item.id) >= 0 ? 'checked' : '' %>>
+                </td>
+              <% }) %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <button class="primario" type="submit">Guardar</button>
+  </form>
+</section>
 <%- include('partials/footer') %>

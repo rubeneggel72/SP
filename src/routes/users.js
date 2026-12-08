@@ -8,6 +8,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { IDS } = require('../lib/roles');
 const { TIPOS_AVISO, avisosPorRol, guardarAvisosPorRol } = require('../lib/notificar');
+const { SECCIONES_NAV, navPorRol, guardarNavPorRol } = require('../lib/navVisibilidad');
 const { propagarPerfil } = require('../lib/perfil');
 const { fotoVisible } = require('../lib/foto');
 
@@ -121,18 +122,27 @@ router.get('/usuarios', requireAdmin, asyncRoute(async (req, res) => {
     usuario.avatar = await fotoVisible(usuario);
   }));
   const avisosDeRol = await avisosPorRol();
+  const navDeRol = await navPorRol();
   res.render('usuarios', {
     title: 'Usuarios',
     seccion: 'usuarios',
     usuarios,
     tiposAviso: TIPOS_AVISO,
     avisosDeRol,
+    seccionesNav: SECCIONES_NAV,
+    navDeRol,
   });
 }));
 
 router.post('/usuarios/avisos', requireAdmin, asyncRoute(async (req, res) => {
   await guardarAvisosPorRol(req.body);
   avisar(req, 'ok', 'Se guardaron las notificaciones de cada rol.');
+  res.redirect('/usuarios');
+}));
+
+router.post('/usuarios/menu', requireAdmin, asyncRoute(async (req, res) => {
+  await guardarNavPorRol(req.body);
+  avisar(req, 'ok', 'Se guardó qué ve cada rol en el menú.');
   res.redirect('/usuarios');
 }));
 
