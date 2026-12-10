@@ -38,6 +38,7 @@ function claveUnica(lineas, armar) {
 function fotoCotizacion(quote) {
   const doc = quote && quote.toObject ? quote.toObject() : (quote || {});
   return {
+    empresa: doc.empresa === 'ec2' ? 'EC2' : 'EC',
     titulo: doc.titulo || '',
     numero: doc.numero || '',
     cliente: doc.cliente || '',
@@ -112,9 +113,11 @@ function diferenciasLineas(antes, despues, etiqueta) {
 
 function diferencias(antes, despues) {
   const cambios = [];
+  const empresa = textoCampo('Empresa', antes.empresa, despues.empresa);
   const titulo = textoCampo('Título', antes.titulo, despues.titulo);
   const numero = textoCampo('Número', antes.numero, despues.numero);
   const cliente = textoCampo('Cliente', antes.cliente, despues.cliente);
+  if (empresa) cambios.push(empresa);
   if (titulo) cambios.push(titulo);
   if (numero) cambios.push(numero);
   if (cliente) cambios.push(cliente);
@@ -201,6 +204,7 @@ async function registrarDiferencias(quoteId, userId, antes, despues, extra = [])
 
 function fotoVenta(orden) {
   return {
+    empresa: orden.empresa === 'ec2' ? 'EC2' : 'EC',
     cliente: orden.cliente || '',
     titulo: orden.titulo || '',
     referencia: orden.referencia || '',
@@ -226,6 +230,7 @@ function textoCorto(antes, despues) {
 
 function diferenciasVenta(antes, despues) {
   const cambios = [];
+  const empresa = textoCampo('Empresa', antes.empresa, despues.empresa);
   const cliente = textoCampo('Cliente', antes.cliente, despues.cliente);
   const titulo = textoCampo('Título', antes.titulo, despues.titulo);
   const referencia = textoCampo('Referencia', antes.referencia, despues.referencia);
@@ -233,7 +238,7 @@ function diferenciasVenta(antes, despues) {
   const plazo = textoCampo('Fecha', antes.plazo, despues.plazo);
   const entrega = textoCampo('Entrega', antes.entrega, despues.entrega);
   const estado = textoCampo('Estado', antes.estado, despues.estado);
-  [cliente, titulo, referencia, vendedor, plazo, entrega, estado].forEach((linea) => {
+  [empresa, cliente, titulo, referencia, vendedor, plazo, entrega, estado].forEach((linea) => {
     if (linea) cambios.push(linea);
   });
   const previas = new Map(antes.lineas.map((linea) => [linea.id, linea]));

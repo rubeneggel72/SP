@@ -1,0 +1,315 @@
+const express = require('express');
+const { requireSeccion } = require('../middleware/auth');
+const { asyncRoute } = require('../lib/asyncRoute');
+const { avisar } = require('../lib/flash');
+const { pageNum, paginar } = require('../lib/paginacion');
+const ProductoStock = require('../models/ProductoStock');
+const OperacionStock = require('../models/OperacionStock');
+const {
+  sincronizarStock,
+  asegurarStock,
+  almacenes,
+  buscarProductos,
+  buscarContactos,
+  crearOperacion,
+  opcionesProducto,
+  leerFichaProducto,
+  guardarProducto,
+  leerListasMaterial,
+  guardarListaMaterial,
+  datosProducto,
+  guardarAjustesLista,
+  resumenMovimientos,
+  filtroTexto,
+  dia,
+  cantidad,
+  etiquetaEstado,
+} = require('../lib/stock');
+const { formatPrecio } = require('../lib/format');
+const router = express.Router();
+const verStock = requireSeccion('stock');
+const POR_PAGINA = 40;
+
+function mensaje(err) {
+  return (err && err.message) || 'No se pudo completar.';
+}
+
+function lineasDe(body) {
+  const ids = [].concat(body.productoId || []);
+  const cantidades = [].concat(body.cantidad || []);
+  return ids.map((productoId, i) => ({
+    productoId: Number(productoId),
+    cantidad: Number(String(cantidades[i] || '').replace(',', '.')),
+  })).filter((linea) => linea.productoId && linea.cantidad > 0);
+}
+
+async function listarOperaciones(req, res, tipo) {
+  await asegurarStock();
+  const q = String(req.query.q || '').trim();
+  const almacenId = Number(req.query.almacen) || '';
+  const extra = { tipo };
+  if (almacenId) extra.almacenId = almacenId;
+  const filtro = filtroTexto(q, extra);
+  const total = await OperacionStock.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const operaciones = await OperacionStock.find(filtro)
+    .sort({ fecha: -1, odooId: -1 })
+    .skip((pagina - 1) * POR_PAGINA)
+    .limit(POR_PAGINA)
+    .lean();
+  const titulo = tipo === 'outgoing' ? 'Entregas' : 'Recepciones';
+  res.render(tipo === 'outgoing' ? 'stock-operaciones' : 'stock-operaciones', {
+    title: titulo,
+    seccion: 'stock',
+    titulo,
+    tipo,
+    operaciones,
+    total,
+    q,
+    almacenId,
+    almacenes: await almacenes(),
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, { almacen: almacenId || '' }),
+    dia,
+    cantidad,
+    etiquetaEstado,
+  });
+}
+
+router.post('/stock/actualizar', verStock, asyncRoute(async (req, res) => {
+  const volver = String(req.body.volver || '/stock/productos');
+  const destino = volver.startsWith('/stock') ? volver : '/stock/productos';
+  try {
+    const resultado = await sincronizarStock();
+    avisar(req, 'ok', `Stock actualizado: ${resultado.productos} productos, ${resultado.recepciones} recepciones y ${resultado.entregas} entregas.`);
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+  }
+  res.redirect(destino);
+}));
+
+router.get('/stock/productos/buscar', verStock, asyncRoute(async (req, res) => {
+  const productos = await buscarProductos(req.query.q);
+  res.json(productos.map((producto) => ({
+    id: producto.odooId,
+    codigo: producto.codigo,
+    nombre: producto.nombre,
+    unidad: producto.unidad,
+    unidadId: producto.unidadId,
+  })));
+}));
+
+router.get('/stock/contactos', verStock, asyncRoute(async (req, res) => {
+  try {
+    res.json(await buscarContactos(req.query.q, req.query.tipo));
+  } catch (err) {
+    res.status(502).json({ error: mensaje(err) });
+  }
+}));
+
+router.get('/stock/productos', verStock, asyncRoute(async (req, res) => {
+  await asegurarStock();
+  const q = String(req.query.q || '').trim();
+  const almacenId = Number(req.query.almacen) || '';
+  const extra = {};
+  if (almacenId) extra['bases.almacenId'] = almacenId;
+  const filtro = filtroTexto(q, extra);
+  const total = await ProductoStock.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const productos = await ProductoStock.find(filtro)
+    .sort({ codigo: 1, nombre: 1 })
+    .skip((pagina - 1) * POR_PAGINA)
+    .limit(POR_PAGINA)
+    .lean();
+  const movimientos = await resumenMovimientos(productos.map((producto) => producto.odooId));
+  productos.forEach((producto) => {
+    const movimiento = movimientos.get(producto.odooId) || { vendidas: 0, entregadas: 0, ventas: [], entregas: [] };
+    producto.vendidas = movimiento.vendidas;
+    producto.ventas = movimiento.ventas;
+    producto.entregadas = movimiento.entregadas;
+    producto.entregas = movimiento.entregas;
+  });
+  res.render('stock-productos', {
+    title: 'Productos',
+    seccion: 'stock',
+    productos,
+    total,
+    q,
+    almacenId,
+    almacenes: await almacenes(),
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, { almacen: almacenId || '' }),
+    cantidad,
+  });
+}));
+
+async function formularioProducto(res, producto) {
+  const opciones = await opcionesProducto();
+  const listas = producto ? await leerListasMaterial(producto) : [];
+  res.render('stock-producto', {
+    title: producto ? 'Editar producto' : 'Crear producto',
+    seccion: 'stock',
+    producto,
+    listas,
+    categorias: opciones.categorias,
+    unidades: opciones.unidades,
+    formatPrecio,
+  });
+}
+
+router.get('/stock/productos/nuevo', verStock, asyncRoute(async (req, res) => {
+  await formularioProducto(res, null);
+}));
+
+router.post('/stock/productos', verStock, asyncRoute(async (req, res) => {
+  try {
+    const ficha = await guardarProducto(null, datosProducto(req.body));
+    avisar(req, 'ok', `${ficha.nombre} creado.`);
+    res.redirect('/stock/productos');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+    res.redirect('/stock/productos/nuevo');
+  }
+}));
+
+router.post('/stock/productos/ajustes', verStock, asyncRoute(async (req, res) => {
+  try {
+    res.json(await guardarAjustesLista(req.body && req.body.cambios));
+  } catch (err) {
+    res.status(400).json({ error: mensaje(err) });
+  }
+}));
+
+router.get('/stock/productos/:id', verStock, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.redirect('/stock/productos');
+  try {
+    const producto = await leerFichaProducto(id);
+    if (producto) {
+      const local = await ProductoStock.findOne({ odooId: id }).select('minReposicion importacion').lean();
+      producto.minReposicion = local && local.minReposicion != null ? local.minReposicion : null;
+      producto.importacion = Boolean(local && local.importacion);
+    }
+    if (!producto) {
+      avisar(req, 'error', 'Ese producto no está en Odoo.');
+      return res.redirect('/stock/productos');
+    }
+    await formularioProducto(res, producto);
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+    res.redirect('/stock/productos');
+  }
+}));
+
+router.post('/stock/productos/:id/listas', verStock, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const producto = await leerFichaProducto(id);
+    if (!producto) return res.status(404).json({ error: 'Ese producto no está en Odoo.' });
+    const bomId = await guardarListaMaterial(producto, req.body || {});
+    res.json({ id: bomId });
+  } catch (err) {
+    res.status(400).json({ error: mensaje(err) });
+  }
+}));
+
+router.post('/stock/productos/:id', verStock, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await guardarProducto(id, datosProducto(req.body));
+    avisar(req, 'ok', 'Producto actualizado.');
+    res.redirect('/stock/productos');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+    res.redirect(id ? `/stock/productos/${id}` : '/stock/productos');
+  }
+}));
+
+router.get('/stock/recepciones/nueva', verStock, asyncRoute(async (req, res) => {
+  await asegurarStock();
+  res.render('stock-nueva', {
+    title: 'Nueva recepción',
+    seccion: 'stock',
+    titulo: 'Nueva recepción',
+    tipo: 'incoming',
+    accion: '/stock/recepciones',
+    contactoLabel: 'Proveedor',
+    almacenes: await almacenes(),
+  });
+}));
+
+router.post('/stock/recepciones', verStock, asyncRoute(async (req, res) => {
+  try {
+    const resultado = await crearOperacion({
+      tipo: 'incoming',
+      almacenId: req.body.almacenId,
+      contactoId: req.body.contactoId,
+      origen: req.body.origen,
+      lineas: lineasDe(req.body),
+    });
+    avisar(req, resultado.aviso ? 'error' : 'ok', resultado.aviso
+      ? `${resultado.numero} quedó creada en Odoo, pero no se pudo validar: ${resultado.aviso}`
+      : `${resultado.numero} recibida.`);
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+    return res.redirect('/stock/recepciones/nueva');
+  }
+  res.redirect('/stock/recepciones');
+}));
+
+router.get('/stock/entregas/nueva', verStock, asyncRoute(async (req, res) => {
+  await asegurarStock();
+  res.render('stock-nueva', {
+    title: 'Nueva entrega',
+    seccion: 'stock',
+    titulo: 'Nueva entrega',
+    tipo: 'outgoing',
+    accion: '/stock/entregas',
+    contactoLabel: 'Cliente',
+    almacenes: await almacenes(),
+  });
+}));
+
+router.post('/stock/entregas', verStock, asyncRoute(async (req, res) => {
+  try {
+    const resultado = await crearOperacion({
+      tipo: 'outgoing',
+      almacenId: req.body.almacenId,
+      contactoId: req.body.contactoId,
+      origen: req.body.origen,
+      lineas: lineasDe(req.body),
+    });
+    avisar(req, resultado.aviso ? 'error' : 'ok', resultado.aviso
+      ? `${resultado.numero} quedó creada en Odoo, pero no se pudo validar: ${resultado.aviso}`
+      : `${resultado.numero} entregada.`);
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+    return res.redirect('/stock/entregas/nueva');
+  }
+  res.redirect('/stock/entregas');
+}));
+
+router.get('/stock/recepciones', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'incoming')));
+router.get('/stock/entregas', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'outgoing')));
+
+router.get('/stock/:tipo/:id', verStock, asyncRoute(async (req, res) => {
+  const tipo = req.params.tipo === 'entregas' ? 'outgoing' : req.params.tipo === 'recepciones' ? 'incoming' : '';
+  if (!tipo) return res.redirect('/stock/productos');
+  const operacion = await OperacionStock.findOne({ odooId: Number(req.params.id), tipo, activo: { $ne: false } }).lean();
+  if (!operacion) return res.redirect(tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones');
+  res.render('stock-operacion', {
+    title: operacion.numero || 'Operación',
+    seccion: 'stock',
+    operacion,
+    volver: tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones',
+    dia,
+    cantidad,
+    etiquetaEstado,
+  });
+}));
+
+module.exports = router;

@@ -5,7 +5,8 @@ const { requireUser, requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
-const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos } = require('../lib/compras');
+const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
+const { listarMaterialesCompra, componentesDeOrdenes } = require('../lib/materialesCompra');
 
 const facturaUpload = multer({
   storage: multer.memoryStorage(),
@@ -180,7 +181,7 @@ router.get('/compras/nueva', requireSeccion('compras'), (req, res) => {
   res.render('compra-nueva', {
     title: 'Nuevo pedido',
     seccion: 'compras',
-    datos: { proveedor: '', proveedorId: '', titulo: '', llegada: '', producto: '', productoId: '', cantidad: '1', precio: '' },
+    datos: { empresa: 'ec', proveedor: '', proveedorId: '', titulo: '', llegada: '', producto: '', productoId: '', cantidad: '1', precio: '' },
   });
 });
 
@@ -196,6 +197,7 @@ router.post('/compras/nueva', requireSeccion('compras'), asyncRoute(async (req, 
       title: 'Nuevo pedido',
       seccion: 'compras',
       datos: {
+        empresa: String(req.body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
         proveedor: String(req.body.proveedor || ''),
         proveedorId: String(req.body.proveedorId || ''),
         titulo: String(req.body.titulo || ''),
@@ -206,6 +208,53 @@ router.post('/compras/nueva', requireSeccion('compras'), asyncRoute(async (req, 
         precio: String(req.body.precio || ''),
       },
     });
+  }
+}));
+
+router.get('/compras/materiales', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  let filas = [];
+  let aviso = '';
+  try {
+    filas = await listarMaterialesCompra();
+  } catch (err) {
+    aviso = 'No se pudieron leer las listas de materiales.';
+  }
+  if (terminos.length) {
+    filas = filas.filter((fila) => {
+      const texto = fold([
+        fila.origen,
+        fila.referencia,
+        fila.cliente,
+        fila.titulo,
+        fila.producto,
+        ...fila.componentes.map((linea) => `${linea.nombre} ${linea.codigo}`),
+      ].join(' '));
+      return terminos.every((termino) => texto.includes(termino));
+    });
+  }
+  res.render('compras-materiales', {
+    title: 'Lista de materiales',
+    seccion: 'compras',
+    filas,
+    q,
+    aviso,
+  });
+}));
+
+router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const ordenes = [].concat(req.body.ordenes || [])
+    .map((id) => String(id || ''))
+    .filter((id) => /^[a-f0-9]{24}$/i.test(id))
+    .slice(0, 80);
+  if (!ordenes.length) return res.status(400).json({ error: 'Seleccioná al menos una orden.' });
+  try {
+    const componentes = await componentesDeOrdenes(ordenes);
+    const resultado = await asignarMaterialesAOrden(req.body.codigo, componentes);
+    return res.json(resultado);
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudieron cargar los materiales.') });
   }
 }));
 

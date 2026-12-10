@@ -1,5 +1,6 @@
 require('dotenv').config();
 const path = require('path');
+const { spawn } = require('child_process');
 const express = require('express');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
@@ -11,6 +12,7 @@ const { ROLES, etiquetaNivel } = require('./src/lib/roles');
 const authRoutes = require('./src/routes/auth');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
+const stockRoutes = require('./src/routes/stock');
 const tableroRoutes = require('./src/routes/tableros');
 const tableroOdooRoutes = require('./src/routes/tablerosOdoo');
 const contactoRoutes = require('./src/routes/contactos');
@@ -26,6 +28,8 @@ const seccionRoutes = require('./src/routes/secciones');
 const adminRoutes = require('./src/routes/admin');
 const notificacionRoutes = require('./src/routes/notificaciones');
 const chatRoutes = require('./src/routes/chat');
+const { vigilarComprasKm } = require('./src/lib/comprasKm');
+const sysRoutes = require('./src/routes/sys');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
 const { cargarNav } = require('./src/lib/navVisibilidad');
 const TiempoProduccion = require('./src/models/TiempoProduccion');
@@ -75,6 +79,7 @@ app.use(cargarNotificaciones);
 app.use(authRoutes);
 app.use(userRoutes);
 app.use(productRoutes);
+app.use(stockRoutes);
 app.use(tableroRoutes);
 app.use(tableroOdooRoutes);
 app.use(contactoRoutes);
@@ -90,6 +95,7 @@ app.use(seccionRoutes);
 app.use(adminRoutes);
 app.use(notificacionRoutes);
 app.use(chatRoutes);
+app.use(sysRoutes);
 
 app.get('/', (req, res) => {
   if (!req.session.user) return res.redirect('/login');
@@ -115,6 +121,21 @@ app.use((err, req, res, next) => {
   });
 });
 
+function iniciarSys() {
+  const env = { ...process.env, PORT: process.env.SYS_PORT || '5050' };
+  delete env.MONGO_URI;
+  env.SPUTNIK_ORIGIN = `http://127.0.0.1:${PORT}`;
+  env.SPUTNIK_SECRET = process.env.SESSION_SECRET || 'sputnik-dev-secret';
+  const hijo = spawn(process.execPath, ['server.js'], {
+    cwd: path.join(__dirname, 'SYS'),
+    env,
+    stdio: 'inherit',
+  });
+  hijo.on('exit', (code) => {
+    if (code) console.error(`SYS se cerró (${code}).`);
+  });
+}
+
 connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
@@ -139,6 +160,8 @@ connectDB(MONGO_URI)
     await RegistroTercerizacion.syncIndexes();
     app.listen(PORT, () => {
       console.log(`Sputnik listo en http://localhost:${PORT}`);
+      vigilarComprasKm();
+      iniciarSys();
     });
   })
   .catch((err) => {

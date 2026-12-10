@@ -3,6 +3,7 @@ const { fold } = require('./texto');
 const { formatDia, parsePrecio } = require('./format');
 const { fotoVenta, registrarDiferenciasVenta } = require('./actividadCotizacion');
 const OrdenVenta = require('../models/OrdenVenta');
+const { volcarPendientes, retirarCanceladas } = require('./comprasKm');
 const Comprador = require('../models/Comprador');
 
 const avatares = new Map();
@@ -277,6 +278,7 @@ function compraLocalEsVenta(doc) {
     entregaEtiqueta: doc.entregaEtiqueta || '',
     entregaClase: doc.entregaClase || '',
     texto: doc.texto || '',
+    empresa: doc.empresa === 'ec2' ? 'ec2' : 'ec',
   };
 }
 
@@ -396,6 +398,12 @@ async function sincronizarVentas() {
     { $set: { estado: 'cancel', esCotizacion: false, estadoEtiqueta: 'Cancelada' } }
   );
   const pasadas = canceladas.modifiedCount || 0;
+  try {
+    await retirarCanceladas();
+    await volcarPendientes();
+  } catch (error) {
+    console.error(`Compras KM: ${error.message}`);
+  }
   return {
     total: ventas.length,
     nuevas,
@@ -510,6 +518,8 @@ async function leerOrden(id) {
   const orden = armarOrden(pedidos[0], lineas, usuarios);
   orden.pdf = await urlReporte(uid, orden.id);
   await reflejarVenta(orden, uid);
+  const local = await OrdenVenta.findOne({ odooId: orden.id }).select('empresa').lean();
+  orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
   return orden;
 }
 
@@ -703,6 +713,10 @@ async function guardarOrden(id, body, userId) {
     }
   }
   await guardarCopia(id);
+  await OrdenVenta.updateOne(
+    { odooId: id },
+    { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } }
+  );
   if (!userId) return;
   try {
     const luego = await leerOrden(id);
@@ -752,6 +766,7 @@ async function crearCotizacion(body) {
     }
   }
   await guardarCopia(id);
+  await OrdenVenta.updateOne({ odooId: id }, { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } });
   return id;
 }
 

@@ -65,6 +65,38 @@
 
 <form class="panel carga" method="post" action="/compras/<%= orden.id %>/guardar">
   <div class="ficha">
+    <label class="ancho">Empresa
+      <span class="empresa-desplegable">
+        <input type="hidden" name="empresa" value="<%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+        <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.editable ? '' : 'disabled' %>>
+          <span class="logo-empresa <%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+            <% if (orden.empresa === 'ec2') { %>
+              <img src="/logo-ec2.png" alt="">
+              <span class="logo-empresa-texto">EC2</span>
+            <% } else { %>
+              <img src="/logo-ec-oscuro.png" alt="">
+            <% } %>
+          </span>
+          <span class="empresa-nombre"><%= orden.empresa === 'ec2' ? 'EC2' : 'EC' %></span>
+        </button>
+        <% if (orden.editable) { %>
+          <ul class="empresa-opciones" role="listbox" hidden>
+            <li>
+              <button type="button" data-empresa="ec" role="option">
+                <span class="logo-empresa ec"><img src="/logo-ec-oscuro.png" alt=""></span>
+                <span class="empresa-nombre">EC</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-empresa="ec2" role="option">
+                <span class="logo-empresa ec2"><img src="/logo-ec2.png" alt=""><span class="logo-empresa-texto">EC2</span></span>
+                <span class="empresa-nombre">EC2</span>
+              </button>
+            </li>
+          </ul>
+        <% } %>
+      </span>
+    </label>
     <label class="busca">Proveedor
       <input type="text" name="proveedor" value="<%= orden.proveedor %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/compras/proveedores" data-extra="ciudad" <%= orden.estado === 'purchase' || !orden.editable ? 'readonly' : '' %>>
       <% if (orden.editable && orden.estado !== 'purchase') { %>
@@ -187,4 +219,5 @@
   <% } %>
 </form>
 <script src="/js/proveedores.js?v=2"></script>
+<script src="/js/empresa.js?v=1"></script>
 <%- include('partials/footer') %>

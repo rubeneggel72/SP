@@ -15,6 +15,9 @@ const { pageNum, paginar } = require('../lib/paginacion');
 const { filtroOrdenes, fold, terminosBusqueda } = require('../lib/texto');
 const { urlBom, urlVenta, sesion, ejecutar } = require('../lib/odoo');
 const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas } = require('../lib/manufactura');
+const { buscarProductos, leerFichaProducto, leerListasMaterial } = require('../lib/stock');
+const ProductoStock = require('../models/ProductoStock');
+const ListaMaterial = require('../models/ListaMaterial');
 const { enlaceDrive, nombreDesdeDrive } = require('../lib/drive');
 const { clip, parseCantidad, formatCantidad, formatDia, formatFecha, parsePrecio } = require('../lib/format');
 const { ROLES: ROLES_EMPLEADO, costosDeOrdenes, leerValores, leerIndices, guardarValores } = require('../lib/manoObra');
@@ -23,6 +26,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
 const { aplicarPerfilEnHistorial } = require('../lib/perfil');
 const { cotizacionOficial } = require('../lib/dolar');
+const { filasRegistros, excelRegistros } = require('../lib/registrosAsignacion');
 
 const PAGE_SIZE = 20;
 const ESTADOS_PRODUCCION = [
@@ -261,6 +265,92 @@ async function personalDeOrden(ordenId) {
   return { personas, roles, horasTotal, costoTotal };
 }
 
+function numeroLinea(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return null;
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
+  if (!Number.isFinite(n) || n < 0 || n > 1e6) return null;
+  return Math.round(n * 1000) / 1000;
+}
+
+function redondearCantidad(valor) {
+  return Math.round((Number(valor) || 0) * 1000) / 1000;
+}
+
+function totalDeOrden(lineas, cantidad) {
+  const factor = Number(cantidad) || 0;
+  const mapa = new Map();
+  const ordenIds = [];
+  (lineas || []).forEach((linea) => {
+    const id = Number(linea.productoId);
+    const clave = id || String(linea.nombre || '');
+    if (!clave) return;
+    const previa = mapa.get(clave);
+    if (!previa) {
+      mapa.set(clave, {
+        productoId: id || null,
+        nombre: linea.nombre || '',
+        codigo: linea.codigo || '',
+        unidad: linea.unidad || '',
+        porUsar: Number(linea.porUsar) || 0,
+        usado: Number(linea.usado) || 0,
+      });
+      ordenIds.push(clave);
+      return;
+    }
+    previa.porUsar = redondearCantidad(previa.porUsar + (Number(linea.porUsar) || 0));
+    previa.usado = redondearCantidad(previa.usado + (Number(linea.usado) || 0));
+  });
+  return ordenIds.map((clave) => {
+    const linea = mapa.get(clave);
+    return {
+      ...linea,
+      porUsar: redondearCantidad(linea.porUsar * factor),
+      usado: redondearCantidad(linea.usado * factor),
+    };
+  });
+}
+
+function tituloDeLista(lista, indice, total) {
+  const titulo = String(lista.titulo || '').trim();
+  if (titulo) return titulo;
+  return total === 1 ? 'Lista de materiales' : `Lista ${indice + 1}`;
+}
+
+async function productoDeOrden(nombre) {
+  const limpio = String(nombre || '').replace(/\s+/g, ' ').trim();
+  if (!limpio) return null;
+  const exacto = await ProductoStock.findOne({ nombre: limpio }).lean();
+  if (exacto) return exacto;
+  const seguro = limpio.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return ProductoStock.findOne({ nombre: new RegExp(`^${seguro}$`, 'i') }).lean();
+}
+
+async function listasDelProducto(nombre) {
+  const local = await productoDeOrden(nombre);
+  if (!local) return [];
+  const tiene = await ListaMaterial.exists({ productoId: local.odooId });
+  if (!tiene) return [];
+  const ficha = await leerFichaProducto(local.odooId);
+  if (!ficha) return [];
+  const listas = await leerListasMaterial(ficha);
+  return listas.map((lista, i) => ({
+    id: lista.id,
+    titulo: tituloDeLista(lista, i, listas.length),
+    lineas: (lista.lineas || []).map((linea) => ({
+      productoId: linea.id,
+      nombre: linea.nombre || '',
+      codigo: linea.codigo || '',
+      unidad: linea.unidad || '',
+      porUsar: Number(linea.porUsar) || 0,
+      usado: Number(linea.usado) || 0,
+    })),
+  }));
+}
+
 async function mostrarOrden(res, orden, extra) {
   const cortes = await Corte.find({ orden: orden._id }).sort({ numero: 1 }).lean();
   const documentos = await Documento.find({ orden: orden._id }).sort({ numero: 1 }).lean();
@@ -273,6 +363,43 @@ async function mostrarOrden(res, orden, extra) {
   const historial = historialProduccion(orden);
   await aplicarPerfilEnHistorial(historial);
   const personalHoras = await personalDeOrden(orden._id);
+  let listasProducto = [];
+  let listasError = '';
+  try {
+    listasProducto = await listasDelProducto(orden.producto);
+  } catch (err) {
+    listasError = 'No se pudieron leer las listas de materiales.';
+  }
+  const elegida = Number(orden.listaElegidaId) || null;
+  let listaVista = listasProducto.find((lista) => lista.id === elegida) || null;
+  if (!listaVista && listasProducto.length === 1) listaVista = listasProducto[0];
+  const lineasExtra = listaVista
+    ? (orden.lineasExtra || []).filter((linea) => Number(linea.listaId) === Number(listaVista.id))
+    : [];
+  const totalLista = listaVista
+    ? totalDeOrden([...(listaVista.lineas || []), ...lineasExtra], orden.cantidad)
+    : [];
+  const idsStock = [...new Set(
+    [...(listaVista ? listaVista.lineas : []), ...lineasExtra, ...totalLista]
+      .map((linea) => Number(linea.productoId))
+      .filter(Boolean)
+  )];
+  const necesario = new Map(totalLista.map((linea) => [Number(linea.productoId), Number(linea.porUsar) || 0]));
+  if (idsStock.length) {
+    const existencias = await ProductoStock.find({ odooId: { $in: idsStock } }).select('odooId existencia').lean();
+    const stock = new Map(existencias.map((producto) => [producto.odooId, Number(producto.existencia) || 0]));
+    const marcar = (linea) => {
+      const id = Number(linea.productoId);
+      const hay = stock.get(id) || 0;
+      const pide = necesario.get(id) || 0;
+      linea.existencia = hay;
+      linea.necesario = pide;
+      linea.hayStock = hay + 0.0001 >= pide;
+    };
+    if (listaVista) listaVista.lineas.forEach(marcar);
+    lineasExtra.forEach(marcar);
+    totalLista.forEach(marcar);
+  }
   res.render('orden', {
     title: orden.referencia || 'Orden de manufactura',
     seccion: 'produccion',
@@ -284,6 +411,11 @@ async function mostrarOrden(res, orden, extra) {
     personalHoras,
     puedeEstado: !!usuario && (usuario.nivel === 'produccion' || esAdministrador(usuario)),
     borrador: extra && extra.borrador,
+    listasProducto,
+    listaVista,
+    listasError,
+    lineasExtra,
+    totalLista,
   });
 }
 
@@ -461,7 +593,48 @@ router.get('/produccion/asignacion', requireProduccionNav, asyncRoute(async (req
     proyectos: await proyectosEnProceso(),
     puedeMarcar: puedeMarcarTiempo(req.session.user),
     total: empleados.length,
+    empleados: empleados
+      .map((empleado) => ({ id: String(empleado._id), nombre: empleado.nombre || '' }))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
+    rolesEmpleado: ROLES_EMPLEADO,
   });
+}));
+
+router.get('/produccion/asignacion/registros', requireProduccionNav, asyncRoute(async (req, res) => {
+  const hoy = hoyISO();
+  const desde = parseDia(req.query.desde);
+  const hasta = parseDia(req.query.hasta);
+  if (!desde || !hasta) {
+    avisar(req, 'error', 'Elegí desde qué fecha hasta qué fecha.');
+    return res.redirect('/produccion/asignacion');
+  }
+  if (desde > hoy || hasta > hoy) {
+    avisar(req, 'error', 'Las fechas tienen que ser de hoy o de un día anterior.');
+    return res.redirect('/produccion/asignacion');
+  }
+  if (desde > hasta) {
+    avisar(req, 'error', 'La fecha desde tiene que ser anterior o igual a la hasta.');
+    return res.redirect('/produccion/asignacion');
+  }
+  const alcance = ['rol', 'empleado'].includes(req.query.alcance) ? req.query.alcance : 'todo';
+  const roles = [].concat(req.query.rol || []).map((rol) => rolEmpleado(rol)).filter(Boolean);
+  const empleadoId = String(req.query.empleado || '');
+  if (alcance === 'rol' && !roles.length) {
+    avisar(req, 'error', 'Elegí al menos un rol.');
+    return res.redirect('/produccion/asignacion');
+  }
+  if (alcance === 'empleado' && !mongoose.isValidObjectId(empleadoId)) {
+    avisar(req, 'error', 'Elegí un empleado.');
+    return res.redirect('/produccion/asignacion');
+  }
+  const filas = await filasRegistros({ desde, hasta, alcance, roles, empleadoId });
+  const archivo = excelRegistros(filas);
+  const nombre = desde === hasta
+    ? `registros-${desde}.xlsx`
+    : `registros-${desde}-al-${hasta}.xlsx`;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+  return res.send(archivo);
 }));
 
 router.post('/produccion/asignacion/hora', requireProduccionNav, asyncRoute(async (req, res) => {
@@ -1449,6 +1622,18 @@ router.get('/produccion/documentos', requireProduccionNav, asyncRoute(async (req
   });
 }));
 
+router.get('/produccion/ordenes/productos', requireProduccionNav, asyncRoute(async (req, res) => {
+  const productos = await buscarProductos(req.query.q);
+  res.json(productos.map((producto) => ({
+    id: producto.odooId,
+    codigo: producto.codigo,
+    nombre: producto.nombre,
+    unidad: producto.unidad,
+    unidadId: producto.unidadId,
+    existencia: Number(producto.existencia) || 0,
+  })));
+}));
+
 router.get('/produccion/ordenes/:id', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
@@ -1458,6 +1643,91 @@ router.get('/produccion/ordenes/:id', requireProduccionNav, asyncRoute(async (re
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
   return mostrarOrden(res, orden);
+}));
+
+router.post('/produccion/ordenes/:id/lista', requireProduccionNav, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id);
+  if (!orden) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const volver = `/produccion/ordenes/${orden._id}`;
+  const listaId = Number(req.body.listaId) || null;
+  if (!listaId) {
+    await OrdenManufactura.updateOne({ _id: orden._id }, { $unset: { listaElegidaId: '' } });
+    return res.redirect(volver);
+  }
+  try {
+    const listas = await listasDelProducto(orden.producto);
+    if (!listas.some((lista) => lista.id === listaId)) {
+      avisar(req, 'error', 'Esa lista no es de este producto.');
+      return res.redirect(volver);
+    }
+    orden.listaElegidaId = listaId;
+    await orden.save();
+  } catch (err) {
+    avisar(req, 'error', (err && err.message) || 'No se pudo enlazar la lista.');
+  }
+  return res.redirect(volver);
+}));
+
+router.post('/produccion/ordenes/:id/lista/lineas', requireProduccionNav, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).json({ error: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id);
+  if (!orden) return res.status(404).json({ error: 'La orden no existe.' });
+  const listaId = Number(req.body.listaId);
+  try {
+    const listas = await listasDelProducto(orden.producto);
+    if (!listas.some((lista) => lista.id === listaId)) {
+      return res.status(400).json({ error: 'Esa lista no es de este producto.' });
+    }
+    const crudas = Array.isArray(req.body.lineas) ? req.body.lineas : [];
+    const pedidas = [];
+    for (const linea of crudas) {
+      const productoId = Number(linea.productoId);
+      if (!productoId) continue;
+      const porUsar = numeroLinea(linea.porUsar);
+      const usado = numeroLinea(linea.usado == null || linea.usado === '' ? 0 : linea.usado);
+      if (porUsar == null || porUsar <= 0) {
+        return res.status(400).json({ error: 'Indicá cuánto hay por usar en cada material.' });
+      }
+      if (usado == null) return res.status(400).json({ error: 'La cantidad usada no es válida.' });
+      pedidas.push({ productoId, porUsar, usado });
+    }
+    const productos = pedidas.length
+      ? await ProductoStock.find({ odooId: { $in: pedidas.map((linea) => linea.productoId) } }).lean()
+      : [];
+    const porId = new Map(productos.map((producto) => [producto.odooId, producto]));
+    const propias = pedidas.map((linea) => {
+      const local = porId.get(linea.productoId);
+      if (!local) {
+        const error = new Error('Ese material no está en el stock.');
+        error.status = 400;
+        throw error;
+      }
+      return {
+        listaId,
+        productoId: local.odooId,
+        nombre: local.nombre || '',
+        codigo: local.codigo || '',
+        unidad: local.unidad || '',
+        porUsar: linea.porUsar,
+        usado: linea.usado,
+      };
+    });
+    const otras = (orden.lineasExtra || []).filter((linea) => Number(linea.listaId) !== listaId);
+    orden.lineasExtra = otras.concat(propias);
+    orden.listaElegidaId = listaId;
+    await orden.save();
+    return res.json({ ok: true });
+  } catch (err) {
+    const status = err && err.status ? err.status : 500;
+    return res.status(status).json({ error: (err && err.message) || 'No se pudieron guardar los materiales.' });
+  }
 }));
 
 router.post('/produccion/ordenes/:id/cortes', requireProduccionNav, asyncRoute(async (req, res) => {

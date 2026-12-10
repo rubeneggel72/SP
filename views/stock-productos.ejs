@@ -1,0 +1,253 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Productos</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. Actualizar copia el inventario desde Odoo.</p>
+  </div>
+  <div class="acciones-top">
+    <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>
+    <span id="guardar-stock-estado" class="ayuda" role="status"></span>
+    <a class="primario" href="/stock/productos/nuevo">Crear producto</a>
+    <form method="post" action="/stock/actualizar">
+      <input type="hidden" name="volver" value="/stock/productos">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/stock/productos">
+    <input type="search" name="q" value="<%= q %>" placeholder="código+nombre" aria-label="Filtrar productos">
+    <select name="almacen" aria-label="Almacén">
+      <option value="">Todos los almacenes</option>
+      <% almacenes.forEach(function (almacen) { %>
+        <option value="<%= almacen.odooId %>" <%= String(almacenId) === String(almacen.odooId) ? 'selected' : '' %>><%= almacen.codigo || almacen.nombre %></option>
+      <% }) %>
+    </select>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q || almacenId) { %><a class="boton" href="/stock/productos">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th class="col-importacion">Importación</th>
+          <th>Código</th>
+          <th>Nombre</th>
+          <th>Categoría</th>
+          <th>Unidad</th>
+          <th class="num">Cant. mín. p/ reposición</th>
+          <th class="num">Comprometidas</th>
+          <th class="num">Entregadas</th>
+          <th class="num">Existencia</th>
+          <th>Por almacén</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!productos.length) { %>
+          <tr><td colspan="10" class="vacio">No hay productos de stock para mostrar.</td></tr>
+        <% } %>
+        <% productos.forEach(function (producto, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %>" title="Doble clic para editar">
+            <td class="col-importacion edita-campo" data-campo="importacion" data-valor="<%= producto.importacion ? '1' : '0' %>"><span><%= producto.importacion ? 'Sí' : 'No' %></span></td>
+            <td><%= producto.codigo %></td>
+            <td><%= producto.nombre %></td>
+            <td><%= producto.categoria %></td>
+            <td><%= producto.unidad %></td>
+            <td class="num edita-campo" data-campo="minReposicion" data-valor="<%= producto.minReposicion == null ? '' : producto.minReposicion %>"><span><%= producto.minReposicion == null ? '—' : cantidad(producto.minReposicion) %></span></td>
+            <td class="num">
+              <% if (producto.ventas && producto.ventas.length) { %>
+                <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.ventas) %>"><%= cantidad(producto.vendidas) %></button>
+              <% } else { %>
+                <%= cantidad(producto.vendidas) %>
+              <% } %>
+            </td>
+            <td class="num">
+              <% if (producto.entregas && producto.entregas.length) { %>
+                <button type="button" class="entregas-n" data-titulo="Entregas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.entregas) %>"><%= cantidad(producto.entregadas) %></button>
+              <% } else { %>
+                <%= cantidad(producto.entregadas) %>
+              <% } %>
+            </td>
+            <td class="num"><%= cantidad(producto.existencia) %></td>
+            <td>
+              <% (producto.bases || []).forEach(function (base, n) { %><% if (n) { %> · <% } %><span><%= base.almacen %> <%= cantidad(base.cantidad) %></span><% }) %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<dialog class="panel" id="popup-entregas">
+  <h2 id="popup-entregas-titulo">Entregas</h2>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº de origen</th>
+          <th>Empresa</th>
+          <th class="num">Cantidad</th>
+        </tr>
+      </thead>
+      <tbody id="popup-entregas-cuerpo"></tbody>
+    </table>
+  </div>
+  <div class="acciones-top">
+    <button type="button" class="boton" id="cerrar-entregas">Cerrar</button>
+  </div>
+</dialog>
+<script src="/js/lista.js"></script>
+<script>
+(function () {
+  const dialogo = document.getElementById('popup-entregas');
+  const cuerpo = document.getElementById('popup-entregas-cuerpo');
+  const titulo = document.getElementById('popup-entregas-titulo');
+  if (!dialogo || !cuerpo) return;
+  function textoCantidad(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '';
+    return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  }
+  document.querySelectorAll('.entregas-n').forEach((boton) => {
+    boton.addEventListener('dblclick', (event) => event.stopPropagation());
+    boton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      let entregas = [];
+      try { entregas = JSON.parse(boton.dataset.filas || '[]'); } catch (error) { entregas = []; }
+      cuerpo.replaceChildren();
+      titulo.textContent = boton.dataset.titulo || 'Resumen';
+      entregas.forEach((entrega) => {
+        const tr = document.createElement('tr');
+        [entrega.origen || '—', entrega.empresa || '—', textoCantidad(entrega.cantidad)].forEach((texto, i) => {
+          const td = document.createElement('td');
+          if (i === 2) td.className = 'num';
+          td.textContent = texto;
+          tr.appendChild(td);
+        });
+        cuerpo.appendChild(tr);
+      });
+      if (typeof dialogo.showModal === 'function') dialogo.showModal();
+    });
+  });
+  const guardar = document.getElementById('guardar-stock');
+  const aviso = document.getElementById('guardar-stock-estado');
+  function canonMin(valor) {
+    const s = String(valor ?? '').trim();
+    if (!s || s === '—') return '';
+    let limpio = s.replace(/\s/g, '');
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    if (!Number.isFinite(n) || n < 0 || n > 1e9) return null;
+    return String(Math.round(n * 1000) / 1000);
+  }
+  function valorActual(td) {
+    const input = td.querySelector('input');
+    if (!input) return td.dataset.valor;
+    if (td.dataset.campo === 'importacion') return input.checked ? '1' : '0';
+    return canonMin(input.value);
+  }
+  function pintar(td) {
+    const span = document.createElement('span');
+    if (td.dataset.campo === 'importacion') span.textContent = td.dataset.valor === '1' ? 'Sí' : 'No';
+    else span.textContent = td.dataset.valor === '' ? '—' : textoCantidad(td.dataset.valor);
+    td.replaceChildren(span);
+  }
+  function mostrarGuardar() {
+    const cambio = [...document.querySelectorAll('td.edita-campo')].some((td) => valorActual(td) !== td.dataset.valor);
+    guardar.hidden = !cambio;
+    if (!cambio) {
+      aviso.textContent = '';
+      aviso.classList.remove('error');
+    }
+  }
+  document.querySelectorAll('td.edita-campo').forEach((td) => {
+    td.addEventListener('dblclick', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      if (td.querySelector('input')) return;
+      const input = document.createElement('input');
+      if (td.dataset.campo === 'importacion') {
+        input.type = 'checkbox';
+        input.checked = td.dataset.valor === '1';
+        input.setAttribute('aria-label', 'Importación');
+        input.addEventListener('change', mostrarGuardar);
+      } else {
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.value = td.dataset.valor;
+        input.setAttribute('aria-label', 'Cantidad mínima para reposición');
+        input.addEventListener('input', mostrarGuardar);
+        input.addEventListener('keydown', (tecla) => {
+          if (tecla.key === 'Enter') tecla.stopPropagation();
+        });
+      }
+      input.addEventListener('dblclick', (click) => click.stopPropagation());
+      td.replaceChildren(input);
+      if (input.type === 'text') {
+        input.focus();
+        input.select();
+      }
+    });
+  });
+  guardar.addEventListener('click', async () => {
+    const porId = new Map();
+    let invalido = false;
+    document.querySelectorAll('td.edita-campo').forEach((td) => {
+      const actual = valorActual(td);
+      if (actual === null) invalido = true;
+      if (actual == null || actual === td.dataset.valor) return;
+      const id = Number(td.closest('tr').dataset.id);
+      if (!porId.has(id)) porId.set(id, { id });
+      const cambio = porId.get(id);
+      if (td.dataset.campo === 'importacion') cambio.importacion = actual === '1';
+      else cambio.minReposicion = actual;
+    });
+    aviso.classList.remove('error');
+    if (invalido) {
+      aviso.classList.add('error');
+      aviso.textContent = 'La cantidad mínima para reposición no es válida.';
+      return;
+    }
+    const cambios = [...porId.values()];
+    if (!cambios.length) {
+      guardar.hidden = true;
+      return;
+    }
+    guardar.disabled = true;
+    aviso.textContent = '';
+    try {
+      const respuesta = await fetch('/stock/productos/ajustes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ cambios }),
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        aviso.classList.add('error');
+        aviso.textContent = datos.error || 'No se pudieron guardar los cambios.';
+        return;
+      }
+      document.querySelectorAll('td.edita-campo').forEach((td) => {
+        const actual = valorActual(td);
+        if (actual != null) td.dataset.valor = actual;
+        pintar(td);
+      });
+      mostrarGuardar();
+    } catch (error) {
+      aviso.classList.add('error');
+      aviso.textContent = 'No se pudieron guardar los cambios.';
+    } finally {
+      guardar.disabled = false;
+    }
+  });
+  document.getElementById('cerrar-entregas').addEventListener('click', () => dialogo.close());
+  dialogo.addEventListener('click', (event) => {
+    if (event.target === dialogo) dialogo.close();
+  });
+})();
+</script>
+<%- include('partials/footer') %>

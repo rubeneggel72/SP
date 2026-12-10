@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const ordenCompraSchema = new mongoose.Schema(
   {
     odooId: { type: Number, required: true, unique: true },
+    empresa: { type: String, default: 'ec' },
     numero: { type: String, default: '' },
     proveedor: { type: String, default: '' },
     proveedorId: { type: Number, default: null },

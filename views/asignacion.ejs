@@ -4,7 +4,45 @@
     <h1>Asignación de trabajos</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'empleado' : 'empleados' %>.</p>
   </div>
+  <div class="acciones-top">
+    <button class="boton" type="button" id="btn-registros">Descargar registros</button>
+  </div>
 </div>
+
+<dialog class="panel" id="dialogo-registros">
+  <form method="get" action="/produccion/asignacion/registros" id="form-registros">
+    <h2>Descargar registros</h2>
+    <label>Desde
+      <input type="date" name="desde" required max="<%= hoy %>" value="<%= dia %>">
+    </label>
+    <label>Hasta
+      <input type="date" name="hasta" required max="<%= hoy %>" value="<%= dia %>">
+    </label>
+    <div class="registros-alcance">
+      <label class="check"><input type="radio" name="alcance" value="todo" checked> Todo</label>
+      <label class="check"><input type="radio" name="alcance" value="rol"> Por rol</label>
+      <label class="check"><input type="radio" name="alcance" value="empleado"> Por empleado</label>
+    </div>
+    <div class="registros-roles" id="elige-roles" hidden>
+      <% rolesEmpleado.forEach(function (rol) { %>
+        <label class="check"><input type="checkbox" name="rol" value="<%= rol.id %>" disabled> <%= rol.etiqueta %></label>
+      <% }) %>
+    </div>
+    <label id="elige-empleado" hidden>Empleado
+      <select name="empleado" disabled>
+        <option value="">Elegí un empleado</option>
+        <% empleados.forEach(function (empleado) { %>
+          <option value="<%= empleado.id %>"><%= empleado.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <p class="ayuda" id="registros-aviso" role="status"></p>
+    <div class="acciones-top">
+      <button class="primario" type="submit">Descargar</button>
+      <button class="boton" type="button" id="cerrar-registros">Cancelar</button>
+    </div>
+  </form>
+</dialog>
 
 <section class="panel tabla-panel">
   <p class="asignacion-estado" id="asignacion-estado" role="status"></p>
@@ -248,4 +286,56 @@
     </script>
   <% } %>
 </section>
+<script>
+  (function () {
+    const dialogo = document.getElementById('dialogo-registros');
+    const form = document.getElementById('form-registros');
+    const roles = document.getElementById('elige-roles');
+    const empleado = document.getElementById('elige-empleado');
+    const aviso = document.getElementById('registros-aviso');
+    const select = form.querySelector('select[name="empleado"]');
+    if (!dialogo || !form) return;
+
+    function alcance() {
+      const marcado = form.querySelector('input[name="alcance"]:checked');
+      return marcado ? marcado.value : 'todo';
+    }
+
+    function sincronizar() {
+      const modo = alcance();
+      roles.hidden = modo !== 'rol';
+      empleado.hidden = modo !== 'empleado';
+      roles.querySelectorAll('input').forEach((input) => { input.disabled = modo !== 'rol'; });
+      select.disabled = modo !== 'empleado';
+      aviso.textContent = '';
+    }
+
+    document.getElementById('btn-registros').addEventListener('click', () => {
+      sincronizar();
+      dialogo.showModal();
+    });
+    document.getElementById('cerrar-registros').addEventListener('click', () => dialogo.close());
+    form.querySelectorAll('input[name="alcance"]').forEach((input) => {
+      input.addEventListener('change', sincronizar);
+    });
+    form.addEventListener('submit', (event) => {
+      const desde = form.desde.value;
+      const hasta = form.hasta.value;
+      if (!desde || !hasta || desde > hasta) {
+        event.preventDefault();
+        aviso.textContent = 'La fecha desde tiene que ser anterior o igual a la hasta.';
+        return;
+      }
+      if (alcance() === 'rol' && !form.querySelector('input[name="rol"]:checked')) {
+        event.preventDefault();
+        aviso.textContent = 'Elegí al menos un rol.';
+        return;
+      }
+      if (alcance() === 'empleado' && !select.value) {
+        event.preventDefault();
+        aviso.textContent = 'Elegí un empleado.';
+      }
+    });
+  })();
+</script>
 <%- include('partials/footer') %>

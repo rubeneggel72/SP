@@ -1,0 +1,61 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<% const base = tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones'; %>
+<div class="encabezado">
+  <div>
+    <h1><%= titulo %></h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'operación' : 'operaciones' %><% if (q) { %> para «<%= q %>»<% } %>. Quedan guardadas en Sputnik y sincronizadas con Odoo.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="primario" href="<%= base %>/nueva"><%= tipo === 'outgoing' ? 'Nueva entrega' : 'Nueva recepción' %></a>
+    <form method="post" action="/stock/actualizar">
+      <input type="hidden" name="volver" value="<%= base %>">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="<%= base %>">
+    <input type="search" name="q" value="<%= q %>" placeholder="número+contacto" aria-label="Filtrar operaciones">
+    <select name="almacen" aria-label="Almacén">
+      <option value="">Todos los almacenes</option>
+      <% almacenes.forEach(function (almacen) { %>
+        <option value="<%= almacen.odooId %>" <%= String(almacenId) === String(almacen.odooId) ? 'selected' : '' %>><%= almacen.codigo || almacen.nombre %></option>
+      <% }) %>
+    </select>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q || almacenId) { %><a class="boton" href="<%= base %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Número</th>
+          <th><%= tipo === 'outgoing' ? 'Cliente' : 'Proveedor' %></th>
+          <th>Almacén</th>
+          <th>Origen</th>
+          <th>Estado</th>
+          <th><%= tipo === 'outgoing' ? 'Fecha de entrega' : 'Fecha' %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!operaciones.length) { %>
+          <tr><td colspan="6" class="vacio">No hay operaciones para mostrar.</td></tr>
+        <% } %>
+        <% operaciones.forEach(function (operacion, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><a href="<%= base %>/<%= operacion.odooId %>"><%= operacion.numero %></a></td>
+            <td><%= operacion.contacto %></td>
+            <td><%= operacion.almacen %></td>
+            <td><%= operacion.origen %></td>
+            <td><%= etiquetaEstado(operacion.estado) %></td>
+            <td><%= dia(operacion.fecha) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<%- include('partials/footer') %>

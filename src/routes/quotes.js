@@ -384,7 +384,7 @@ router.get('/cotizaciones', requireSeccion('preeditor'), asyncRoute(async (req, 
   const paginas = Math.max(1, Math.ceil(total / LIST_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
   const cotizaciones = await Quote.find(filtro)
-    .select('titulo numero cliente usuario createdAt')
+    .select('titulo numero cliente usuario createdAt empresa')
     .populate('usuario', 'email')
     .sort({ createdAt: -1 })
     .skip((pagina - 1) * LIST_SIZE)
@@ -515,6 +515,7 @@ router.post('/cotizaciones/:id/guardar', requireSeccion('preeditor'), asyncRoute
   const fresh = await Quote.findById(quote._id);
   if (!fresh) return denegada(req, res);
   const antes = fotoCotizacion(fresh);
+  fresh.empresa = String(req.body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec';
   fresh.titulo = titulo;
   fresh.numero = numero;
   fresh.cliente = cliente;

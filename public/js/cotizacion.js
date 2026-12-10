@@ -38,6 +38,7 @@ async function guardar() {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
+      empresa: (document.querySelector('input[name="empresa"]') || {}).value || 'ec',
       titulo: document.getElementById('titulo').value,
       numero: document.getElementById('numero-cotizacion').value,
       cliente: document.getElementById('cliente').value,

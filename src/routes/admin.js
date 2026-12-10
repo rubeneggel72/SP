@@ -6,6 +6,16 @@ const { guardarClaveOdoo } = require('../lib/claveOdoo');
 const { parsePrecio, formatPrecio } = require('../lib/format');
 const { INDICES, leerIndices, guardarValores } = require('../lib/manoObra');
 const { cotizacionOficial } = require('../lib/dolar');
+const Ajuste = require('../models/Ajuste');
+const { tickComprasKm, ordenesActuales } = require('../lib/comprasKm');
+
+const CLAVE_DIA_KM = 'comprasKmDia';
+
+function diaDelMes(valor) {
+  const n = Number(String(valor ?? '').trim());
+  if (!Number.isInteger(n) || n < 1 || n > 31) return null;
+  return n;
+}
 
 const router = express.Router();
 
@@ -16,6 +26,30 @@ router.get('/administrador', requireAdmin, (req, res) => {
 router.get('/administrador/indice', requireAdmin, (req, res) => {
   res.render('indice', { title: 'Índice', seccion: 'administrador' });
 });
+
+router.get('/administrador/automatizacion/compras-km', requireAdmin, asyncRoute(async (req, res) => {
+  const ajuste = await Ajuste.findOne({ clave: CLAVE_DIA_KM }).select('valor').lean();
+  const dia = diaDelMes(ajuste && ajuste.valor);
+  const ordenes = await ordenesActuales();
+  res.render('compras-km', {
+    title: 'Compras KM',
+    seccion: 'administrador',
+    dia: dia || '',
+    ordenes,
+  });
+}));
+
+router.post('/administrador/automatizacion/compras-km', requireAdmin, asyncRoute(async (req, res) => {
+  const dia = diaDelMes(req.body.dia);
+  if (dia == null) {
+    avisar(req, 'error', 'El día tiene que ser un número del 1 al 31.');
+    return res.redirect('/administrador/automatizacion/compras-km');
+  }
+  await Ajuste.updateOne({ clave: CLAVE_DIA_KM }, { $set: { valor: String(dia) } }, { upsert: true });
+  await tickComprasKm();
+  avisar(req, 'ok', `Se fijó correctamente el día ${dia} de cada mes.`);
+  return res.redirect('/administrador/automatizacion/compras-km');
+}));
 
 router.get('/administrador/indice/mano-de-obra', requireAdmin, asyncRoute(async (req, res) => {
   res.render('mano-de-obra', {

@@ -24,6 +24,7 @@ const ordenVentaSchema = new mongoose.Schema(
     entregaClase: { type: String, default: '' },
     texto: { type: String, default: '' },
     lineas: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    empresa: { type: String, default: 'ec' },
   },
   { collection: 'Ordenes de venta', timestamps: true }
 );

@@ -19,6 +19,36 @@
 
 <form id="form-cotizacion" data-id="<%= quote._id %>">
   <div class="ficha">
+    <label class="ancho">Empresa
+      <span class="empresa-desplegable">
+        <input type="hidden" name="empresa" value="<%= quote.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+        <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa">
+          <span class="logo-empresa <%= quote.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+            <% if (quote.empresa === 'ec2') { %>
+              <img src="/logo-ec2.png" alt="">
+              <span class="logo-empresa-texto">EC2</span>
+            <% } else { %>
+              <img src="/logo-ec-oscuro.png" alt="">
+            <% } %>
+          </span>
+          <span class="empresa-nombre"><%= quote.empresa === 'ec2' ? 'EC2' : 'EC' %></span>
+        </button>
+        <ul class="empresa-opciones" role="listbox" hidden>
+          <li>
+            <button type="button" data-empresa="ec" role="option">
+              <span class="logo-empresa ec"><img src="/logo-ec-oscuro.png" alt=""></span>
+              <span class="empresa-nombre">EC</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" data-empresa="ec2" role="option">
+              <span class="logo-empresa ec2"><img src="/logo-ec2.png" alt=""><span class="logo-empresa-texto">EC2</span></span>
+              <span class="empresa-nombre">EC2</span>
+            </button>
+          </li>
+        </ul>
+      </span>
+    </label>
     <label>Título
       <input id="titulo" name="titulo" maxlength="300" value="<%= quote.titulo %>" readonly>
     </label>
@@ -387,5 +417,14 @@
 <script id="tarifas-sensores" type="application/json"><%- JSON.stringify(tarifasSensores || []).replace(/</g, '\\u003c') %></script>
 <% if (avisoMontaje) { %><p class="aviso-montaje" hidden><%= avisoMontaje %></p><% } %>
 <script src="/js/ojo.js"></script>
-<script src="/js/cotizacion.js?v=36"></script>
+<script src="/js/cotizacion.js?v=37"></script>
+<script src="/js/empresa.js?v=1"></script>
+<script>
+  const menuEmpresa = document.querySelector('.empresa-desplegable');
+  if (menuEmpresa) {
+    menuEmpresa.addEventListener('empresa', function () {
+      if (typeof guardar === 'function') guardar();
+    });
+  }
+</script>
 <%- include('partials/footer') %>

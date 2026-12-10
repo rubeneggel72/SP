@@ -262,6 +262,7 @@ function compraLocal(doc) {
   const llegada = doc.llegada || null;
   return {
     id: doc.odooId,
+    empresa: doc.empresa === 'ec2' ? 'ec2' : 'ec',
     numero: doc.numero || '',
     url: urlCompra(doc.odooId),
     proveedor: doc.proveedor || '',
@@ -653,6 +654,8 @@ async function leerOrden(id) {
   const usuarios = await leerCompradores(uid, Array.isArray(pedido.user_id) ? pedido.user_id[0] : null);
   const orden = armarOrden(pedido, lineas, usuarios);
   await reflejarCompra(orden, uid);
+  const local = await OrdenCompra.findOne({ odooId: id }).select('empresa').lean();
+  orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
   return orden;
 }
 
@@ -768,6 +771,10 @@ async function guardarOrden(id, body) {
     await agregarProducto(uid, id, valores.partner_id || orden.proveedorId, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, llegada, body.nuevoProductoId);
   }
   await guardarCopia(id);
+  await OrdenCompra.updateOne(
+    { odooId: id },
+    { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } }
+  );
 }
 
 const CAMPOS_PRODUCTO = ['name', 'uom_id', 'product_tmpl_id', 'default_code'];
@@ -853,23 +860,25 @@ async function precioProveedor(uid, producto, partnerId) {
   }
 }
 
-async function agregarProducto(uid, ordenId, partnerId, consulta, cantidadTexto, precioTexto, llegada, productoId) {
+async function agregarProducto(uid, ordenId, partnerId, consulta, cantidadTexto, precioTexto, llegada, productoId, nota) {
   const producto = await buscarProducto(uid, consulta, productoId);
   if (!producto) throw fallo('No encontré ese producto.', 400);
   const cantidad = numero(cantidadTexto);
   const precioEscrito = parsePrecio(precioTexto);
   const precio = precioEscrito == null ? await precioProveedor(uid, producto, partnerId) : precioEscrito;
+  const detalle = String(nota || '').trim();
   const valores = {
     order_id: ordenId,
     product_id: producto.id,
-    name: texto(producto.name),
+    name: detalle ? `${texto(producto.name)} (${detalle})` : texto(producto.name),
     product_qty: cantidad == null || cantidad <= 0 ? 1 : cantidad,
     price_unit: precio == null ? 0 : precio,
   };
   const unidad = Array.isArray(producto.uom_id) ? producto.uom_id[0] : null;
   if (unidad) valores.product_uom_id = unidad;
   if (llegada) valores.date_planned = llegada;
-  await ejecutar(uid, 'purchase.order.line', 'create', [[valores]]);
+  const creado = await ejecutar(uid, 'purchase.order.line', 'create', [[valores]]);
+  return idCreado(creado);
 }
 
 async function crearPedido(body) {
@@ -913,6 +922,10 @@ async function crearPedido(body) {
     }
   }
   await guardarCopia(id);
+  await OrdenCompra.updateOne(
+    { odooId: id },
+    { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } }
+  );
   return id;
 }
 
@@ -1006,6 +1019,115 @@ async function subirFactura(id, archivo) {
   await guardarCopia(id);
 }
 
+async function asignarMaterialesAOrden(codigo, lineas) {
+  const codigoLimpio = String(codigo || '').replace(/\s+/g, ' ').trim();
+  if (!codigoLimpio) throw fallo('Escribí el código de la orden.', 400);
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[
+    ['name', '=ilike', codigoLimpio],
+    ['state', '!=', 'cancel'],
+  ]], {
+    fields: ['id', 'name', 'state', 'locked', 'partner_id', 'date_planned'],
+    limit: 5,
+  });
+  const clave = fold(codigoLimpio);
+  const exacto = pedidos.find((pedido) => fold(texto(pedido.name)) === clave) || null;
+  if (!exacto) throw fallo('No encontré esa orden de compra.', 404);
+  if (exacto.locked || !['draft', 'sent'].includes(exacto.state)) {
+    throw fallo('Esa orden no admite materiales. Tiene que estar en solicitud.', 400);
+  }
+  const partnerId = Array.isArray(exacto.partner_id) ? exacto.partner_id[0] : null;
+  const validas = (lineas || []).filter((linea) => Number(linea.productoId) && Number(linea.cantidad) > 0);
+  if (!validas.length) throw fallo('Esas órdenes no tienen materiales para cargar.', 400);
+  for (const linea of validas) {
+    await agregarProducto(
+      uid,
+      exacto.id,
+      partnerId,
+      linea.nombre,
+      String(linea.cantidad),
+      '',
+      exacto.date_planned || false,
+      linea.productoId
+    );
+  }
+  await guardarCopia(exacto.id);
+  olvidarCompras();
+  return { id: exacto.id, numero: texto(exacto.name), materiales: validas.length };
+}
+
+async function agregarProductosAPedido(ordenId, lineas) {
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', ordenId]]], {
+    fields: ['id', 'name', 'state', 'locked', 'partner_id', 'date_planned'],
+    limit: 1,
+  });
+  const pedido = pedidos[0];
+  if (!pedido) throw fallo('No encontré la orden de compra.', 404);
+  if (pedido.locked || !['draft', 'sent'].includes(pedido.state)) {
+    throw fallo('La orden de Compras KM ya no admite ítems.', 400);
+  }
+  const partnerId = Array.isArray(pedido.partner_id) ? pedido.partner_id[0] : null;
+  const validas = (lineas || []).filter((linea) => Number(linea.productoId) && Number(linea.cantidad) > 0);
+  if (!validas.length) throw fallo('No hay ítems para cargar.', 400);
+  const lineasId = [];
+  for (const linea of validas) {
+    const lineaId = await agregarProducto(
+      uid,
+      pedido.id,
+      partnerId,
+      linea.nombre,
+      String(linea.cantidad),
+      '',
+      pedido.date_planned || false,
+      linea.productoId,
+      linea.nota
+    );
+    if (lineaId) lineasId.push(lineaId);
+  }
+  await guardarCopia(pedido.id);
+  olvidarCompras();
+  return { id: pedido.id, numero: texto(pedido.name), materiales: validas.length, lineas: lineasId };
+}
+
+async function quitarProductoDePedido(ordenId, lineaId, pista) {
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', ordenId]]], {
+    fields: ['id', 'name', 'state', 'locked'],
+    limit: 1,
+  });
+  const pedido = pedidos[0];
+  if (!pedido || pedido.state === 'cancel') return { quitada: false };
+  if (pedido.locked || !['draft', 'sent'].includes(pedido.state)) {
+    throw fallo(`La orden ${texto(pedido.name)} ya se cerró y no se puede sacar el ítem.`, 400);
+  }
+  let idLinea = Number(lineaId) || null;
+  if (idLinea) {
+    const existe = await ejecutar(uid, 'purchase.order.line', 'search_read', [[
+      ['id', '=', idLinea],
+      ['order_id', '=', pedido.id],
+    ]], { fields: ['id'], limit: 1 });
+    if (!existe.length) idLinea = null;
+  }
+  if (!idLinea && pista && Number(pista.productoId)) {
+    const lineas = await ejecutar(uid, 'purchase.order.line', 'search_read', [[
+      ['order_id', '=', pedido.id],
+      ['product_id', '=', Number(pista.productoId)],
+    ]], { fields: ['id', 'name', 'product_qty'], limit: 40 });
+    const nota = String(pista.nota || '').trim();
+    const cantidad = Number(pista.cantidad);
+    const conNota = nota ? lineas.filter((linea) => String(linea.name || '').includes(nota)) : lineas;
+    const conCantidad = conNota.filter((linea) => Math.abs(Number(linea.product_qty) - cantidad) < 0.0001);
+    const elegida = conCantidad[0] || conNota[0] || null;
+    idLinea = elegida ? elegida.id : null;
+  }
+  if (!idLinea) return { quitada: false };
+  await ejecutar(uid, 'purchase.order.line', 'unlink', [[idLinea]]);
+  await guardarCopia(pedido.id);
+  olvidarCompras();
+  return { quitada: true, numero: texto(pedido.name) };
+}
+
 module.exports = {
   leerCompras,
   sincronizarCompras,
@@ -1019,4 +1141,7 @@ module.exports = {
   crearPedido,
   buscarProveedores,
   buscarProductos,
+  asignarMaterialesAOrden,
+  agregarProductosAPedido,
+  quitarProductoDePedido,
 };

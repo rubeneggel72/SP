@@ -17,6 +17,11 @@ const {
   buscarClientes,
   buscarProductos,
 } = require('../lib/ventas');
+const { resumenMovimientos } = require('../lib/stock');
+const ProductoStock = require('../models/ProductoStock');
+const OrdenVenta = require('../models/OrdenVenta');
+const CompraForzada = require('../models/CompraForzada');
+const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -27,6 +32,17 @@ function idVenta(valor) {
 function mensajeError(err, respaldo) {
   const texto = err && err.status ? err.message : respaldo;
   return String(texto || respaldo).replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+function cantidadForzar(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return null;
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
+  if (!Number.isFinite(n) || n <= 0 || n > 1e9) return null;
+  return Math.round(n * 1000) / 1000;
 }
 
 const PAGE_SIZE = 20;
@@ -98,7 +114,7 @@ router.get('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), (r
   res.render('venta-nueva', {
     title: 'Nueva cotización',
     seccion: 'ventas',
-    datos: { cliente: '', clienteId: '', titulo: '', entrega: '', producto: '', productoId: '', cantidad: '1', precio: '' },
+    datos: { empresa: 'ec', cliente: '', clienteId: '', titulo: '', entrega: '', producto: '', productoId: '', cantidad: '1', precio: '' },
   });
 });
 
@@ -118,6 +134,7 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
       title: 'Nueva cotización',
       seccion: 'ventas',
       datos: {
+        empresa: String(req.body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
         cliente: String(req.body.cliente || ''),
         clienteId: String(req.body.clienteId || ''),
         titulo: String(req.body.titulo || ''),
@@ -217,6 +234,70 @@ router.post('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVen
   }
 }));
 
+router.post('/ventas/:id/forzar-compra', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  const cantidad = cantidadForzar(req.body && req.body.cantidad);
+  if (cantidad == null) return res.status(400).json({ error: 'La cantidad no es válida.' });
+  const lineaId = Number(req.body && req.body.lineaId);
+  const productoId = Number(req.body && req.body.productoId);
+  if (!Number.isInteger(lineaId) || lineaId <= 0 || !Number.isInteger(productoId) || productoId <= 0) {
+    return res.status(400).json({ error: 'Elegí el producto de la cotización.' });
+  }
+  const venta = await OrdenVenta.findOne({ odooId: id }).select('numero lineas estado').lean();
+  if (!venta) return res.status(404).json({ error: 'La venta no existe.' });
+  const linea = (venta.lineas || []).find((item) => item.id === lineaId && item.productoId === productoId);
+  if (!linea) return res.status(400).json({ error: 'Esa línea no está en la cotización.' });
+  const ficha = await ProductoStock.findOne({ odooId: productoId }).select('importacion').lean();
+  if (!ficha || !ficha.importacion) return res.status(400).json({ error: 'Solo se puede forzar un producto de importación.' });
+  const puesta = await CompraForzada.findOne({ ventaId: id, lineaId, volcada: true }).select('_id').lean();
+  if (puesta) return res.status(400).json({ error: 'Ese ítem ya está en la orden de Compras KM.' });
+  const urgente = Boolean(req.body && (req.body.urgente === true || req.body.urgente === '1' || req.body.urgente === 'on'));
+  const usuario = req.session.user || {};
+  await CompraForzada.deleteMany({ ventaId: id, lineaId, volcada: { $ne: true } });
+  await CompraForzada.create({
+    ventaId: id,
+    ventaNumero: venta.numero || '',
+    lineaId,
+    productoId,
+    producto: linea.producto || '',
+    cantidad,
+    urgente,
+    usuarioId: usuario.id ? String(usuario.id) : '',
+    usuario: usuario.nombre || usuario.email || '',
+  });
+  const texto = cantidad.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  let mensaje = `Se forzó la compra de ${linea.producto || 'el producto'}: ${texto} (${urgente ? 'urgente' : 'normal'}).`;
+  let volcada = false;
+  if (venta.estado === 'sale') {
+    try {
+      const resultado = await volcarForzadas(id);
+      volcada = resultado.agregadas > 0;
+      mensaje += fraseVolcado(resultado);
+    } catch (error) {
+      return res.status(error.status || 502).json({ error: error.message || 'No se pudo cargar el ítem en Compras KM.' });
+    }
+  }
+  res.json({ ok: true, urgente, volcada, mensaje });
+}));
+
+router.post('/ventas/:id/quitar-forzar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  const lineaId = Number(req.body && req.body.lineaId);
+  if (!Number.isInteger(lineaId) || lineaId <= 0) return res.status(400).json({ error: 'Elegí el producto de la cotización.' });
+  const puesta = await CompraForzada.findOne({ ventaId: id, lineaId }).sort({ createdAt: -1 }).lean();
+  if (puesta) {
+    try {
+      await retirarForzada(puesta);
+    } catch (error) {
+      return res.status(error.status || 502).json({ error: error.message || 'No se pudo sacar el ítem de Compras KM.' });
+    }
+  }
+  await CompraForzada.deleteMany({ ventaId: id, lineaId });
+  res.json({ ok: true });
+}));
+
 router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
@@ -230,6 +311,54 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
     });
   }
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
+  if (orden.estado === 'sale') {
+    try {
+      const resultado = await volcarForzadas(id);
+      const frase = fraseVolcado(resultado);
+      if (frase) {
+        const previo = res.locals.flash && res.locals.flash.mensaje ? `${res.locals.flash.mensaje} ` : '';
+        res.locals.flash = { tipo: 'ok', mensaje: `${previo}${frase.trim()}` };
+      }
+    } catch (error) {
+      const previo = res.locals.flash && res.locals.flash.mensaje ? `${res.locals.flash.mensaje} ` : '';
+      res.locals.flash = { tipo: 'error', mensaje: `${previo}No se pudo cargar el ítem en Compras KM: ${error.message}` };
+    }
+  }
+  if (orden.estado === 'cancel') {
+    try {
+      const resultado = await retirarVenta(id);
+      if (resultado.quitadas) {
+        const previo = res.locals.flash && res.locals.flash.mensaje ? `${res.locals.flash.mensaje} ` : '';
+        const frase = resultado.quitadas === 1
+          ? 'Se sacó el ítem forzado de Compras KM.'
+          : `Se sacaron ${resultado.quitadas} ítems forzados de Compras KM.`;
+        res.locals.flash = { tipo: 'ok', mensaje: `${previo}${frase}` };
+      }
+    } catch (error) {
+      const previo = res.locals.flash && res.locals.flash.mensaje ? `${res.locals.flash.mensaje} ` : '';
+      res.locals.flash = { tipo: 'error', mensaje: `${previo}No se pudo sacar el ítem de Compras KM: ${error.message}` };
+    }
+  }
+  const ids = [...new Set(orden.lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
+  const [movimientos, locales] = await Promise.all([
+    resumenMovimientos(ids),
+    ProductoStock.find({ odooId: { $in: ids } }).select('odooId minReposicion importacion').lean(),
+  ]);
+  const localesPorId = new Map(locales.map((producto) => [producto.odooId, producto]));
+  const forzadas = await CompraForzada.find({ ventaId: id }).sort({ createdAt: -1 }).select('lineaId urgente volcada').lean();
+  const porLinea = new Map();
+  forzadas.forEach((forzada) => {
+    if (!porLinea.has(forzada.lineaId)) porLinea.set(forzada.lineaId, forzada);
+  });
+  orden.lineas.forEach((linea) => {
+    const mov = movimientos.get(Number(linea.productoId)) || { vendidas: 0, ventas: [] };
+    linea.comprometidas = mov.vendidas;
+    linea.ventas = mov.ventas || [];
+    const local = localesPorId.get(Number(linea.productoId));
+    linea.minReposicion = !local || local.minReposicion == null ? null : local.minReposicion;
+    linea.importacion = Boolean(local && local.importacion);
+    linea.forzada = linea.importacion ? (porLinea.get(linea.id) || null) : null;
+  });
   res.render('venta', {
     title: orden.numero || 'Venta',
     seccion: 'ventas',
@@ -267,7 +396,26 @@ router.post('/ventas/:id/accion', requireAlgunaSeccion(['ventas', 'ordenesVenta'
         console.error('No se pudo registrar la actividad de la venta.');
       }
     }
-    avisar(req, 'ok', MENSAJES_ACCION[accion] || 'Listo.');
+    let mensaje = MENSAJES_ACCION[accion] || 'Listo.';
+    if (accion === 'confirmar') {
+      try {
+        mensaje += fraseVolcado(await volcarForzadas(id, { aprobada: true }));
+      } catch (error) {
+        avisar(req, 'error', `${mensaje} No se pudo cargar el ítem forzado en Compras KM: ${error.message}`);
+        return res.redirect(`/ventas/${id}`);
+      }
+    }
+    if (accion === 'cancelar') {
+      try {
+        const resultado = await retirarVenta(id);
+        if (resultado.quitadas === 1) mensaje += ' Se sacó el ítem forzado de Compras KM.';
+        else if (resultado.quitadas > 1) mensaje += ` Se sacaron ${resultado.quitadas} ítems forzados de Compras KM.`;
+      } catch (error) {
+        avisar(req, 'error', `${mensaje} No se pudo sacar el ítem forzado de Compras KM: ${error.message}`);
+        return res.redirect(`/ventas/${id}`);
+      }
+    }
+    avisar(req, 'ok', mensaje);
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo completar la acción.'));
   }

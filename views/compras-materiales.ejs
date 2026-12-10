@@ -1,0 +1,151 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Lista de materiales</h1>
+  </div>
+  <div class="acciones-top generar-compra" id="generar-compra" hidden>
+    <input type="text" id="codigo-orden" maxlength="40" placeholder="Código de la orden" aria-label="Código de la orden">
+    <button class="primario" type="button" id="btn-generar">Generar orden de compra</button>
+  </div>
+</div>
+<p id="generar-estado" class="ayuda" role="status"></p>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/compras/materiales">
+    <input type="search" name="q" value="<%= q %>" placeholder="origen+cliente" aria-label="Filtrar listas de materiales">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/compras/materiales">Limpiar</a><% } %>
+  </form>
+  <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+  <div class="tabla-wrap">
+    <table class="datos materiales-compra">
+      <colgroup>
+        <col style="width:110px">
+        <col style="width:170px">
+        <col style="width:170px">
+        <col style="width:110px">
+        <col style="width:110px">
+        <col style="width:88px">
+        <col style="width:220px">
+        <col style="width:460px">
+        <col style="width:52px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="recorte">Nº de origen</th>
+          <th class="recorte">Cliente</th>
+          <th class="recorte">Título</th>
+          <th>Fecha de venta</th>
+          <th>Fecha entrega</th>
+          <th class="num">Cantidad</th>
+          <th class="recorte">Producto</th>
+          <th>Total</th>
+          <th class="col-check" aria-label="Seleccionar"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr>
+            <td colspan="9" class="vacio"><%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes con lista de materiales.' %></td>
+          </tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= fila.id %>" title="Doble clic para abrir la orden">
+            <td>
+              <span class="recorte"<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.origen || '—' %></span>
+            </td>
+            <td><span class="recorte"<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span></td>
+            <td><span class="recorte"<% if (fila.titulo) { %> title="<%= fila.titulo %>"<% } %>><%= fila.titulo || '—' %></span></td>
+            <td><%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></td>
+            <td><%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></td>
+            <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td>
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-total">
+                  <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= linea.texto %>" aria-label="<%= linea.texto %>"></span>
+                  <span class="nombre"><%= linea.nombre || '—' %></span>
+                  <span class="cant"><%= formatCantidad(linea.porUsar) %><% if (linea.unidad) { %> <%= linea.unidad %><% } %></span>
+                </div>
+              <% }) %>
+            </td>
+            <td class="col-check">
+              <input class="elige-orden" type="checkbox" value="<%= fila.id %>" aria-label="Seleccionar <%= fila.origen || fila.referencia || 'orden' %>">
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script src="/js/lista.js"></script>
+<script>
+(function () {
+  const wrap = document.querySelector('.tabla-wrap');
+  const tabla = document.querySelector('table.materiales-compra');
+  if (!wrap || !tabla) return;
+  function encajar() {
+    tabla.style.zoom = '1';
+    const ancho = tabla.offsetWidth;
+    const disponible = wrap.clientWidth;
+    if (!ancho || disponible <= 0) return;
+    tabla.style.zoom = String(Math.min(1, disponible / ancho));
+  }
+  encajar();
+  window.addEventListener('resize', encajar);
+})();
+(function () {
+  const barra = document.getElementById('generar-compra');
+  const estado = document.getElementById('generar-estado');
+  const codigo = document.getElementById('codigo-orden');
+  const boton = document.getElementById('btn-generar');
+  if (!barra || !codigo || !boton) return;
+  const checks = () => [...document.querySelectorAll('.elige-orden')];
+  const marcadas = () => checks().filter((input) => input.checked).map((input) => input.value);
+  function mostrar() {
+    barra.hidden = marcadas().length === 0;
+  }
+  checks().forEach((input) => {
+    input.addEventListener('change', mostrar);
+    const celda = input.closest('td');
+    if (!celda) return;
+    celda.addEventListener('click', (event) => event.stopPropagation());
+    celda.addEventListener('dblclick', (event) => event.stopPropagation());
+  });
+  boton.addEventListener('click', async () => {
+    const ordenes = marcadas();
+    const numero = codigo.value.trim();
+    estado.classList.remove('error');
+    if (!ordenes.length) return;
+    if (!numero) {
+      estado.classList.add('error');
+      estado.textContent = 'Escribí el código de la orden.';
+      return;
+    }
+    boton.disabled = true;
+    estado.textContent = '';
+    try {
+      const respuesta = await fetch('/compras/materiales/generar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ codigo: numero, ordenes }),
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        estado.classList.add('error');
+        estado.textContent = datos.error || 'No se pudieron cargar los materiales.';
+        return;
+      }
+      checks().forEach((input) => { input.checked = false; });
+      mostrar();
+      estado.textContent = 'Se cargaron los materiales en ' + (datos.numero || numero) + '.';
+    } catch (error) {
+      estado.classList.add('error');
+      estado.textContent = 'No se pudieron cargar los materiales.';
+    } finally {
+      boton.disabled = false;
+    }
+  });
+})();
+</script>
+<%- include('partials/footer') %>

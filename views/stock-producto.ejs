@@ -1,0 +1,428 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= producto ? 'Editar producto' : 'Crear producto' %></h1>
+    <p class="ayuda">Se guarda en Sputnik y en Odoo. La existencia se mueve con las recepciones y las entregas.</p>
+  </div>
+  <div class="acciones-top">
+    <% if (producto) { %>
+      <button class="primario" type="button" id="agregar-lista">Lista de materiales</button>
+    <% } %>
+    <a class="boton" href="/stock/productos">Volver</a>
+  </div>
+</div>
+<section class="panel carga" id="ficha-producto">
+  <form class="ficha" method="post" action="<%= producto ? '/stock/productos/' + producto.odooId : '/stock/productos' %>">
+    <label class="ancho">Nombre
+      <input type="text" name="nombre" required value="<%= producto ? producto.nombre : '' %>" aria-label="Nombre">
+    </label>
+    <label>Referencia interna
+      <input type="text" name="codigo" value="<%= producto ? producto.codigo : '' %>" aria-label="Referencia interna">
+    </label>
+    <label>Código de barras
+      <input type="text" name="barcode" value="<%= producto ? producto.barcode : '' %>" aria-label="Código de barras">
+    </label>
+    <label>Categoría
+      <select name="categoriaId" aria-label="Categoría">
+        <option value="">Sin categoría</option>
+        <% categorias.forEach(function (categoria) { %>
+          <option value="<%= categoria.id %>" <%= producto && String(producto.categoriaId) === String(categoria.id) ? 'selected' : '' %>><%= categoria.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Unidad
+      <select name="unidadId" required aria-label="Unidad">
+        <% unidades.forEach(function (unidad) { %>
+          <option value="<%= unidad.id %>" <%= (producto ? String(producto.unidadId) === String(unidad.id) : unidad.nombre === 'Cantidad') ? 'selected' : '' %>><%= unidad.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Cant. mín. p/ reposición
+      <input type="text" name="minReposicion" inputmode="decimal" value="<%= producto && producto.minReposicion != null ? formatCantidad(producto.minReposicion) : '' %>" placeholder="0" aria-label="Cantidad mínima para reposición">
+    </label>
+    <label class="check">
+      <input type="checkbox" name="importacion" value="1" <%= producto && producto.importacion ? 'checked' : '' %>>
+      Importación
+    </label>
+    <label>Precio de venta
+      <input type="text" name="precio" inputmode="decimal" value="<%= producto ? formatPrecio(producto.precio) : '' %>" placeholder="0,00" aria-label="Precio de venta">
+    </label>
+    <label>Costo
+      <input type="text" name="costo" inputmode="decimal" value="<%= producto ? formatPrecio(producto.costo) : '' %>" placeholder="0,00" aria-label="Costo">
+    </label>
+    <label class="ancho">Descripción de ventas
+      <textarea name="descripcion" rows="4" aria-label="Descripción de ventas"><%= producto ? producto.descripcion : '' %></textarea>
+    </label>
+    <label class="check">
+      <input type="checkbox" name="venta" value="1" <%= !producto || producto.venta ? 'checked' : '' %>>
+      Se puede vender
+    </label>
+    <label class="check">
+      <input type="checkbox" name="compra" value="1" <%= !producto || producto.compra ? 'checked' : '' %>>
+      Se puede comprar
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+<% if (producto) { %>
+<script src="/js/stock.js?v=2"></script>
+<script>
+  const listasGuardadas = <%- JSON.stringify(typeof listas !== 'undefined' && listas ? listas : []).replace(/</g, '\\u003c') %>;
+  const productoListaId = <%= producto.odooId %>;
+
+  function textoCantidad(valor, vacio) {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return vacio;
+    return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  }
+
+  function filaVacia(tbody) {
+    const tr = document.createElement('tr');
+    tr.className = 'sin-material';
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'vacio';
+    td.textContent = 'Todavía no hay materiales.';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  function nombreAutomatico(i, total) {
+    return total === 1 ? 'Lista de materiales' : 'Lista ' + (i + 1);
+  }
+
+  function renombrarListas() {
+    const listas = Array.from(document.querySelectorAll('.lista-material'));
+    listas.forEach(function (seccion) {
+      const campo = seccion.querySelector('.nombre-lista');
+      if (campo) seccion.dataset.nombre = campo.value.trim();
+    });
+    listas.forEach(function (seccion, i) {
+      const automatico = nombreAutomatico(i, listas.length);
+      const propio = (seccion.dataset.nombre || '').trim();
+      seccion.querySelector('h2').textContent = propio || automatico;
+      const campo = seccion.querySelector('.nombre-lista');
+      if (campo) campo.placeholder = automatico;
+    });
+  }
+
+  function agregarMaterial(tbody, material) {
+    const id = String(material.id);
+    const existente = tbody.querySelector('tr[data-id="' + CSS.escape(id) + '"]');
+    if (existente) {
+      existente.classList.add('marcada');
+      window.setTimeout(function () { existente.classList.remove('marcada'); }, 1200);
+      const campo = existente.querySelector('input.por-usar');
+      if (campo) campo.focus();
+      return;
+    }
+    const vacia = tbody.querySelector('.sin-material');
+    if (vacia) vacia.remove();
+
+    const tr = document.createElement('tr');
+    tr.dataset.id = id;
+    if (material.unidadId) tr.dataset.unidadId = String(material.unidadId);
+    if (tbody.querySelectorAll('tr').length % 2 === 1) tr.classList.add('banda');
+
+    const tdAsa = document.createElement('td');
+    tdAsa.className = 'asa';
+    const asa = document.createElement('button');
+    asa.type = 'button';
+    asa.className = 'arrastre';
+    asa.draggable = true;
+    asa.title = 'Arrastrar para cambiar el orden';
+    asa.setAttribute('aria-label', 'Arrastrar para cambiar el orden');
+    asa.textContent = '⋮⋮';
+    tdAsa.appendChild(asa);
+
+    const tdProd = document.createElement('td');
+    tdProd.className = 'producto';
+    const nombre = document.createElement('strong');
+    nombre.textContent = material.nombre || '—';
+    tdProd.appendChild(nombre);
+    if (material.codigo) {
+      const codigo = document.createElement('small');
+      codigo.textContent = material.codigo;
+      tdProd.appendChild(codigo);
+    }
+
+    const tdPor = document.createElement('td');
+    tdPor.className = 'num';
+    const por = document.createElement('input');
+    por.className = 'linea-num por-usar';
+    por.type = 'text';
+    por.inputMode = 'decimal';
+    por.value = textoCantidad(material.porUsar, '1');
+    por.setAttribute('aria-label', 'Por usar');
+    tdPor.appendChild(por);
+
+    const tdCon = document.createElement('td');
+    tdCon.className = 'num';
+    const con = document.createElement('input');
+    con.className = 'linea-num usado';
+    con.type = 'text';
+    con.inputMode = 'decimal';
+    con.value = textoCantidad(material.usado, '0');
+    con.setAttribute('aria-label', 'Usado');
+    tdCon.appendChild(con);
+
+    const tdUni = document.createElement('td');
+    tdUni.textContent = material.unidad || 'Cantidad';
+
+    const tdDet = document.createElement('td');
+    tdDet.className = 'detalles';
+    const link = document.createElement('a');
+    link.href = '/stock/productos/' + encodeURIComponent(id);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = 'Detalles';
+    const quitar = document.createElement('button');
+    quitar.type = 'button';
+    quitar.className = 'x';
+    quitar.setAttribute('aria-label', 'Quitar material');
+    quitar.textContent = '×';
+    tdDet.append(link, quitar);
+
+    tr.append(tdAsa, tdProd, tdPor, tdCon, tdUni, tdDet);
+    tbody.appendChild(tr);
+  }
+
+  function lineasDe(seccion) {
+    return Array.from(seccion.querySelectorAll('tbody tr[data-id]')).map(function (tr) {
+      return {
+        productoId: Number(tr.dataset.id),
+        unidadId: Number(tr.dataset.unidadId) || null,
+        porUsar: tr.querySelector('.por-usar').value,
+        usado: tr.querySelector('.usado').value,
+      };
+    });
+  }
+
+  function crearLista(datos, enfocar) {
+    const seccion = document.createElement('section');
+    seccion.className = 'panel carga lista-material';
+    if (datos && datos.id) seccion.dataset.bomId = String(datos.id);
+
+    const cabeza = document.createElement('div');
+    cabeza.className = 'lista-material-cabeza';
+    const bloqueTitulo = document.createElement('div');
+    bloqueTitulo.className = 'lista-material-titulo';
+    const titulo = document.createElement('h2');
+    const nombre = document.createElement('input');
+    nombre.type = 'text';
+    nombre.className = 'nombre-lista';
+    nombre.maxLength = 80;
+    nombre.autocomplete = 'off';
+    nombre.setAttribute('aria-label', 'Nombre de la lista');
+    nombre.addEventListener('input', function () {
+      seccion.dataset.nombre = nombre.value.trim();
+      renombrarListas();
+    });
+    bloqueTitulo.append(titulo, nombre);
+    const acciones = document.createElement('div');
+    acciones.className = 'acciones-top';
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'primario';
+    boton.textContent = 'Agregar Materiales';
+    const editar = document.createElement('button');
+    editar.type = 'button';
+    editar.className = 'boton editar-lista';
+    editar.textContent = 'Editar';
+    acciones.append(boton, editar);
+    cabeza.append(bloqueTitulo, acciones);
+
+    const busca = document.createElement('label');
+    busca.className = 'busca agregar-material-busca';
+    busca.hidden = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.autocomplete = 'off';
+    input.placeholder = 'Código o nombre';
+    input.setAttribute('aria-label', 'Buscar material');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.dataset.sugerencias = '/stock/productos/buscar';
+    input.dataset.extra = 'codigo';
+    const oculto = document.createElement('input');
+    oculto.type = 'hidden';
+    busca.append(input, oculto);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'tabla-wrap';
+    const tabla = document.createElement('table');
+    tabla.className = 'datos componentes';
+    const thead = document.createElement('thead');
+    const encabezado = document.createElement('tr');
+    ['', 'Producto', 'Por usar', 'Usado', 'Unidad', ''].forEach(function (texto, i) {
+      const th = document.createElement('th');
+      if (i === 0) th.className = 'asa';
+      if (i === 2 || i === 3) th.className = 'num';
+      th.textContent = texto;
+      encabezado.appendChild(th);
+    });
+    thead.appendChild(encabezado);
+    const tbody = document.createElement('tbody');
+    filaVacia(tbody);
+    tabla.append(thead, tbody);
+    wrap.appendChild(tabla);
+
+    const pie = document.createElement('div');
+    pie.className = 'lista-material-pie';
+    const estado = document.createElement('p');
+    estado.className = 'aviso-lista-estado';
+    const guardar = document.createElement('button');
+    guardar.type = 'button';
+    guardar.className = 'primario';
+    guardar.textContent = 'Guardar';
+    pie.append(estado, guardar);
+    seccion.append(cabeza, busca, wrap, pie);
+
+    function modoEdicion(activo) {
+      seccion.classList.toggle('viendo', !activo);
+      seccion.classList.toggle('editando', activo);
+      if (!activo) busca.hidden = true;
+      seccion.querySelectorAll('input.linea-num').forEach(function (campo) {
+        campo.readOnly = !activo;
+        if (activo) campo.removeAttribute('tabindex');
+        else campo.tabIndex = -1;
+      });
+    }
+    editar.addEventListener('click', function () {
+      modoEdicion(true);
+    });
+    boton.addEventListener('click', function () {
+      modoEdicion(true);
+      busca.hidden = false;
+      input.focus();
+    });
+    input.addEventListener('sugerencia', function (event) {
+      agregarMaterial(tbody, event.detail || {});
+      input.value = '';
+      oculto.value = '';
+      input.focus();
+    });
+    let origen = null;
+    function pintarBandas() {
+      tbody.querySelectorAll('tr:not(.sin-material)').forEach(function (fila, i) {
+        fila.classList.toggle('banda', i % 2 === 1);
+      });
+    }
+    function reordenar(event) {
+      const destino = event.target.closest && event.target.closest('tr');
+      if (!origen || !destino || destino === origen || !destino.dataset.id || !tbody.contains(destino)) return;
+      const caja = destino.getBoundingClientRect();
+      const despues = event.clientY > caja.top + caja.height / 2;
+      const referencia = despues ? destino.nextSibling : destino;
+      if (referencia === origen) return;
+      tbody.insertBefore(origen, referencia);
+    }
+    tbody.addEventListener('click', function (event) {
+      if (seccion.classList.contains('viendo')) return;
+      const quitar = event.target.closest('button.x');
+      if (!quitar) return;
+      const fila = quitar.closest('tr');
+      if (fila) fila.remove();
+      const filas = tbody.querySelectorAll('tr');
+      if (!filas.length) filaVacia(tbody);
+      pintarBandas();
+    });
+    tbody.addEventListener('dragstart', function (event) {
+      if (seccion.classList.contains('viendo')) return;
+      const asa = event.target.closest && event.target.closest('.arrastre');
+      if (!asa || !tbody.contains(asa)) return;
+      origen = asa.closest('tr');
+      if (!origen || !origen.dataset.id) {
+        origen = null;
+        return;
+      }
+      origen.classList.add('arrastrando');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', origen.dataset.id);
+      if (event.dataTransfer.setDragImage) event.dataTransfer.setDragImage(origen, 24, 16);
+    });
+    tbody.addEventListener('dragover', function (event) {
+      if (!origen) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+      reordenar(event);
+    });
+    tbody.addEventListener('drop', function (event) {
+      if (!origen) return;
+      event.preventDefault();
+      reordenar(event);
+    });
+    tbody.addEventListener('dragend', function () {
+      if (origen) origen.classList.remove('arrastrando');
+      origen = null;
+      pintarBandas();
+    });
+    guardar.addEventListener('click', function () {
+      renombrarListas();
+      estado.textContent = '';
+      estado.classList.remove('error');
+      guardar.disabled = true;
+      const titulos = Array.from(document.querySelectorAll('.lista-material')).filter(function (panel) {
+        return panel.dataset.bomId;
+      }).map(function (panel) {
+        return { bomId: Number(panel.dataset.bomId), titulo: panel.querySelector('h2').textContent };
+      });
+      fetch('/stock/productos/' + productoListaId + '/listas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          bomId: Number(seccion.dataset.bomId) || null,
+          titulo: titulo.textContent,
+          lineas: lineasDe(seccion),
+          titulos: titulos,
+        }),
+      }).then(function (res) {
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      }).then(function (resultado) {
+        if (!resultado.ok) throw new Error((resultado.data && resultado.data.error) || 'No se pudo guardar la lista.');
+        seccion.dataset.bomId = String(resultado.data.id);
+        estado.textContent = 'Lista guardada.';
+        modoEdicion(false);
+      }).catch(function (err) {
+        estado.textContent = err.message || 'No se pudo guardar la lista.';
+        estado.classList.add('error');
+      }).finally(function () {
+        guardar.disabled = false;
+      });
+    });
+    window.enlazarSugerencias(input);
+
+    if (datos && datos.titulo) seccion.dataset.tituloGuardado = String(datos.titulo);
+    if (datos && Array.isArray(datos.lineas)) datos.lineas.forEach(function (linea) { agregarMaterial(tbody, linea); });
+    modoEdicion(!(datos && datos.id));
+    const previas = document.querySelectorAll('.lista-material');
+    const ancla = previas.length ? previas[previas.length - 1] : document.getElementById('ficha-producto');
+    ancla.after(seccion);
+    renombrarListas();
+    if (enfocar) seccion.scrollIntoView({ block: 'nearest' });
+  }
+
+  function fijarNombresGuardados() {
+    const listas = Array.from(document.querySelectorAll('.lista-material'));
+    listas.forEach(function (seccion, i) {
+      const guardado = (seccion.dataset.tituloGuardado || '').trim();
+      const automatico = nombreAutomatico(i, listas.length);
+      const campo = seccion.querySelector('.nombre-lista');
+      if (guardado && guardado !== automatico) {
+        seccion.dataset.nombre = guardado;
+        if (campo) campo.value = guardado;
+      }
+      delete seccion.dataset.tituloGuardado;
+    });
+    renombrarListas();
+  }
+
+  listasGuardadas.forEach(function (lista) { crearLista(lista, false); });
+  fijarNombresGuardados();
+  document.getElementById('agregar-lista').addEventListener('click', function () {
+    crearLista(null, true);
+  });
+</script>
+<% } %>
+<%- include('partials/footer') %>

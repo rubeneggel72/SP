@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=159">
+  <link rel="stylesheet" href="/css/app.css?v=196">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -30,17 +30,17 @@
         <% if (veVentas) { %>
         <div class="menu">
           <% if (nav.ventas || nav.ordenesVenta) { %>
-          <a class="<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' ? 'activo' : '' %>" href="/ventas">Ventas</a>
+          <a class="<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' || seccion === 'productos' ? 'activo' : '' %>" href="/ventas">Ventas</a>
           <% } else { %>
-          <span class="sin-destino<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' ? ' activo' : '' %>">Ventas</span>
+          <span class="sin-destino<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' || seccion === 'productos' ? ' activo' : '' %>">Ventas</span>
           <% } %>
-          <% if (nav.crm || nav.ordenesVenta || nav.preeditor) { %>
           <div class="submenu">
             <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
             <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
             <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
+            <a href="/productos">Producto-Ventas</a>
+            <a href="/sys">SYS</a>
           </div>
-          <% } %>
         </div>
         <% } %>
         <% if (nav.proyectos) { %>
@@ -61,15 +61,20 @@
         <% if (nav.stock || nav.expedicion) { %>
         <div class="menu">
           <% if (nav.stock) { %>
-          <a class="<%= seccion === 'productos' || seccion === 'expedicion' ? 'activo' : '' %>" href="/productos">Stock</a>
+          <a class="<%= seccion === 'stock' || seccion === 'expedicion' ? 'activo' : '' %>" href="/stock/productos">Stock</a>
           <% } else { %>
           <span class="sin-destino<%= seccion === 'expedicion' ? ' activo' : '' %>">Stock</span>
           <% } %>
-          <% if (nav.expedicion) { %>
           <div class="submenu">
+            <% if (nav.stock) { %>
+            <a href="/stock/productos">Productos</a>
+            <a href="/stock/recepciones">Recepciones</a>
+            <a href="/stock/entregas">Entregas</a>
+            <% } %>
+            <% if (nav.expedicion) { %>
             <span class="sin-destino">Expedición</span>
+            <% } %>
           </div>
-          <% } %>
         </div>
         <% } %>
         <% if (nav.ingenieria) { %>
@@ -80,6 +85,9 @@
         <% if (nav.compras) { %>
         <div class="menu">
           <a class="<%= seccion === 'compras' ? 'activo' : '' %>" href="/compras">Compras</a>
+          <div class="submenu">
+            <a href="/compras/materiales">Lista de materiales</a>
+          </div>
         </div>
         <% } %>
         <% if (veProduccion) { %>
@@ -160,7 +168,7 @@
                   <span class="avatar avatar-vacio"><%= quien.charAt(0).toUpperCase() %></span>
                 <% } %>
                 <span class="aviso-texto">
-                  <strong><%= quien %> agregó un nuevo <%= aviso.tipo === 'documento' ? 'documento' : 'corte' %></strong>
+                  <strong><%= aviso.tipo === 'comprasKm' ? 'Se aprobó una orden de Compras KM' : (quien + ' agregó un nuevo ' + (aviso.tipo === 'documento' ? 'documento' : 'corte')) %></strong>
                   <span><%= aviso.titulo || 'Sin título' %></span>
                 </span>
               </a>
@@ -195,7 +203,6 @@
           <div class="menu cuenta rol-menu">
             <button class="who-rol<%= seccion === 'administrador' || seccion === 'usuarios' || seccion === 'tableros' || seccion === 'sensores' ? ' activo' : '' %>" type="button" aria-haspopup="true" aria-expanded="false"><%= etiquetaNivel(currentUser.nivel) %></button>
             <div class="submenu">
-              <a href="/productos">Productos-Ventas</a>
               <a href="/administrador/tableros">Tableros de Potencia</a>
               <a href="/administrador/sensores">Sensores</a>
               <a href="/usuarios">Usuarios</a>
@@ -204,6 +211,12 @@
                 <a href="/administrador/indice">Índice</a>
                 <div class="submenu">
                   <a href="/administrador/indice/mano-de-obra">Mano de obra</a>
+                </div>
+              </div>
+              <div class="anido">
+                <span class="sin-destino">Automatización</span>
+                <div class="submenu">
+                  <a href="/administrador/automatizacion/compras-km">Compras KM</a>
                 </div>
               </div>
             </div>

@@ -1,0 +1,43 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= titulo %></h1>
+    <p class="ayuda">Se guarda en Sputnik y se valida en Odoo, en el almacén que elijas.</p>
+  </div>
+  <a class="boton" href="<%= tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones' %>">Volver</a>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="<%= accion %>" id="form-stock">
+    <label>Almacén
+      <select name="almacenId" required aria-label="Almacén">
+        <% almacenes.forEach(function (almacen) { %>
+          <option value="<%= almacen.odooId %>"><%= almacen.nombre %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label class="ancho busca"><%= contactoLabel %>
+      <input type="text" name="contacto" autocomplete="off" placeholder="Escribí para buscar" aria-label="<%= contactoLabel %>" data-sugerencias="/stock/contactos?tipo=<%= tipo %>">
+      <input type="hidden" name="contactoId">
+    </label>
+    <label class="ancho">Origen
+      <input type="text" name="origen" placeholder="Remito, orden o referencia" aria-label="Origen">
+    </label>
+    <div class="ancho" id="lineas-stock">
+      <div class="linea-stock">
+        <label class="busca">Producto
+          <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
+          <input type="hidden" name="productoId">
+        </label>
+        <label>Cantidad
+          <input type="text" name="cantidad" inputmode="decimal" placeholder="0" aria-label="Cantidad">
+        </label>
+      </div>
+    </div>
+    <div class="ancho acciones-top">
+      <button class="boton" type="button" id="agregar-linea">Agregar producto</button>
+      <button class="primario" type="submit"><%= tipo === 'outgoing' ? 'Entregar' : 'Recibir' %></button>
+    </div>
+  </form>
+</section>
+<script src="/js/stock.js?v=1"></script>
+<%- include('partials/footer') %>

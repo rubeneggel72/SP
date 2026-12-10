@@ -39,8 +39,40 @@
     <% }) %>
   </div>
 </div>
-<form class="panel carga" method="post" action="/ventas/<%= orden.id %>/guardar">
+<form class="panel carga ficha-plana" method="post" action="/ventas/<%= orden.id %>/guardar">
   <div class="ficha">
+    <label class="ancho">Empresa
+      <span class="empresa-desplegable">
+        <input type="hidden" name="empresa" value="<%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+        <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.estado === 'cancel' ? 'disabled' : '' %>>
+          <span class="logo-empresa <%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
+            <% if (orden.empresa === 'ec2') { %>
+              <img src="/logo-ec2.png" alt="">
+              <span class="logo-empresa-texto">EC2</span>
+            <% } else { %>
+              <img src="/logo-ec-oscuro.png" alt="">
+            <% } %>
+          </span>
+          <span class="empresa-nombre"><%= orden.empresa === 'ec2' ? 'EC2' : 'EC' %></span>
+        </button>
+        <% if (orden.estado !== 'cancel') { %>
+          <ul class="empresa-opciones" role="listbox" hidden>
+            <li>
+              <button type="button" data-empresa="ec" role="option">
+                <span class="logo-empresa ec"><img src="/logo-ec-oscuro.png" alt=""></span>
+                <span class="empresa-nombre">EC</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" data-empresa="ec2" role="option">
+                <span class="logo-empresa ec2"><img src="/logo-ec2.png" alt=""><span class="logo-empresa-texto">EC2</span></span>
+                <span class="empresa-nombre">EC2</span>
+              </button>
+            </li>
+          </ul>
+        <% } %>
+      </span>
+    </label>
     <label class="busca">Cliente
       <input type="text" name="cliente" value="<%= orden.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad" <%= orden.estado === 'sale' || !orden.editable ? 'readonly' : '' %>>
       <% if (orden.editable && orden.estado !== 'sale') { %>
@@ -84,6 +116,7 @@
       <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>
     </label>
   </div>
+  <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="tabla-wrap compra-lineas">
     <table class="datos">
       <thead>
@@ -91,20 +124,22 @@
           <th>Producto</th>
           <th>Descripción</th>
           <th class="num">Cantidad</th>
-          <th class="num">Entregada</th>
+          <th class="num">Cant. mín. p/ reposición</th>
+          <th class="num">Comprometidas</th>
           <th class="num">Facturada</th>
           <th class="num">Precio</th>
           <th class="num">Subtotal</th>
+          <th class="col-forzar"></th>
         </tr>
       </thead>
       <tbody>
         <% if (!orden.lineas.length) { %>
-          <tr><td colspan="7" class="vacio">Esta venta no tiene líneas.</td></tr>
+          <tr><td colspan="9" class="vacio">Esta venta no tiene líneas.</td></tr>
         <% } %>
         <% orden.lineas.forEach(function (linea) { %>
           <% if (linea.tipo) { %>
             <tr>
-              <td colspan="7">
+              <td colspan="9">
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
@@ -115,14 +150,33 @@
             <tr>
               <td>
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
-                <strong><%= linea.producto || '—' %></strong>
+                <% if (linea.productoId) { %>
+                  <a class="lista" href="/stock/productos/<%= linea.productoId %>"><%= linea.producto || '—' %></a>
+                <% } else { %>
+                  <strong><%= linea.producto || '—' %></strong>
+                <% } %>
               </td>
               <td><input type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %>></td>
-              <td class="num"><%= formatCantidad(linea.entregada) %></td>
+              <td class="num"><%= linea.minReposicion == null ? '—' : formatCantidad(linea.minReposicion) %></td>
+              <td class="num">
+                <% if (linea.ventas && linea.ventas.length) { %>
+                  <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= linea.producto %>" data-filas="<%= JSON.stringify(linea.ventas) %>"><%= formatCantidad(linea.comprometidas) %></button>
+                <% } else { %>
+                  <%= formatCantidad(linea.comprometidas || 0) %>
+                <% } %>
+              </td>
               <td class="num"><%= formatCantidad(linea.facturada) %></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num"><%= formatPrecio(linea.subtotal) %></td>
+              <td class="col-forzar" <% if (linea.productoId) { %>data-linea="<%= linea.id %>" data-producto="<%= linea.productoId %>" data-nombre="<%= linea.producto %>" data-cantidad="<%= linea.cantidadTexto %>"<% } %>>
+                <% if (linea.importacion && linea.forzada) { %>
+                  <span class="bien forzado-texto">Forzado (<%= linea.forzada.urgente ? 'urgente' : 'normal' %>)</span>
+                  <button type="button" class="quitar forzar-x" aria-label="Quitar el forzado">×</button>
+                <% } else if (linea.importacion && linea.productoId) { %>
+                  <button type="button" class="boton forzar-compra">Forzar compra</button>
+                <% } %>
+              </td>
             </tr>
           <% } %>
         <% }) %>
@@ -137,7 +191,9 @@
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
             <td></td>
             <td></td>
+            <td></td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
+            <td></td>
             <td></td>
           </tr>
         <% } %>
@@ -164,6 +220,189 @@
   </form>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
+<dialog class="panel" id="popup-entregas">
+  <h2 id="popup-entregas-titulo">Comprometidas</h2>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº de origen</th>
+          <th>Empresa</th>
+          <th class="num">Cantidad</th>
+        </tr>
+      </thead>
+      <tbody id="popup-entregas-cuerpo"></tbody>
+    </table>
+  </div>
+  <div class="acciones-top">
+    <button type="button" class="boton" id="cerrar-entregas">Cerrar</button>
+  </div>
+</dialog>
+<script>
+(function () {
+  const dialogo = document.getElementById('popup-entregas');
+  const cuerpo = document.getElementById('popup-entregas-cuerpo');
+  const titulo = document.getElementById('popup-entregas-titulo');
+  if (!dialogo || !cuerpo) return;
+  function textoCantidad(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '';
+    return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  }
+  document.querySelectorAll('.entregas-n').forEach((boton) => {
+    boton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      let filas = [];
+      try { filas = JSON.parse(boton.dataset.filas || '[]'); } catch (error) { filas = []; }
+      cuerpo.replaceChildren();
+      titulo.textContent = boton.dataset.titulo || 'Comprometidas';
+      filas.forEach((fila) => {
+        const tr = document.createElement('tr');
+        [fila.origen || '—', fila.empresa || '—', textoCantidad(fila.cantidad)].forEach((texto, i) => {
+          const td = document.createElement('td');
+          if (i === 2) td.className = 'num';
+          td.textContent = texto;
+          tr.appendChild(td);
+        });
+        cuerpo.appendChild(tr);
+      });
+      if (typeof dialogo.showModal === 'function') dialogo.showModal();
+    });
+  });
+  document.getElementById('cerrar-entregas').addEventListener('click', () => dialogo.close());
+  dialogo.addEventListener('click', (event) => {
+    if (event.target === dialogo) dialogo.close();
+  });
+})();
+</script>
+<dialog class="panel" id="popup-forzar">
+  <form id="form-forzar">
+    <h2 id="forzar-titulo">Forzar compra</h2>
+    <label>Cantidad
+      <input type="text" id="forzar-cantidad" inputmode="decimal" autocomplete="off" required aria-label="Cantidad">
+    </label>
+    <label class="check">
+      <input type="checkbox" id="forzar-urgente">
+      Urgente
+    </label>
+    <p id="forzar-estado" class="ayuda" role="status"></p>
+    <div class="acciones-top">
+      <button class="primario" type="submit" id="forzar-enviar">Forzar</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(function () {
+  const dialogo = document.getElementById('popup-forzar');
+  const form = document.getElementById('form-forzar');
+  const cantidad = document.getElementById('forzar-cantidad');
+  const urgente = document.getElementById('forzar-urgente');
+  const titulo = document.getElementById('forzar-titulo');
+  const estado = document.getElementById('forzar-estado');
+  const aviso = document.getElementById('forzar-aviso');
+  const enviar = document.getElementById('forzar-enviar');
+  if (!dialogo || !form) return;
+  const ventaId = <%= orden.id %>;
+  let celda = null;
+  function pintarForzado(td, esUrgente) {
+    td.replaceChildren();
+    const texto = document.createElement('span');
+    texto.className = 'bien forzado-texto';
+    texto.textContent = 'Forzado (' + (esUrgente ? 'urgente' : 'normal') + ')';
+    const quitar = document.createElement('button');
+    quitar.type = 'button';
+    quitar.className = 'quitar forzar-x';
+    quitar.setAttribute('aria-label', 'Quitar el forzado');
+    quitar.textContent = '×';
+    td.append(texto, quitar);
+  }
+  function pintarBoton(td) {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'boton forzar-compra';
+    boton.textContent = 'Forzar compra';
+    td.replaceChildren(boton);
+  }
+  document.querySelector('.compra-lineas').addEventListener('click', async (event) => {
+    const quitar = event.target.closest('.forzar-x');
+    if (quitar) {
+      event.preventDefault();
+      event.stopPropagation();
+      const td = quitar.closest('td');
+      quitar.disabled = true;
+      try {
+        const respuesta = await fetch('/ventas/' + encodeURIComponent(ventaId) + '/quitar-forzar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ lineaId: Number(td.dataset.linea) }),
+        });
+        const datos = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok) {
+          quitar.disabled = false;
+          if (aviso) aviso.textContent = datos.error || 'No se pudo quitar el forzado.';
+          return;
+        }
+        pintarBoton(td);
+        if (aviso) aviso.textContent = '';
+      } catch (error) {
+        quitar.disabled = false;
+      }
+      return;
+    }
+    const boton = event.target.closest('.forzar-compra');
+    if (!boton) return;
+    event.preventDefault();
+    event.stopPropagation();
+    celda = boton.closest('td');
+    titulo.textContent = 'Forzar compra de ' + (celda.dataset.nombre || 'producto');
+    cantidad.value = celda.dataset.cantidad || '';
+    urgente.checked = false;
+    estado.textContent = '';
+    estado.classList.remove('error');
+    dialogo.showModal();
+    cantidad.focus();
+    cantidad.select();
+  });
+  dialogo.addEventListener('click', (event) => {
+    if (event.target === dialogo) dialogo.close();
+  });
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!celda) return;
+    estado.classList.remove('error');
+    estado.textContent = '';
+    enviar.disabled = true;
+    try {
+      const respuesta = await fetch('/ventas/' + encodeURIComponent(<%= orden.id %>) + '/forzar-compra', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          lineaId: Number(celda.dataset.linea),
+          productoId: Number(celda.dataset.producto),
+          cantidad: cantidad.value,
+          urgente: urgente.checked,
+        }),
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        estado.classList.add('error');
+        estado.textContent = datos.error || 'No se pudo forzar la compra.';
+        return;
+      }
+      if (aviso) aviso.textContent = datos.mensaje || 'Se forzó la compra.';
+      pintarForzado(celda, Boolean(datos.urgente), Boolean(datos.volcada));
+      dialogo.close();
+    } catch (error) {
+      estado.classList.add('error');
+      estado.textContent = 'No se pudo forzar la compra.';
+    } finally {
+      enviar.disabled = false;
+    }
+  });
+})();
+</script>
 <script src="/js/proveedores.js?v=2"></script>
+<script src="/js/empresa.js?v=1"></script>
 <script src="/js/actividad.js?v=1"></script>
 <%- include('partials/footer') %>

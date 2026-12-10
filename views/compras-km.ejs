@@ -1,0 +1,23 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Compras KM</h1>
+    <p class="ayuda">El día <%= dia || 'fijado' %> se aprueban las órdenes de KM CHINA que tengan ítems y se avisa a los roles marcados. Las que estén vacías se eliminan, y se crean de nuevo Normal y Urgente.</p>
+  </div>
+</div>
+<section class="panel carga">
+  <form class="fijar-fecha" method="post" action="/administrador/automatizacion/compras-km">
+    <label>Día del mes
+      <input type="number" name="dia" min="1" max="31" step="1" required value="<%= dia %>" inputmode="numeric" aria-label="Día del mes">
+    </label>
+    <button class="primario" type="submit">Fijar fecha</button>
+  </form>
+  <% if (ordenes && ordenes.length) { %>
+    <ul class="km-ordenes">
+      <% ordenes.forEach(function (orden) { %>
+        <li><a href="/compras/<%= orden.id %>"><%= orden.titulo %></a><% if (orden.numero) { %> · <%= orden.numero %><% } %></li>
+      <% }) %>
+    </ul>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

@@ -89,6 +89,7 @@ router.get('/notificaciones/:id', requireUser, asyncRoute(async (req, res) => {
     aviso.leida = true;
     await aviso.save();
   }
+  if (aviso.tipo === 'comprasKm' && aviso.compraId) return res.redirect(`/compras/${aviso.compraId}`);
   if (aviso.tipo === 'documento') {
     if (!aviso.documento || !mongoose.isValidObjectId(aviso.documento)) return res.redirect('/produccion/documentos');
     const documento = await Documento.findById(aviso.documento).select('numero').lean();

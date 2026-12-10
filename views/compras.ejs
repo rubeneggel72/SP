@@ -26,6 +26,7 @@
   <div class="tabla-wrap">
     <table class="datos orden-vivo compras">
       <colgroup>
+        <col class="logo-col" style="width:40px">
         <col class="avatar-col" style="width:44px">
         <col style="width:78px">
         <col style="width:150px">
@@ -43,6 +44,7 @@
       </colgroup>
       <thead>
         <tr>
+          <th class="logo-col" aria-label="Empresa"></th>
           <th class="ordenable avatar-col<%= col === 'comprador' ? ' activa' : '' %>" data-col="comprador"><a href="<%= hrefColumna('comprador') %>" title="Comprador" aria-label="Comprador"><i><%= col === 'comprador' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>" data-col="numero"><a href="<%= hrefColumna('numero') %>">Nº<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="ordenable recorte<%= col === 'proveedor' ? ' activa' : '' %>" data-col="proveedor"><a href="<%= hrefColumna('proveedor') %>">Proveedor<i><%= col === 'proveedor' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
@@ -62,11 +64,22 @@
       <tbody>
         <% if (!compras.length) { %>
           <tr>
-            <td colspan="14" class="vacio"><%= aviso || (q ? 'Ninguna orden coincide con la búsqueda.' : 'No hay órdenes de compra en Odoo.') %></td>
+            <td colspan="15" class="vacio"><%= aviso || (q ? 'Ninguna orden coincide con la búsqueda.' : 'No hay órdenes de compra en Odoo.') %></td>
           </tr>
         <% } %>
         <% compras.forEach(function (compra, i) { %>
           <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturas %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
+            <td class="logo-col">
+              <% const empresa = compra.empresa === 'ec2' ? 'ec2' : 'ec'; %>
+              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'EC2' : 'EC' %>">
+                <% if (empresa === 'ec2') { %>
+                  <img src="/logo-ec2.png" alt="EC2">
+                  <span class="logo-empresa-texto">EC2</span>
+                <% } else { %>
+                  <img src="/logo-ec-oscuro.png" alt="EC">
+                <% } %>
+              </span>
+            </td>
             <td class="avatar-col">
               <% if (compra.tieneAvatar) { %>
                 <img class="avatar" src="/compras/avatar/<%= compra.compradorId %>" alt="" title="<%= compra.comprador %>">
@@ -111,4 +124,25 @@
   <% } %>
 </section>
 <script src="/js/ordenes.js?v=15"></script>
+<script>
+(function () {
+  const wrap = document.querySelector('.tabla-wrap');
+  const tabla = document.querySelector('table.compras');
+  if (!wrap || !tabla) return;
+  function encajar() {
+    tabla.style.zoom = '1';
+    const ancho = tabla.offsetWidth;
+    const disponible = wrap.clientWidth;
+    if (!ancho || disponible <= 0) return;
+    tabla.style.zoom = String(Math.min(1, disponible / ancho));
+  }
+  encajar();
+  window.addEventListener('resize', encajar);
+})();
+</script>
+<script>
+  document.querySelectorAll('.logo-empresa.ec2 img').forEach(function (img) {
+    img.addEventListener('error', function () { img.remove(); });
+  });
+</script>
 <%- include('partials/footer') %>

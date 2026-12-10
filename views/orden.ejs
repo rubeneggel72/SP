@@ -33,6 +33,129 @@
   </dl>
 </section>
 
+<section class="panel tabla-panel listas-orden">
+  <div class="panel-titulo">
+    <h2>Lista de materiales</h2>
+    <% if (listasProducto.length) { %>
+      <form class="elige-lista" method="post" action="/produccion/ordenes/<%= orden._id %>/lista">
+        <select name="listaId" aria-label="Lista de materiales" onchange="this.form.submit()">
+          <% if (listasProducto.length > 1) { %>
+            <option value=""<%= listaVista ? '' : ' selected' %>>Elegí una lista</option>
+          <% } %>
+          <% listasProducto.forEach(function (lista) { %>
+            <option value="<%= lista.id %>"<%= listaVista && listaVista.id === lista.id ? ' selected' : '' %>><%= lista.titulo %></option>
+          <% }) %>
+        </select>
+      </form>
+    <% } %>
+  </div>
+  <% if (listasError) { %>
+    <p class="ayuda lista-origen"><%= listasError %></p>
+  <% } else if (!listasProducto.length) { %>
+    <p class="ayuda lista-origen">Este producto no tiene listas de materiales.</p>
+  <% } else if (!listaVista) { %>
+    <p class="ayuda lista-origen">Elegí la lista de este producto.</p>
+  <% } else { %>
+    <% function textoLuz(linea) {
+      const hay = formatCantidad(linea.existencia || 0);
+      if (linea.hayStock) return 'Hay ' + hay;
+      return 'Hay ' + hay + ', se necesitan ' + formatCantidad(linea.necesario || 0);
+    } %>
+    <div class="lista-orden-armado" id="lista-orden-armado" data-lista="<%= listaVista.id %>" data-cantidad="<%= Number(orden.cantidad) || 0 %>" data-guardar="/produccion/ordenes/<%= orden._id %>/lista/lineas">
+      <div class="acciones-top lista-orden-acciones">
+        <button type="button" class="primario" id="agregar-material-orden">Agregar materiales</button>
+      </div>
+      <label class="busca agregar-material-busca" id="busca-material-orden" hidden>
+        <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Buscar material" aria-autocomplete="list" data-sugerencias="/produccion/ordenes/productos" data-extra="codigo">
+        <input type="hidden">
+      </label>
+      <div class="bloque-lista">
+        <div class="tabla-wrap">
+          <table class="datos" id="tabla-lista-orden">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th class="num">Por usar</th>
+                <th class="num">Usado</th>
+                <th>Unidad</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (!listaVista.lineas.length && !lineasExtra.length) { %>
+                <tr class="vacio-lista"><td colspan="5" class="vacio">Esta lista no tiene materiales.</td></tr>
+              <% } %>
+              <% listaVista.lineas.forEach(function (linea, i) { %>
+                <tr class="base <%= i % 2 ? 'banda' : '' %>" data-id="<%= linea.productoId || '' %>" data-nombre="<%= linea.nombre || '' %>" data-codigo="<%= linea.codigo || '' %>" data-unidad="<%= linea.unidad || 'Cantidad' %>" data-por="<%= linea.porUsar %>" data-usado="<%= linea.usado %>" data-existencia="<%= linea.existencia || 0 %>">
+                  <td>
+                    <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= textoLuz(linea) %>" aria-label="<%= textoLuz(linea) %>"></span>
+                    <strong><%= linea.nombre || '—' %></strong>
+                    <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
+                  </td>
+                  <td class="num"><%= formatCantidad(linea.porUsar) %></td>
+                  <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td><%= linea.unidad || 'Cantidad' %></td>
+                  <td></td>
+                </tr>
+              <% }) %>
+              <% lineasExtra.forEach(function (linea) { %>
+                <tr class="extra" data-id="<%= linea.productoId || '' %>" data-nombre="<%= linea.nombre || '' %>" data-codigo="<%= linea.codigo || '' %>" data-unidad="<%= linea.unidad || 'Cantidad' %>" data-existencia="<%= linea.existencia || 0 %>">
+                  <td>
+                    <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= textoLuz(linea) %>" aria-label="<%= textoLuz(linea) %>"></span>
+                    <strong><%= linea.nombre || '—' %></strong>
+                    <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
+                  </td>
+                  <td class="num"><input class="linea-num por-usar" type="text" inputmode="decimal" value="<%= formatCantidad(linea.porUsar) %>" aria-label="Por usar"></td>
+                  <td class="num"><input class="linea-num usado" type="text" inputmode="decimal" value="<%= formatCantidad(linea.usado) %>" aria-label="Usado"></td>
+                  <td><%= linea.unidad || 'Cantidad' %></td>
+                  <td><button type="button" class="x" aria-label="Quitar material">×</button></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div class="lista-orden-pie">
+        <button type="button" class="primario" id="guardar-lineas-orden">Guardar</button>
+        <p class="ayuda" id="estado-lineas-orden" role="status"></p>
+      </div>
+      <div class="bloque-lista total-lista">
+        <h3 class="subtitulo-panel">Total</h3>
+        <p class="ayuda lista-origen">Cantidad de la orden: <%= formatCantidad(orden.cantidad) %>.</p>
+        <div class="tabla-wrap">
+          <table class="datos" id="tabla-total-orden">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th class="num">Por usar</th>
+                <th class="num">Usado</th>
+                <th>Unidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (!totalLista.length) { %>
+                <tr><td colspan="4" class="vacio">No hay materiales para totalizar.</td></tr>
+              <% } %>
+              <% totalLista.forEach(function (linea, i) { %>
+                <tr class="<%= i % 2 ? 'banda' : '' %>">
+                  <td>
+                    <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= textoLuz(linea) %>" aria-label="<%= textoLuz(linea) %>"></span>
+                    <strong><%= linea.nombre || '—' %></strong>
+                    <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
+                  </td>
+                  <td class="num"><%= formatCantidad(linea.porUsar) %></td>
+                  <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td><%= linea.unidad || 'Cantidad' %></td>
+                </tr>
+              <% }) %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  <% } %>
+</section>
+
 <section class="panel tabla-panel">
   <div class="panel-titulo">
     <h2>Producción</h2>
@@ -272,4 +395,230 @@
   </div>
 </section>
 <script src="/js/ordenes.js?v=11"></script>
+<script src="/js/stock.js?v=2"></script>
+<script>
+  const armado = document.getElementById('lista-orden-armado');
+  if (armado) {
+    const busca = document.getElementById('busca-material-orden');
+    const input = busca.querySelector('input[type="text"]');
+    const tbody = document.querySelector('#tabla-lista-orden tbody');
+    const totalBody = document.querySelector('#tabla-total-orden tbody');
+    const estado = document.getElementById('estado-lineas-orden');
+    const cantidad = Number(armado.dataset.cantidad) || 0;
+
+    function textoCantidad(valor) {
+      const n = Number(valor);
+      if (!Number.isFinite(n)) return '';
+      return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+    }
+
+    function numero(valor) {
+      const s = String(valor ?? '').trim();
+      if (!s) return null;
+      let limpio = s.replace(/\s/g, '');
+      if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+      else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+      const n = Number(limpio);
+      return Number.isFinite(n) ? n : null;
+    }
+
+    function luzStock(hay, existencia, necesario) {
+      const luz = document.createElement('span');
+      luz.className = 'luz-stock ' + (hay ? 'hay' : 'no');
+      luz.title = hay
+        ? 'Hay ' + textoCantidad(existencia)
+        : 'Hay ' + textoCantidad(existencia) + ', se necesitan ' + textoCantidad(necesario);
+      luz.setAttribute('aria-label', luz.title);
+      return luz;
+    }
+
+    function pintarTotal() {
+      const mapa = new Map();
+      const orden = [];
+      tbody.querySelectorAll('tr.base, tr.extra').forEach(function (tr) {
+        const id = tr.dataset.id || tr.dataset.nombre;
+        if (!id) return;
+        const por = tr.classList.contains('base') ? Number(tr.dataset.por) || 0 : numero(tr.querySelector('.por-usar').value) || 0;
+        const usado = tr.classList.contains('base') ? Number(tr.dataset.usado) || 0 : numero(tr.querySelector('.usado').value) || 0;
+        const previa = mapa.get(id);
+        if (!previa) {
+          mapa.set(id, {
+            nombre: tr.dataset.nombre || '—',
+            codigo: tr.dataset.codigo || '',
+            unidad: tr.dataset.unidad || 'Cantidad',
+            existencia: Number(tr.dataset.existencia) || 0,
+            porUsar: por,
+            usado: usado,
+          });
+          orden.push(id);
+          return;
+        }
+        previa.porUsar += por;
+        previa.usado += usado;
+      });
+      totalBody.innerHTML = '';
+      if (!orden.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.className = 'vacio';
+        td.textContent = 'No hay materiales para totalizar.';
+        tr.appendChild(td);
+        totalBody.appendChild(tr);
+        return;
+      }
+      orden.forEach(function (id, i) {
+        const linea = mapa.get(id);
+        const tr = document.createElement('tr');
+        if (i % 2) tr.classList.add('banda');
+        const producto = document.createElement('td');
+        const necesario = linea.porUsar * cantidad;
+        producto.appendChild(luzStock(linea.existencia + 0.0001 >= necesario, linea.existencia, necesario));
+        const nombre = document.createElement('strong');
+        nombre.textContent = linea.nombre;
+        producto.appendChild(nombre);
+        if (linea.codigo) {
+          const codigo = document.createElement('small');
+          codigo.textContent = linea.codigo;
+          producto.appendChild(codigo);
+        }
+        const por = document.createElement('td');
+        por.className = 'num';
+        por.textContent = textoCantidad(linea.porUsar * cantidad);
+        const usado = document.createElement('td');
+        usado.className = 'num';
+        usado.textContent = textoCantidad(linea.usado * cantidad);
+        const unidad = document.createElement('td');
+        unidad.textContent = linea.unidad;
+        tr.append(producto, por, usado, unidad);
+        totalBody.appendChild(tr);
+      });
+      tbody.querySelectorAll('tr.base, tr.extra').forEach(function (tr) {
+        const id = tr.dataset.id || tr.dataset.nombre;
+        const linea = mapa.get(id);
+        const luz = tr.querySelector('.luz-stock');
+        if (!linea || !luz) return;
+        const necesario = linea.porUsar * cantidad;
+        luz.replaceWith(luzStock(linea.existencia + 0.0001 >= necesario, linea.existencia, necesario));
+      });
+    }
+
+    function agregarLinea(material) {
+      const id = String(material.id);
+      const existente = tbody.querySelector('tr.extra[data-id="' + id + '"]');
+      if (existente) {
+        existente.classList.add('marcado');
+        const campo = existente.querySelector('.por-usar');
+        if (campo) campo.focus();
+        window.setTimeout(function () { existente.classList.remove('marcado'); }, 1200);
+        return;
+      }
+      const vacio = tbody.querySelector('.vacio-lista');
+      if (vacio) vacio.remove();
+      const tr = document.createElement('tr');
+      tr.className = 'extra';
+      tr.dataset.id = id;
+      tr.dataset.nombre = material.nombre || '';
+      tr.dataset.codigo = material.codigo || '';
+      tr.dataset.unidad = material.unidad || 'Cantidad';
+      tr.dataset.existencia = String(Number(material.existencia) || 0);
+      const producto = document.createElement('td');
+      producto.appendChild(luzStock(false, Number(material.existencia) || 0, cantidad));
+      const nombre = document.createElement('strong');
+      nombre.textContent = material.nombre || '—';
+      producto.appendChild(nombre);
+      if (material.codigo) {
+        const codigo = document.createElement('small');
+        codigo.textContent = material.codigo;
+        producto.appendChild(codigo);
+      }
+      const porTd = document.createElement('td');
+      porTd.className = 'num';
+      const por = document.createElement('input');
+      por.className = 'linea-num por-usar';
+      por.type = 'text';
+      por.inputMode = 'decimal';
+      por.value = '1';
+      por.setAttribute('aria-label', 'Por usar');
+      porTd.appendChild(por);
+      const usadoTd = document.createElement('td');
+      usadoTd.className = 'num';
+      const usado = document.createElement('input');
+      usado.className = 'linea-num usado';
+      usado.type = 'text';
+      usado.inputMode = 'decimal';
+      usado.value = '0';
+      usado.setAttribute('aria-label', 'Usado');
+      usadoTd.appendChild(usado);
+      const unidad = document.createElement('td');
+      unidad.textContent = material.unidad || 'Cantidad';
+      const quitarTd = document.createElement('td');
+      const quitar = document.createElement('button');
+      quitar.type = 'button';
+      quitar.className = 'x';
+      quitar.setAttribute('aria-label', 'Quitar material');
+      quitar.textContent = '×';
+      quitarTd.appendChild(quitar);
+      tr.append(producto, porTd, usadoTd, unidad, quitarTd);
+      tbody.appendChild(tr);
+      por.focus();
+      pintarTotal();
+    }
+
+    document.getElementById('agregar-material-orden').addEventListener('click', function () {
+      busca.hidden = false;
+      input.focus();
+    });
+    input.addEventListener('sugerencia', function (event) {
+      const fila = event.detail;
+      if (!fila || !fila.id) return;
+      agregarLinea(fila);
+      input.value = '';
+      const oculto = busca.querySelector('input[type="hidden"]');
+      if (oculto) oculto.value = '';
+    });
+    tbody.addEventListener('click', function (event) {
+      const boton = event.target.closest('button.x');
+      if (!boton || !tbody.contains(boton)) return;
+      const tr = boton.closest('tr');
+      if (tr) tr.remove();
+      if (!tbody.querySelector('tr.base, tr.extra')) {
+        const vacio = document.createElement('tr');
+        vacio.className = 'vacio-lista';
+        const td = document.createElement('td');
+        td.colSpan = 5;
+        td.className = 'vacio';
+        td.textContent = 'Esta lista no tiene materiales.';
+        vacio.appendChild(td);
+        tbody.appendChild(vacio);
+      }
+      pintarTotal();
+    });
+    tbody.addEventListener('input', function (event) {
+      if (event.target.classList.contains('linea-num')) pintarTotal();
+    });
+    document.getElementById('guardar-lineas-orden').addEventListener('click', function () {
+      const lineas = Array.from(tbody.querySelectorAll('tr.extra')).map(function (tr) {
+        return {
+          productoId: Number(tr.dataset.id),
+          porUsar: tr.querySelector('.por-usar').value,
+          usado: tr.querySelector('.usado').value,
+        };
+      });
+      estado.textContent = 'Guardando…';
+      fetch(armado.dataset.guardar, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ listaId: Number(armado.dataset.lista), lineas: lineas }),
+      }).then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok) throw new Error((data && data.error) || 'No se pudieron guardar los materiales.');
+          location.reload();
+        });
+      }).catch(function (err) {
+        estado.textContent = err.message || 'No se pudieron guardar los materiales.';
+      });
+    });
+  }
+</script>
 <%- include('partials/footer') %>

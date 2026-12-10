@@ -46,6 +46,7 @@ const sensorSchema = new mongoose.Schema({
 
 const quoteSchema = new mongoose.Schema(
   {
+    empresa: { type: String, default: 'ec' },
     titulo: { type: String, default: 'Nueva cotización', trim: true },
     numero: { type: String, default: '', trim: true },
     cliente: { type: String, default: '', trim: true },

@@ -1,0 +1,35 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= operacion.numero %></h1>
+    <p class="ayuda"><%= etiquetaEstado(operacion.estado) %><% if (operacion.contacto) { %> · <%= operacion.contacto %><% } %><% if (operacion.almacen) { %> · <%= operacion.almacen %><% } %><% if (operacion.fecha) { %> · <%= dia(operacion.fecha) %><% } %></p>
+  </div>
+  <a class="boton" href="<%= volver %>">Volver</a>
+</div>
+<section class="panel tabla-panel">
+  <% if (operacion.origen) { %><p class="ayuda">Origen: <%= operacion.origen %></p><% } %>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Producto</th>
+          <th class="num">Cantidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!(operacion.lineas || []).length) { %>
+          <tr><td colspan="3" class="vacio">Esta operación no tiene líneas.</td></tr>
+        <% } %>
+        <% (operacion.lineas || []).forEach(function (linea, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= linea.codigo %></td>
+            <td><%= linea.producto %></td>
+            <td class="num"><%= cantidad(linea.cantidad) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<%- include('partials/footer') %>

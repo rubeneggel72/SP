@@ -15,6 +15,7 @@ function datosAutor(autor) {
 
 const TIPOS_AVISO = [
   { id: 'corte', etiqueta: 'Corte nuevo' },
+  { id: 'comprasKm', etiqueta: 'Compras KM' },
 ];
 
 async function avisosPorRol() {
@@ -69,6 +70,21 @@ async function notificarDocumentoNuevo({ autor, titulo, ordenId, documentoId, ar
   })));
 }
 
+async function notificarCompraKm({ titulo, compraId }) {
+  const roles = await AvisoRol.find({ tipos: 'comprasKm' }).select('rol').lean();
+  const niveles = roles.map((fila) => fila.rol).filter((rol) => IDS.includes(rol));
+  if (!niveles.length || !compraId) return;
+  const usuarios = await User.find({ nivel: { $in: niveles } }).select('_id').lean();
+  if (!usuarios.length) return;
+  await Notificacion.insertMany(usuarios.map((usuario) => ({
+    tipo: 'comprasKm',
+    destinatario: String(usuario._id),
+    titulo: titulo || 'Compras KM',
+    compraId,
+    leida: false,
+  })));
+}
+
 async function notificarCorteNuevo({ autor, titulo, ordenId, corteId }) {
   const roles = await AvisoRol.find({ tipos: 'corte' }).select('rol').lean();
   const niveles = roles.map((fila) => fila.rol).filter((rol) => IDS.includes(rol));
@@ -92,5 +108,6 @@ module.exports = {
   avisosPorRol,
   guardarAvisosPorRol,
   notificarCorteNuevo,
+  notificarCompraKm,
   notificarDocumentoNuevo,
 };
