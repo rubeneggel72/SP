@@ -1,0 +1,109 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Ordenes Almacen a Produccion</h1>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+  <div class="tabla-wrap">
+    <table class="datos materiales-compra entregas-almacen">
+      <colgroup>
+        <col style="width:220px">
+        <col style="width:200px">
+        <col style="width:88px">
+        <col style="width:220px">
+        <col style="width:460px">
+        <col style="width:130px">
+        <col style="width:130px">
+        <col style="width:190px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Nº Origen</th>
+          <th>Orden de manufactura</th>
+          <th class="num">Cantidad</th>
+          <th class="recorte">Producto</th>
+          <th>Compra: Item req. / cant. req.</th>
+          <th class="num">Cantidad entregada</th>
+          <th class="num">Cantidad devuelta</th>
+          <th class="num" title="Existencia antes y después del movimiento">Existencia</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr>
+            <td colspan="8" class="vacio">Todavía no hay órdenes de almacén a producción.</td>
+          </tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td>
+              <div class="origen-pila">
+                <strong><%= fila.origen || '—' %></strong>
+                <span<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span>
+                <span<% if (fila.titulo) { %> title="<%= fila.titulo %>"<% } %>><%= fila.titulo || '—' %></span>
+                <span>Venta <%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></span>
+                <span>Entrega <%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></span>
+              </div>
+            </td>
+            <td><span class="recorte"<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.referencia || '—' %></span></td>
+            <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td>
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-total">
+                  <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= linea.texto %>" aria-label="<%= linea.texto %>"></span>
+                  <span class="nombre"><%= linea.nombre || '—' %></span>
+                  <span class="cant"><%= formatCantidad(linea.porUsar) %><% if (linea.unidad) { %> <%= linea.unidad %><% } %></span>
+                </div>
+              <% }) %>
+            </td>
+            <td class="num">
+              <% fila.componentes.forEach(function (linea) { %>
+                <% const entregada = fila.devolucion ? 0 : Number(linea.entregada) || 0; %>
+                <div class="componente-cant"><%= entregada > 0.0001 ? formatCantidad(entregada) : '—' %></div>
+              <% }) %>
+            </td>
+            <td class="num">
+              <% fila.componentes.forEach(function (linea) { %>
+                <% const devuelta = fila.devolucion ? Math.abs(Number(linea.entregada) || 0) : 0; %>
+                <div class="componente-cant"><%= devuelta > 0.0001 ? formatCantidad(devuelta) : '—' %></div>
+              <% }) %>
+            </td>
+            <td class="num">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant historial-stock"<% if (linea.existenciaAntes != null && linea.existenciaDespues != null) { %> title="Antes <%= formatCantidad(linea.existenciaAntes) %>, ahora <%= formatCantidad(linea.existenciaDespues) %>"<% } %>>
+                  <% if (linea.existenciaAntes == null || linea.existenciaDespues == null) { %>
+                    —
+                  <% } else { %>
+                    <span>Antes <%= formatCantidad(linea.existenciaAntes) %></span>
+                    <span>Ahora <%= formatCantidad(linea.existenciaDespues) %></span>
+                  <% } %>
+                </div>
+              <% }) %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script>
+(function () {
+  const wrap = document.querySelector('.tabla-wrap');
+  const tabla = document.querySelector('table.entregas-almacen');
+  if (!wrap || !tabla) return;
+  function encajar() {
+    tabla.style.zoom = '1';
+    const ancho = tabla.offsetWidth;
+    const disponible = wrap.clientWidth;
+    if (!ancho || disponible <= 0) return;
+    tabla.style.zoom = String(Math.min(1, disponible / ancho));
+  }
+  encajar();
+  window.addEventListener('resize', encajar);
+})();
+</script>
+<%- include('partials/footer') %>

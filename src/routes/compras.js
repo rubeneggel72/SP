@@ -6,7 +6,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
-const { listarMaterialesCompra, componentesDeOrdenes } = require('../lib/materialesCompra');
+const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 
 const facturaUpload = multer({
   storage: multer.memoryStorage(),
@@ -243,14 +243,49 @@ router.get('/compras/materiales', requireSeccion('compras'), asyncRoute(async (r
   });
 }));
 
-router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute(async (req, res) => {
-  const ordenes = [].concat(req.body.ordenes || [])
-    .map((id) => String(id || ''))
-    .filter((id) => /^[a-f0-9]{24}$/i.test(id))
-    .slice(0, 80);
-  if (!ordenes.length) return res.status(400).json({ error: 'Seleccioná al menos una orden.' });
+router.post('/compras/materiales/entrega', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const ordenes = [].concat(req.body.ordenes || []).slice(0, 40);
+  if (!ordenes.length) return res.status(400).json({ error: 'Marcá al menos un producto para la entrega.' });
   try {
-    const componentes = await componentesDeOrdenes(ordenes);
+    const resultado = await crearEntregasAlmacen(ordenes, false);
+    return res.json(resultado);
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo registrar la entrega.') });
+  }
+}));
+
+router.post('/compras/materiales/devolucion', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const ordenes = [].concat(req.body.ordenes || []).slice(0, 40);
+  if (!ordenes.length) return res.status(400).json({ error: 'Marcá al menos un producto para la devolución.' });
+  try {
+    const resultado = await crearEntregasAlmacen(ordenes, true);
+    return res.json(resultado);
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo registrar la devolución.') });
+  }
+}));
+
+router.get('/compras/almacen-produccion', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  let filas = [];
+  let aviso = '';
+  try {
+    filas = await listarEntregasAlmacen();
+  } catch (err) {
+    aviso = 'No se pudieron leer las órdenes de almacén a producción.';
+  }
+  res.render('compras-almacen', {
+    title: 'Ordenes Almacen a Produccion',
+    seccion: 'compras',
+    filas,
+    aviso,
+  });
+}));
+
+router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const lineas = [].concat(req.body.lineas || []).slice(0, 400);
+  if (!lineas.length) return res.status(400).json({ error: 'Seleccioná al menos un producto.' });
+  try {
+    const componentes = await componentesSeleccionados(lineas);
     const resultado = await asignarMaterialesAOrden(req.body.codigo, componentes);
     return res.json(resultado);
   } catch (err) {

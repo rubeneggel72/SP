@@ -145,6 +145,16 @@ function textoOrden(registro) {
   return fold(partes.filter((parte) => parte != null && String(parte).trim()).join(' '));
 }
 
+function estadoSinComenzar(fecha) {
+  return {
+    estado: 'sin-comenzar',
+    autor: null,
+    autorNombre: '',
+    autorAvatar: '',
+    creadoEn: fecha || new Date(),
+  };
+}
+
 function armarRegistro(orden, pedido) {
   const lista = texto(orden.x_studio_lista_materiales) || texto(orden.bom_id);
   const responsable = texto(orden.x_studio_related_field_6or_1jojrj2tm) || texto(orden.user_id);
@@ -208,7 +218,11 @@ async function sincronizarOrdenes() {
     const actual = porId.get(registro.odooId);
     if (!actual) {
       nuevas += 1;
-      ops.push({ insertOne: { document: { ...registro, oculto: false } } });
+      ops.push({ insertOne: { document: {
+        ...registro,
+        oculto: false,
+        estadosProduccion: [estadoSinComenzar(registro.fechaCreacion)],
+      } } });
     } else if (cambio(actual, registro)) {
       actualizadas += 1;
       ops.push({ updateOne: { filter: { odooId: registro.odooId }, update: { $set: registro } } });

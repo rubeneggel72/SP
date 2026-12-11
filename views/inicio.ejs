@@ -19,18 +19,14 @@
   <nav class="bienvenida-nav" aria-label="Secciones">
     <% if (veVentas) { %>
     <div class="bienvenida-bloque">
-      <% if (nav.ventas || nav.ordenesVenta) { %>
-      <a href="/ventas">Ventas</a>
-      <% } else { %>
       <span class="sin-destino">Ventas</span>
-      <% } %>
-      <% if (nav.crm || nav.ordenesVenta || nav.preeditor) { %>
       <div class="bienvenida-sub">
         <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
         <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
         <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
+        <a href="/productos">Producto-Ventas</a>
+        <a href="/sys">SYS</a>
       </div>
-      <% } %>
     </div>
     <% } %>
     <% if (nav.proyectos) { %>
@@ -50,45 +46,53 @@
     <% } %>
     <% if (nav.stock || nav.expedicion) { %>
     <div class="bienvenida-bloque">
-      <% if (nav.stock) { %>
-      <a href="/productos">Stock</a>
-      <% } else { %>
       <span class="sin-destino">Stock</span>
-      <% } %>
-      <% if (nav.expedicion) { %>
       <div class="bienvenida-sub">
+        <% if (nav.stock) { %>
+        <a href="/stock/productos">Productos</a>
+        <a href="/stock/recepciones">Recepciones</a>
+        <a href="/stock/entregas">Entregas</a>
+        <% } %>
+        <% if (nav.expedicion) { %>
         <span class="sin-destino">Expedición</span>
+        <% } %>
       </div>
-      <% } %>
     </div>
     <% } %>
     <% if (nav.ingenieria) { %>
     <div class="bienvenida-bloque">
       <span class="sin-destino">Ingeniería</span>
+      <div class="bienvenida-sub">
+        <a href="/produccion/ordenes?desde=ingenieria">Ordenes de manufactura</a>
+        <a href="/produccion/cortes?desde=ingenieria">Listado de cortes</a>
+      </div>
     </div>
     <% } %>
     <% if (nav.compras) { %>
     <div class="bienvenida-bloque">
-      <a href="/compras">Compras</a>
+      <span class="sin-destino">Compras</span>
+      <div class="bienvenida-sub">
+        <a href="/compras">Órdenes de compra</a>
+        <a href="/produccion/ordenes?desde=compras">Ordenes de manufactura</a>
+        <a href="/produccion/cortes?desde=compras">Listado de cortes</a>
+        <a href="/compras/materiales">Lista de materiales</a>
+        <a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a>
+      </div>
     </div>
     <% } %>
     <% if (veProduccion) { %>
     <div class="bienvenida-bloque">
-      <% if (nav.produccion) { %>
-      <a href="/produccion">Producción</a>
-      <% } else { %>
+      <% const produccionDesplegable = nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
+      <% if (produccionDesplegable || !nav.produccion) { %>
       <span class="sin-destino">Producción</span>
+      <% } else { %>
+      <a href="/produccion">Producción</a>
       <% } %>
-      <% if (nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion) { %>
+      <% if (produccionDesplegable) { %>
       <div class="bienvenida-sub">
-        <% if (nav.actualizar) { %>
-        <form method="post" action="/produccion/actualizar">
-          <button type="submit">Actualizar</button>
-        </form>
-        <% } %>
-        <% if (nav.manufactura) { %><a href="/produccion/ordenes">Listado de O. Manufactura</a><% } %>
+        <% if (nav.manufactura) { %><a href="/produccion/ordenes">Ordenes de manufactura</a><% } %>
         <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Órdenes de venta</a><% } %>
-        <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de Cortes</a><% } %>
+        <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de cortes</a><% } %>
         <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>
         <% if (nav.asignacion) { %><a href="/produccion/asignacion">Asignación de trabajos</a><% } %>
         <% if (nav.personal) { %><a href="/produccion/personal">Personal</a><% } %>

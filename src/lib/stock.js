@@ -6,6 +6,7 @@ const ProductoStock = require('../models/ProductoStock');
 const OperacionStock = require('../models/OperacionStock');
 const ListaMaterial = require('../models/ListaMaterial');
 const OrdenVenta = require('../models/OrdenVenta');
+const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
 
 const IDIOMA = { lang: 'es_419' };
 const ESTADOS = {
@@ -248,6 +249,7 @@ async function sincronizarStock() {
     },
   }));
   await guardarLote(Almacen, opsAlmacenes);
+  await reaplicarEntregasProduccion();
 
   return {
     almacenes: porAlmacen.size,
@@ -825,8 +827,83 @@ async function guardarListaMaterial(producto, datos) {
   return bomId;
 }
 
+function redondearStock(valor) {
+  return Math.round((Number(valor) || 0) * 1000) / 1000;
+}
+
+function reservasDe(docs) {
+  const cantidades = new Map();
+  docs.forEach((doc) => {
+    (doc.lineas || []).forEach((linea) => {
+      const id = Number(linea.productoId);
+      const cant = Number(linea.entregada) || 0;
+      if (!id || !cant) return;
+      cantidades.set(id, redondearStock((cantidades.get(id) || 0) + cant));
+    });
+  });
+  return cantidades;
+}
+
+async function descontarExistencia(cantidades) {
+  const ids = [...cantidades.keys()].filter((id) => Math.abs(cantidades.get(id) || 0) > 0.0001);
+  if (!ids.length) return;
+  const productos = await ProductoStock.find({ odooId: { $in: ids } }).select('odooId existencia bases').lean();
+  const ops = [];
+  productos.forEach((producto) => {
+    const cant = cantidades.get(producto.odooId) || 0;
+    if (Math.abs(cant) <= 0.0001) return;
+    const bases = (producto.bases || []).map((base) => ({
+      almacenId: base.almacenId,
+      almacen: base.almacen || '',
+      cantidad: Number(base.cantidad) || 0,
+    }));
+    let existencia;
+    if (bases.length) {
+      if (cant < 0) {
+        const destino = [...bases].sort((a, b) => b.cantidad - a.cantidad)[0];
+        destino.cantidad = redondearStock(destino.cantidad - cant);
+      } else {
+        let falta = cant;
+        const orden = [...bases].sort((a, b) => b.cantidad - a.cantidad);
+        orden.forEach((base) => {
+          if (falta <= 0.0001) return;
+          const toma = Math.min(Math.max(base.cantidad, 0), falta);
+          base.cantidad = redondearStock(base.cantidad - toma);
+          falta = redondearStock(falta - toma);
+        });
+        if (falta > 0.0001) orden[0].cantidad = redondearStock(orden[0].cantidad - falta);
+      }
+      existencia = redondearStock(bases.reduce((suma, base) => suma + base.cantidad, 0));
+    } else {
+      existencia = redondearStock((Number(producto.existencia) || 0) - cant);
+    }
+    ops.push({
+      updateOne: {
+        filter: { odooId: producto.odooId },
+        update: { $set: { existencia, bases } },
+      },
+    });
+  });
+  if (ops.length) await ProductoStock.bulkWrite(ops);
+}
+
+async function aplicarEntregasProduccionPendientes() {
+  const docs = await OrdenAlmacenProduccion.find({ descontado: { $ne: true } }).select('lineas').lean();
+  if (!docs.length) return;
+  await descontarExistencia(reservasDe(docs));
+  await OrdenAlmacenProduccion.updateMany({ _id: { $in: docs.map((doc) => doc._id) } }, { $set: { descontado: true } });
+}
+
+async function reaplicarEntregasProduccion() {
+  const docs = await OrdenAlmacenProduccion.find().select('lineas').lean();
+  if (!docs.length) return;
+  await descontarExistencia(reservasDe(docs));
+  await OrdenAlmacenProduccion.updateMany({ _id: { $in: docs.map((doc) => doc._id) } }, { $set: { descontado: true } });
+}
+
 module.exports = {
   sincronizarStock,
+  aplicarEntregasProduccionPendientes,
   asegurarStock,
   almacenes,
   buscarProductos,

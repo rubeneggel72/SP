@@ -3,9 +3,15 @@
   <div>
     <h1>Lista de materiales</h1>
   </div>
-  <div class="acciones-top generar-compra" id="generar-compra" hidden>
-    <input type="text" id="codigo-orden" maxlength="40" placeholder="Código de la orden" aria-label="Código de la orden">
-    <button class="primario" type="button" id="btn-generar">Generar orden de compra</button>
+  <div class="acciones-top">
+    <div class="generar-compra" id="generar-compra" hidden>
+      <input type="text" id="codigo-orden" maxlength="40" placeholder="Código de la orden" aria-label="Código de la orden">
+      <button class="primario" type="button" id="btn-generar">Pegar en o. compra</button>
+    </div>
+    <div class="acciones-entrega" id="acciones-entrega" hidden>
+      <button class="primario" type="button" id="btn-entrega">Aceptar entrega</button>
+      <button class="primario" type="button" id="btn-devolver">Devolver entrega</button>
+    </div>
   </div>
 </div>
 <p id="generar-estado" class="ayuda" role="status"></p>
@@ -20,57 +26,140 @@
   <div class="tabla-wrap">
     <table class="datos materiales-compra">
       <colgroup>
-        <col style="width:110px">
-        <col style="width:170px">
-        <col style="width:170px">
-        <col style="width:110px">
-        <col style="width:110px">
-        <col style="width:88px">
+        <col style="width:220px">
+        <col style="width:200px">
+        <col class="col-cant" style="width:88px">
         <col style="width:220px">
         <col style="width:460px">
-        <col style="width:52px">
+        <col style="width:110px">
+        <col class="col-cant" style="width:130px">
+        <col class="col-cant" style="width:140px">
+        <col class="col-cant" style="width:120px">
+        <col class="col-cant" style="width:130px">
+        <col class="col-entrega-items" style="width:0">
+        <col style="width:150px">
       </colgroup>
       <thead>
         <tr>
-          <th class="recorte">Nº de origen</th>
-          <th class="recorte">Cliente</th>
-          <th class="recorte">Título</th>
-          <th>Fecha de venta</th>
-          <th>Fecha entrega</th>
-          <th class="num">Cantidad</th>
+          <th>Nº Origen</th>
+          <th>Orden de manufactura</th>
+          <th class="num col-cant">Cantidad</th>
           <th class="recorte">Producto</th>
-          <th>Total</th>
-          <th class="col-check" aria-label="Seleccionar"></th>
+          <th>Compra: Item req. / cant. req.</th>
+          <th class="num" title="Cantidad en existencia">Existencia</th>
+          <th class="num col-cant" title="Cantidad total por entregar a producción en todas las órdenes de fabricación">Para producción</th>
+          <th class="num col-cant" title="Entregado a esta orden (total del ítem en producción)">En producción</th>
+          <th class="num col-cant" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
+          <th class="num col-cant" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
+          <th class="col-entrega-items"></th>
+          <th class="entrega-titulo">Entrega a producción</th>
         </tr>
       </thead>
       <tbody>
         <% if (!filas.length) { %>
           <tr>
-            <td colspan="9" class="vacio"><%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes con lista de materiales.' %></td>
+            <td colspan="12" class="vacio"><%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes de manufactura.' %></td>
           </tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= fila.id %>" title="Doble clic para abrir la orden">
             <td>
-              <span class="recorte"<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.origen || '—' %></span>
+              <div class="origen-pila">
+                <strong><%= fila.origen || '—' %></strong>
+                <span<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span>
+                <span<% if (fila.titulo) { %> title="<%= fila.titulo %>"<% } %>><%= fila.titulo || '—' %></span>
+                <span>Venta <%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></span>
+                <span>Entrega <%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></span>
+              </div>
             </td>
-            <td><span class="recorte"<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span></td>
-            <td><span class="recorte"<% if (fila.titulo) { %> title="<%= fila.titulo %>"<% } %>><%= fila.titulo || '—' %></span></td>
-            <td><%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></td>
-            <td><%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></td>
-            <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+            <td>
+              <div class="origen-pila">
+                <strong<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.referencia || '—' %></strong>
+                <span>F.E.Inicio <%= fila.fechaEstimadaInicio ? formatDia(fila.fechaEstimadaInicio) : '—' %></span>
+                <span>F.E.Fin <%= fila.fechaEstimada ? formatDia(fila.fechaEstimada) : '—' %></span>
+              </div>
+            </td>
+            <td class="num col-cant"><%= formatCantidad(fila.cantidad) %></td>
             <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
             <td>
               <% fila.componentes.forEach(function (linea) { %>
                 <div class="componente-total">
+                  <% if (linea.productoId) { %>
+                    <input class="elige-producto" type="checkbox" data-orden="<%= fila.id %>" data-producto="<%= linea.productoId %>" aria-label="Enviar <%= linea.nombre || 'producto' %> a la orden de compra">
+                    <input class="cant-compra" type="text" inputmode="decimal" hidden value="<%= formatCantidad(linea.porUsar) %>" aria-label="Cantidad a comprar de <%= linea.nombre || 'producto' %>">
+                  <% } %>
                   <span class="luz-stock <%= linea.hayStock ? 'hay' : 'no' %>" title="<%= linea.texto %>" aria-label="<%= linea.texto %>"></span>
                   <span class="nombre"><%= linea.nombre || '—' %></span>
                   <span class="cant"><%= formatCantidad(linea.porUsar) %><% if (linea.unidad) { %> <%= linea.unidad %><% } %></span>
                 </div>
               <% }) %>
             </td>
-            <td class="col-check">
-              <input class="elige-orden" type="checkbox" value="<%= fila.id %>" aria-label="Seleccionar <%= fila.origen || fila.referencia || 'orden' %>">
+            <td class="num">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant"><%= formatCantidad(linea.existencia) %></div>
+              <% }) %>
+            </td>
+            <td class="num col-cant">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant">
+                  <%= formatCantidad(linea.paraProduccion) %>
+                  <% if (linea.ordenesProduccion.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ordenesProduccion.forEach(function (pedido) { %>
+                        <span><b><%= pedido.numero %></b><%= formatCantidad(pedido.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+              <% }) %>
+            </td>
+            <td class="num col-cant">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant"><%= formatCantidad(linea.enProduccion) %> (<%= formatCantidad(linea.enProduccionTotal) %>)</div>
+              <% }) %>
+            </td>
+            <td class="num col-cant">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant">
+                  <%= formatCantidad(linea.sinAprobar) %>
+                  <% if (linea.ocsSinAprobar.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ocsSinAprobar.forEach(function (oc) { %>
+                        <span><b><%= oc.numero %></b><%= formatCantidad(oc.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+              <% }) %>
+            </td>
+            <td class="num col-cant">
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-cant">
+                  <%= formatCantidad(linea.aprobadaSinRecibir) %>
+                  <% if (linea.ocsAprobadas.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ocsAprobadas.forEach(function (oc) { %>
+                        <span><b><%= oc.numero %></b><%= formatCantidad(oc.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+              <% }) %>
+            </td>
+            <td class="entrega-lineas col-entrega-items">
+              <% fila.componentes.forEach(function (linea) { %>
+                <% if (linea.productoId) { %>
+                  <span class="entrega-item">
+                    <input class="elige-entrega-item" type="checkbox" data-orden="<%= fila.id %>" data-producto="<%= linea.productoId %>" aria-label="Incluir <%= linea.nombre || 'producto' %> en la entrega">
+                    <input class="cant-entrega" type="text" inputmode="decimal" value="<%= formatCantidad(linea.entregaDefecto) %>" aria-label="Cantidad a entregar de <%= linea.nombre || 'producto' %>">
+                  </span>
+                <% } else { %>
+                  <span class="componente-cant"></span>
+                <% } %>
+              <% }) %>
+            </td>
+            <td class="entrega-celda">
+              <input class="elige-entrega" type="checkbox" aria-label="Armar entrega a producción de <%= fila.referencia || fila.origen %>">
             </td>
           </tr>
         <% }) %>
@@ -95,28 +184,79 @@
   window.addEventListener('resize', encajar);
 })();
 (function () {
+  const tabla = document.querySelector('table.materiales-compra');
+  if (!tabla) return;
+  const tip = document.createElement('div');
+  tip.className = 'oc-flotante';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  function ocultar() {
+    tip.hidden = true;
+    tip.replaceChildren();
+  }
+  tabla.addEventListener('mouseover', (ev) => {
+    const celda = ev.target.closest('.componente-cant');
+    const lista = celda && celda.querySelector('.oc-tip');
+    if (!lista) {
+      ocultar();
+      return;
+    }
+    tip.innerHTML = lista.innerHTML;
+    tip.hidden = false;
+    const r = celda.getBoundingClientRect();
+    const margen = 8;
+    let left = r.right - tip.offsetWidth;
+    left = Math.max(margen, Math.min(left, window.innerWidth - tip.offsetWidth - margen));
+    let top = r.top - tip.offsetHeight - 6;
+    if (top < margen) top = r.bottom + 6;
+    if (top + tip.offsetHeight > window.innerHeight - margen) top = window.innerHeight - tip.offsetHeight - margen;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  });
+  tabla.addEventListener('mouseleave', ocultar);
+})();
+(function () {
   const barra = document.getElementById('generar-compra');
   const estado = document.getElementById('generar-estado');
   const codigo = document.getElementById('codigo-orden');
   const boton = document.getElementById('btn-generar');
   if (!barra || !codigo || !boton) return;
-  const checks = () => [...document.querySelectorAll('.elige-orden')];
-  const marcadas = () => checks().filter((input) => input.checked).map((input) => input.value);
+  const checks = () => [...document.querySelectorAll('.elige-producto')];
+  const cantidadDe = (input) => input.parentElement.querySelector('.cant-compra');
+  const marcadas = () => checks().filter((input) => input.checked && !input.hidden).map((input) => ({
+    orden: input.dataset.orden,
+    producto: Number(input.dataset.producto),
+    cantidad: (cantidadDe(input) || {}).value || '',
+  }));
   function mostrar() {
     barra.hidden = marcadas().length === 0;
   }
   checks().forEach((input) => {
-    input.addEventListener('change', mostrar);
-    const celda = input.closest('td');
-    if (!celda) return;
-    celda.addEventListener('click', (event) => event.stopPropagation());
-    celda.addEventListener('dblclick', (event) => event.stopPropagation());
+    const cant = cantidadDe(input);
+    const verCantidad = () => {
+      if (!cant) return;
+      cant.hidden = !input.checked;
+    };
+    input.addEventListener('change', () => {
+      verCantidad();
+      mostrar();
+    });
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('dblclick', (event) => event.stopPropagation());
+    if (!cant) return;
+    cant.addEventListener('click', (event) => event.stopPropagation());
+    cant.addEventListener('dblclick', (event) => event.stopPropagation());
   });
   boton.addEventListener('click', async () => {
-    const ordenes = marcadas();
+    const lineas = marcadas();
     const numero = codigo.value.trim();
     estado.classList.remove('error');
-    if (!ordenes.length) return;
+    if (!lineas.length) return;
+    if (lineas.some((linea) => !(Number(String(linea.cantidad).replace(',', '.')) > 0))) {
+      estado.classList.add('error');
+      estado.textContent = 'Escribí la cantidad a comprar.';
+      return;
+    }
     if (!numero) {
       estado.classList.add('error');
       estado.textContent = 'Escribí el código de la orden.';
@@ -128,7 +268,7 @@
       const respuesta = await fetch('/compras/materiales/generar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ codigo: numero, ordenes }),
+        body: JSON.stringify({ codigo: numero, lineas }),
       });
       const datos = await respuesta.json().catch(() => ({}));
       if (!respuesta.ok) {
@@ -136,7 +276,13 @@
         estado.textContent = datos.error || 'No se pudieron cargar los materiales.';
         return;
       }
-      checks().forEach((input) => { input.checked = false; });
+      checks().forEach((input) => {
+        if (!input.checked) return;
+        input.checked = false;
+        input.hidden = true;
+        const cant = cantidadDe(input);
+        if (cant) cant.hidden = true;
+      });
       mostrar();
       estado.textContent = 'Se cargaron los materiales en ' + (datos.numero || numero) + '.';
     } catch (error) {
@@ -146,6 +292,98 @@
       boton.disabled = false;
     }
   });
+})();
+(function () {
+  const tabla = document.querySelector('table.materiales-compra');
+  const acciones = document.getElementById('acciones-entrega');
+  const boton = document.getElementById('btn-entrega');
+  const devolver = document.getElementById('btn-devolver');
+  const estado = document.getElementById('generar-estado');
+  if (!tabla || !acciones || !boton || !devolver || !estado) return;
+  const filasEntrega = () => [...tabla.querySelectorAll('.elige-entrega')];
+  function aplicar() {
+    let activa = false;
+    filasEntrega().forEach((input) => {
+      const tr = input.closest('tr');
+      if (!tr) return;
+      tr.classList.toggle('entregando', input.checked);
+      if (input.checked) activa = true;
+    });
+    tabla.classList.toggle('entrega-activa', activa);
+    acciones.hidden = !activa;
+    window.dispatchEvent(new Event('resize'));
+  }
+  filasEntrega().forEach((input) => {
+    input.addEventListener('change', aplicar);
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('dblclick', (event) => event.stopPropagation());
+  });
+  tabla.querySelectorAll('.elige-entrega-item, .cant-entrega').forEach((input) => {
+    input.addEventListener('click', (event) => event.stopPropagation());
+    input.addEventListener('dblclick', (event) => event.stopPropagation());
+  });
+  async function enviar(url, textos) {
+    const mapa = new Map();
+    tabla.querySelectorAll('tr.entregando .elige-entrega-item:checked').forEach((input) => {
+      const orden = input.dataset.orden;
+      const cant = input.parentElement.querySelector('.cant-entrega');
+      if (!mapa.has(orden)) mapa.set(orden, []);
+      mapa.get(orden).push({ producto: Number(input.dataset.producto), cantidad: cant ? cant.value : '' });
+    });
+    const ordenes = [...mapa.entries()].map(([orden, lineas]) => ({ orden, lineas }));
+    estado.classList.remove('error');
+    if (!ordenes.length) {
+      estado.classList.add('error');
+      estado.textContent = textos.vacio;
+      return;
+    }
+    const cantidades = ordenes.flatMap((orden) => orden.lineas);
+    if (cantidades.some((linea) => !(Number(String(linea.cantidad).replace(',', '.')) > 0))) {
+      estado.classList.add('error');
+      estado.textContent = textos.cantidad;
+      return;
+    }
+    boton.disabled = true;
+    devolver.disabled = true;
+    estado.textContent = '';
+    try {
+      const respuesta = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ ordenes }),
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        estado.classList.add('error');
+        estado.textContent = datos.error || textos.error;
+        return;
+      }
+      filasEntrega().forEach((input) => { input.checked = false; });
+      tabla.querySelectorAll('.elige-entrega-item').forEach((input) => { input.checked = false; });
+      aplicar();
+      estado.textContent = datos.cantidad === 1 ? textos.uno : textos.varios(datos.cantidad);
+    } catch (error) {
+      estado.classList.add('error');
+      estado.textContent = textos.error;
+    } finally {
+      boton.disabled = false;
+      devolver.disabled = false;
+    }
+  }
+  boton.addEventListener('click', () => enviar('/compras/materiales/entrega', {
+    vacio: 'Marcá al menos un producto para la entrega.',
+    cantidad: 'Escribí la cantidad a entregar.',
+    error: 'No se pudo registrar la entrega.',
+    uno: 'Se registró la entrega.',
+    varios: (n) => `Se registraron ${n} entregas.`,
+  }));
+  devolver.addEventListener('click', () => enviar('/compras/materiales/devolucion', {
+    vacio: 'Marcá al menos un producto para la devolución.',
+    cantidad: 'Escribí la cantidad a devolver.',
+    error: 'No se pudo registrar la devolución.',
+    uno: 'Se registró la devolución.',
+    varios: (n) => `Se registraron ${n} devoluciones.`,
+  }));
 })();
 </script>
 <%- include('partials/footer') %>

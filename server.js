@@ -1,6 +1,5 @@
 require('dotenv').config();
 const path = require('path');
-const { spawn } = require('child_process');
 const express = require('express');
 const session = require('express-session');
 const MongoStore = require('connect-mongo');
@@ -121,21 +120,6 @@ app.use((err, req, res, next) => {
   });
 });
 
-function iniciarSys() {
-  const env = { ...process.env, PORT: process.env.SYS_PORT || '5050' };
-  delete env.MONGO_URI;
-  env.SPUTNIK_ORIGIN = `http://127.0.0.1:${PORT}`;
-  env.SPUTNIK_SECRET = process.env.SESSION_SECRET || 'sputnik-dev-secret';
-  const hijo = spawn(process.execPath, ['server.js'], {
-    cwd: path.join(__dirname, 'SYS'),
-    env,
-    stdio: 'inherit',
-  });
-  hijo.on('exit', (code) => {
-    if (code) console.error(`SYS se cerró (${code}).`);
-  });
-}
-
 connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
@@ -161,7 +145,6 @@ connectDB(MONGO_URI)
     app.listen(PORT, () => {
       console.log(`Sputnik listo en http://localhost:${PORT}`);
       vigilarComprasKm();
-      iniciarSys();
     });
   })
   .catch((err) => {

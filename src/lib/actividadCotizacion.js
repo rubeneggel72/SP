@@ -38,7 +38,7 @@ function claveUnica(lineas, armar) {
 function fotoCotizacion(quote) {
   const doc = quote && quote.toObject ? quote.toObject() : (quote || {});
   return {
-    empresa: doc.empresa === 'ec2' ? 'EC2' : 'EC',
+    empresa: doc.empresa === 'ec2' ? 'ECU' : 'EC',
     titulo: doc.titulo || '',
     numero: doc.numero || '',
     cliente: doc.cliente || '',
@@ -204,7 +204,7 @@ async function registrarDiferencias(quoteId, userId, antes, despues, extra = [])
 
 function fotoVenta(orden) {
   return {
-    empresa: orden.empresa === 'ec2' ? 'EC2' : 'EC',
+    empresa: orden.empresa === 'ec2' ? 'ECU' : 'EC',
     cliente: orden.cliente || '',
     titulo: orden.titulo || '',
     referencia: orden.referencia || '',

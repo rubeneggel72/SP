@@ -1,7 +1,7 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>O. Manufactura</h1>
+    <h1>Ordenes de manufactura</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
   </div>
   <form method="post" action="/produccion/actualizar">
@@ -12,35 +12,57 @@
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/produccion/ordenes">
     <input type="search" name="q" value="<%= q %>" placeholder="taperitas+soporte" aria-label="Filtrar órdenes de manufactura">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <% if (verOcultos) { %><input type="hidden" name="ocultos" value="1"><% } %>
+    <% if (col) { %><input type="hidden" name="col" value="<%= col %>"><input type="hidden" name="dir" value="<%= dir %>"><% } %>
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/produccion/ordenes<%= verOcultos ? '?ocultos=1' : '' %>">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
     <table class="datos manufactura">
+      <colgroup>
+        <col style="width:5.5%">
+        <col style="width:11%">
+        <col style="width:7%">
+        <col style="width:7%">
+        <col style="width:6%">
+        <col style="width:5.5%">
+        <col style="width:8%">
+        <col style="width:8%">
+        <col style="width:7%">
+        <col style="width:4.5%">
+        <col style="width:4%">
+        <col style="width:5%">
+        <col style="width:4.5%">
+        <col style="width:7%">
+        <col style="width:7%">
+        <col style="width:3%">
+      </colgroup>
       <thead>
         <tr>
-          <th class="recorte">Nº de origen</th>
-          <th class="recorte">Cliente</th>
-          <th class="recorte">Título</th>
-          <th>Fecha de venta</th>
-          <th>Fecha entrega</th>
-          <th class="recorte">Referencia</th>
-          <th>Estado</th>
-          <th class="num">Costo mano de obra</th>
-          <th class="num">Cantidad</th>
-          <th class="recorte">Producto</th>
-          <th>Equipo</th>
-          <th class="recorte">Responsable</th>
-          <th class="recorte">Lista de materiales</th>
-          <th class="ocultar">Ocultar</th>
+          <th class="ordenable recorte<%= col === 'origen' ? ' activa' : '' %>"><a href="<%= hrefColumna('origen') %>">Nº Orden<i><%= col === 'origen' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'cliente' ? ' activa' : '' %>"><a href="<%= hrefColumna('cliente') %>">Cliente<i><%= col === 'cliente' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'venta' ? ' activa' : '' %>"><a href="<%= hrefColumna('venta') %>">F. venta<i><%= col === 'venta' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'entrega' ? ' activa' : '' %>"><a href="<%= hrefColumna('entrega') %>">F. entrega<i><%= col === 'entrega' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'producto' ? ' activa' : '' %>"><a href="<%= hrefColumna('producto') %>">Producto<i><%= col === 'producto' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'titulo' ? ' activa' : '' %>"><a href="<%= hrefColumna('titulo') %>">Título<i><%= col === 'titulo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'inicio' ? ' activa' : '' %>"><a href="<%= hrefColumna('inicio') %>" title="Fecha estimada de inicio">F.E.Inicio<i><%= col === 'inicio' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estimada' ? ' activa' : '' %>"><a href="<%= hrefColumna('estimada') %>" title="Fecha estimada de fin">F.E.Fin<i><%= col === 'estimada' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'referencia' ? ' activa' : '' %>"><a href="<%= hrefColumna('referencia') %>">Referencia<i><%= col === 'referencia' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="num ordenable<%= col === 'costo' ? ' activa' : '' %>"><a href="<%= hrefColumna('costo') %>">Costo MO<i><%= col === 'costo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="cant ordenable<%= col === 'cantidad' ? ' activa' : '' %>"><a href="<%= hrefColumna('cantidad') %>">Cant.<i><%= col === 'cantidad' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'equipo' ? ' activa' : '' %>"><a href="<%= hrefColumna('equipo') %>">Equipo<i><%= col === 'equipo' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'responsable' ? ' activa' : '' %>"><a href="<%= hrefColumna('responsable') %>">Responsable<i><%= col === 'responsable' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'lista' ? ' activa' : '' %>"><a href="<%= hrefColumna('lista') %>">Lista de materiales<i><%= col === 'lista' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ocultar ordenable<%= col === 'oculto' ? ' activa' : '' %>"><a href="<%= hrefColumna('oculto') %>">Ocultar<i><%= col === 'oculto' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
         </tr>
       </thead>
       <tbody>
         <% if (!ordenes.length) { %>
           <tr>
-            <td colspan="14" class="vacio">
+            <td colspan="16" class="vacio">
               <%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes. Usá Actualizar para traerlas desde Odoo.' %>
             </td>
           </tr>
@@ -49,20 +71,22 @@
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>" title="Doble clic para abrir">
             <td><span class="recorte"<% if (orden.origen) { %> title="<%= orden.origen %>"<% } %>><%= orden.origen || '—' %></span></td>
             <td><span class="recorte"<% if (orden.cliente) { %> title="<%= orden.cliente %>"<% } %>><%= orden.cliente || '—' %></span></td>
-            <td><span class="recorte"<% if (orden.titulo) { %> title="<%= orden.titulo %>"<% } %>><%= orden.titulo || '—' %></span></td>
             <td><%= orden.fechaVenta ? formatDia(orden.fechaVenta) : '—' %></td>
             <td><%= orden.fechaEntrega ? formatDia(orden.fechaEntrega) : '—' %></td>
+            <td><span class="recorte"<% if (orden.producto) { %> title="<%= orden.producto %>"<% } %>><%= orden.producto || '—' %></span></td>
+            <td><span class="recorte"<% if (orden.titulo) { %> title="<%= orden.titulo %>"<% } %>><%= orden.titulo || '—' %></span></td>
+            <td class="fecha-estim"><input class="fecha-estim" type="date" value="<%= orden.fechaEstimadaInicioInput %>" aria-label="Fecha estimada de inicio de <%= orden.referencia || 'la orden' %>" data-campo="inicio" data-guardar="/produccion/ordenes/<%= orden._id %>/fecha-estimada"></td>
+            <td class="fecha-estim"><input class="fecha-estim" type="date" value="<%= orden.fechaEstimadaInput %>" aria-label="Fecha estimada de fin de <%= orden.referencia || 'la orden' %>" data-campo="fin" data-guardar="/produccion/ordenes/<%= orden._id %>/fecha-estimada"></td>
             <td><span class="recorte"<% if (orden.referencia) { %> title="<%= orden.referencia %>"<% } %>><%= orden.referencia || '—' %></span></td>
             <td>
               <% if (orden.estadoActual) { %>
                 <% const estado = estadosProduccion.find(function (item) { return item.id === orden.estadoActual; }); %>
-                <span class="estado-prod <%= orden.estadoActual %>"><%= estado ? estado.etiqueta : orden.estadoActual %></span>
+                <span class="estado-prod <%= orden.estadoActual %>" title="<%= estado ? estado.etiqueta : orden.estadoActual %>"><%= estado ? estado.etiqueta : orden.estadoActual %></span>
               <% } else { %>—<% } %>
             </td>
             <td class="num"<% if (orden.horasManoObra) { %> title="<%= orden.horasManoObra %> h"<% } %>><%= orden.costoManoObra == null ? '—' : formatPrecio(orden.costoManoObra) %></td>
-            <td class="num"><%= formatCantidad(orden.cantidad) %></td>
-            <td><span class="recorte"<% if (orden.producto) { %> title="<%= orden.producto %>"<% } %>><%= orden.producto || '—' %></span></td>
-            <td><%= orden.equipo ? 'Sí' : 'No' %></td>
+            <td class="cant"><%= formatCantidad(orden.cantidad) %></td>
+            <td class="equipo"><%= orden.equipo ? 'Sí' : 'No' %></td>
             <td><span class="recorte"<% if (orden.responsable) { %> title="<%= orden.responsable %>"<% } %>><%= orden.responsable || '—' %></span></td>
             <td>
               <% if (orden.urlLista && orden.listaMateriales) { %>
@@ -75,7 +99,9 @@
               <form method="post" action="/produccion/ordenes/<%= orden._id %>/ocultar">
                 <input type="hidden" name="q" value="<%= q %>">
                 <input type="hidden" name="page" value="<%= pagina %>">
+                <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
                 <% if (verOcultos) { %><input type="hidden" name="ocultos" value="1"><% } %>
+                <% if (col) { %><input type="hidden" name="col" value="<%= col %>"><input type="hidden" name="dir" value="<%= dir %>"><% } %>
                 <input type="checkbox" name="oculto" value="1" <%= orden.oculto ? 'checked' : '' %> onchange="this.form.submit()" aria-label="Ocultar <%= orden.referencia || 'la orden' %>" title="Ocultar esta orden">
               </form>
             </td>
@@ -86,6 +112,8 @@
   </div>
   <form class="ver-ocultos" method="get" action="/produccion/ordenes">
     <input type="hidden" name="q" value="<%= q %>">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+    <% if (col) { %><input type="hidden" name="col" value="<%= col %>"><input type="hidden" name="dir" value="<%= dir %>"><% } %>
     <label>
       <input type="checkbox" name="ocultos" value="1" <%= verOcultos ? 'checked' : '' %> onchange="this.form.submit()">
       Visualizar ocultos
@@ -95,5 +123,31 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=11"></script>
+<script src="/js/ordenes.js?v=17"></script>
+<script>
+document.querySelectorAll('input.fecha-estim').forEach((input) => {
+  input.addEventListener('pointerdown', (event) => event.stopPropagation());
+  input.addEventListener('change', () => {
+    const anterior = input.defaultValue;
+    input.disabled = true;
+    input.classList.remove('fecha-ok', 'fecha-error');
+    fetch(input.dataset.guardar, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ campo: input.dataset.campo, fecha: input.value }),
+    }).then((res) => res.json().then((data) => {
+      if (!res.ok) throw new Error((data && data.error) || 'No se pudo guardar la fecha.');
+      input.value = data.fecha || '';
+      input.defaultValue = input.value;
+      input.classList.add('fecha-ok');
+    })).catch((err) => {
+      input.value = anterior;
+      input.classList.add('fecha-error');
+      input.title = err.message || 'No se pudo guardar la fecha.';
+    }).finally(() => {
+      input.disabled = false;
+    });
+  });
+});
+</script>
 <%- include('partials/footer') %>

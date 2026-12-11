@@ -31,10 +31,10 @@
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/cotizaciones/<%= c._id %>" aria-label="Abrir <%= c.titulo || 'cotización' %>">
             <td class="logo-col">
               <% const empresa = c.empresa === 'ec2' ? 'ec2' : 'ec'; %>
-              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'EC2' : 'EC' %>">
+              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'ECU' : 'EC' %>">
                 <% if (empresa === 'ec2') { %>
-                  <img src="/logo-ec2.png" alt="EC2">
-                  <span class="logo-empresa-texto">EC2</span>
+                  <img src="/logo-ecu.png?v=2" alt="ECU">
+                  <span class="logo-empresa-texto">ECU</span>
                 <% } else { %>
                   <img src="/logo-ec-oscuro.png" alt="EC">
                 <% } %>

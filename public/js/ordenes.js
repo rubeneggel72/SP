@@ -31,6 +31,7 @@ if (document.body.classList.contains('lista-fit')) {
     };
 
     td.addEventListener('pointerdown', (event) => {
+      if (event.target.closest('input, button, a, select, form')) return;
       if (event.button != null && event.button !== 0) return;
       const texto = (campo.textContent || '').replace(/\s+/g, ' ').trim();
       if (!texto || texto === '—') return;
@@ -196,4 +197,26 @@ document.querySelectorAll('button.nota-ver').forEach((boton) => {
     visible.searchParams.delete('page');
     history.replaceState(null, '', `${visible.pathname}?${visible.searchParams}`);
   });
+})();
+
+(function () {
+  const tablas = [...document.querySelectorAll('.tabla-panel > .tabla-wrap > table.datos')].filter((tabla) => (
+    !tabla.classList.contains('compras') && !tabla.classList.contains('materiales-compra')
+  ));
+  if (!tablas.length) return;
+  function encajar(tabla) {
+    const wrap = tabla.parentElement;
+    if (!wrap) return;
+    wrap.style.overflow = 'hidden';
+    tabla.style.zoom = '1';
+    const ancho = tabla.offsetWidth;
+    const alto = tabla.offsetHeight;
+    const dw = wrap.clientWidth;
+    const dh = wrap.clientHeight;
+    if (!ancho || !alto || dw <= 0 || dh <= 0) return;
+    tabla.style.zoom = String(Math.min(1, (dw - 2) / ancho, (dh - 2) / alto));
+  }
+  function todas() { tablas.forEach(encajar); }
+  todas();
+  window.addEventListener('resize', todas);
 })();

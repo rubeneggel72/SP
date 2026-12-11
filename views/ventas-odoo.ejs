@@ -56,10 +56,10 @@
           <tr class="abre <%= venta.esCotizacion ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= venta.id %>" title="Doble clic para abrir" data-vendedor="<%= venta.vendedor %>" data-numero="<%= venta.numero %>" data-cliente="<%= venta.cliente %>" data-titulo="<%= venta.titulo %>" data-fecha="<%= venta.fechaMs || '' %>" data-entrega="<%= venta.entregaMs || '' %>" data-total="<%= venta.total == null ? '' : venta.total %>" data-estado="<%= venta.estadoEtiqueta %>">
             <td class="logo-col">
               <% const empresa = venta.empresa === 'ec2' ? 'ec2' : 'ec'; %>
-              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'EC2' : 'EC' %>">
+              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'ECU' : 'EC' %>">
                 <% if (empresa === 'ec2') { %>
-                  <img src="/logo-ec2.png" alt="EC2">
-                  <span class="logo-empresa-texto">EC2</span>
+                  <img src="/logo-ecu.png?v=2" alt="ECU">
+                  <span class="logo-empresa-texto">ECU</span>
                 <% } else { %>
                   <img src="/logo-ec-oscuro.png" alt="EC">
                 <% } %>
@@ -88,7 +88,7 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=16"></script>
+<script src="/js/ordenes.js?v=17"></script>
 <script>
   document.querySelectorAll('.logo-empresa.ec2 img').forEach(function (img) {
     img.addEventListener('error', function () { img.remove(); });

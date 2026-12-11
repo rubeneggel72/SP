@@ -69,6 +69,8 @@ const ordenSchema = new mongoose.Schema(
     titulo: { type: String, default: '' },
     fechaVenta: { type: Date, default: null },
     fechaEntrega: { type: Date, default: null },
+    fechaEstimadaInicio: { type: Date, default: null },
+    fechaEstimada: { type: Date, default: null },
     fechaCreacion: { type: Date, default: null },
     vendedor: { type: String, default: '' },
     textoFold: { type: String, default: '' },

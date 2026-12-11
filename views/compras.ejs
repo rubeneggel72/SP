@@ -71,10 +71,10 @@
           <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturas %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
             <td class="logo-col">
               <% const empresa = compra.empresa === 'ec2' ? 'ec2' : 'ec'; %>
-              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'EC2' : 'EC' %>">
+              <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'ECU' : 'EC' %>">
                 <% if (empresa === 'ec2') { %>
-                  <img src="/logo-ec2.png" alt="EC2">
-                  <span class="logo-empresa-texto">EC2</span>
+                  <img src="/logo-ecu.png?v=2" alt="ECU">
+                  <span class="logo-empresa-texto">ECU</span>
                 <% } else { %>
                   <img src="/logo-ec-oscuro.png" alt="EC">
                 <% } %>
@@ -123,7 +123,7 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=15"></script>
+<script src="/js/ordenes.js?v=17"></script>
 <script>
 (function () {
   const wrap = document.querySelector('.tabla-wrap');

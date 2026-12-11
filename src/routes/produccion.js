@@ -8,7 +8,8 @@ const Corte = require('../models/Corte');
 const Documento = require('../models/Documento');
 const User = require('../models/User');
 const Notificacion = require('../models/Notificacion');
-const { requireProduccionNav } = require('../middleware/auth');
+const { requireProduccionNav, requireAlgunaSeccion } = require('../middleware/auth');
+const { veSeccion } = require('../lib/navVisibilidad');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
@@ -92,6 +93,26 @@ function mismaRecibida(a, b) {
   return Math.abs(Number(a) - Number(b)) < 0.0005;
 }
 
+function diasDeAtraso(inicio) {
+  const desde = diaIso(inicio);
+  const hoy = diaIso(new Date());
+  if (!desde || !hoy) return null;
+  const [anio, mes, dia] = desde.split('-').map(Number);
+  const [anioHoy, mesHoy, diaHoy] = hoy.split('-').map(Number);
+  return Math.round((Date.UTC(anioHoy, mesHoy - 1, diaHoy) - Date.UTC(anio, mes - 1, dia)) / 86400000);
+}
+
+function signoReclamo(corte) {
+  const pedida = Number(corte.cantidad == null ? 1 : corte.cantidad);
+  const recibida = Number(corte.cantidadRecibida);
+  if (corte.cantidadRecibida == null || !Number.isFinite(recibida) || !(recibida + 0.0005 < pedida)) return '';
+  const dias = diasDeAtraso(corte.orden && corte.orden.fechaEstimadaInicio);
+  if (dias == null || dias < 0) return '';
+  if (dias >= 15) return '!!!';
+  if (dias >= 6) return '!!';
+  return '!';
+}
+
 function pintar(corte) {
   const pedida = Number(corte.cantidad == null ? 1 : corte.cantidad);
   if (corte.cantidadRecibida == null || !Number.isFinite(Number(corte.cantidadRecibida))) {
@@ -102,6 +123,11 @@ function pintar(corte) {
   if (corte.confirmada === true) corte.confirmadaClase = 'bien';
   else if (corte.confirmada === false) corte.confirmadaClase = 'mal';
   else corte.confirmadaClase = '';
+  const esperada = diaIso(corte.fechaEsperada);
+  const inicio = diaIso(corte.orden && corte.orden.fechaEstimadaInicio);
+  corte.esperadaTardia = Boolean(esperada && inicio && esperada > inicio);
+  corte.reclamoDias = diasDeAtraso(corte.orden && corte.orden.fechaEstimadaInicio);
+  corte.reclamo = signoReclamo(corte);
 }
 
 async function aplicarRecibidas(cortes, ordenFija) {
@@ -355,8 +381,10 @@ async function mostrarOrden(res, orden, extra) {
   const cortes = await Corte.find({ orden: orden._id }).sort({ numero: 1 }).lean();
   const documentos = await Documento.find({ orden: orden._id }).sort({ numero: 1 }).lean();
   const usuario = res.req.session && res.req.session.user;
+  const sector = sectorDe(res.req);
+  const permisos = permisosSector(usuario, sector);
   documentos.forEach((doc) => {
-    doc.puedeCambiar = puedeCambiarDocumento(usuario, doc);
+    doc.puedeCambiar = permisos.agregarDocumentos && puedeCambiarDocumento(usuario, doc);
   });
   await aplicarRecibidas(cortes, orden);
   await asignarUrlCompra(cortes);
@@ -402,14 +430,21 @@ async function mostrarOrden(res, orden, extra) {
   }
   res.render('orden', {
     title: orden.referencia || 'Orden de manufactura',
-    seccion: 'produccion',
-    orden: { ...orden, urlLista: urlBom(orden.bomId) },
+    seccion: sector,
+    desde: sector === 'produccion' ? '' : sector,
+    permisos,
+    orden: {
+      ...orden,
+      urlLista: urlBom(orden.bomId),
+      fechaEstimadaInicioInput: diaIso(orden.fechaEstimadaInicio),
+      fechaEstimadaInput: diaIso(orden.fechaEstimada),
+    },
     cortes,
     documentos,
     estadosProduccion: ESTADOS_PRODUCCION,
     historialProduccion: historial,
     personalHoras,
-    puedeEstado: !!usuario && (usuario.nivel === 'produccion' || esAdministrador(usuario)),
+    puedeEstado: permisos.editarEstado,
     borrador: extra && extra.borrador,
     listasProducto,
     listaVista,
@@ -1137,15 +1172,149 @@ router.post('/produccion/actualizar', requireProduccionNav, asyncRoute(async (re
   }
 }));
 
+const COLUMNAS_ORDEN = new Set([
+  'origen', 'cliente', 'producto', 'titulo', 'venta', 'entrega', 'inicio', 'estimada', 'referencia',
+  'estado', 'costo', 'cantidad', 'equipo', 'responsable', 'lista', 'oculto',
+]);
+
+function diaIso(fecha) {
+  if (!fecha) return '';
+  const texto = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(fecha);
+  return /^\d{4}-\d{2}-\d{2}$/.test(texto) ? texto : '';
+}
+
+function leerFechaEstimada(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return null;
+  const partes = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return false;
+  const anio = Number(partes[1]);
+  const mes = Number(partes[2]);
+  const dia = Number(partes[3]);
+  const fecha = new Date(Date.UTC(anio, mes - 1, dia, 15, 0, 0));
+  if (fecha.getUTCFullYear() !== anio || fecha.getUTCMonth() !== mes - 1 || fecha.getUTCDate() !== dia) return false;
+  return fecha;
+}
+
+function ambitoManufactura(valor) {
+  const ambito = String(valor || '');
+  return ambito === 'compras' || ambito === 'ingenieria' ? ambito : '';
+}
+
+function sectorDe(req) {
+  return ambitoManufactura((req.body && req.body.desde) || (req.query && req.query.desde)) || 'produccion';
+}
+
+function permisosSector(user, sector) {
+  const produccion = sector === 'produccion' && veSeccion(user, 'manufactura');
+  const ingenieria = sector === 'ingenieria' && veSeccion(user, 'ingenieria');
+  return {
+    sector,
+    editarFechas: produccion,
+    editarEstado: produccion,
+    ocultar: produccion,
+    editarMateriales: produccion,
+    agregarCortes: produccion || ingenieria,
+    agregarDocumentos: produccion || ingenieria,
+    editarCortes: produccion || ingenieria,
+    editarDetalleCorte: sector === 'compras' && veSeccion(user, 'compras'),
+  };
+}
+
+function consultaSector(sector) {
+  return sector === 'compras' || sector === 'ingenieria' ? `?desde=${sector}` : '';
+}
+
+function urlOrden(id, sector) {
+  return `/produccion/ordenes/${id}${consultaSector(sector)}`;
+}
+
+function urlCorte(ordenId, corteId, sector) {
+  return `/produccion/ordenes/${ordenId}/cortes/${corteId}${consultaSector(sector)}`;
+}
+
+function urlListadoCortes(sector) {
+  return `/produccion/cortes${consultaSector(sector)}`;
+}
+
+function rechazarDetalleCorte(req, res) {
+  const permisos = permisosSector(req.session.user, sectorDe(req));
+  if (permisos.editarDetalleCorte) return null;
+  const mensaje = 'Solo Compras puede abrir o modificar el detalle de un corte.';
+  if (String(req.get('Accept') || '').includes('application/json')) {
+    return res.status(403).json({ error: mensaje });
+  }
+  avisar(req, 'error', mensaje);
+  return res.redirect(urlListadoCortes(permisos.sector));
+}
+
+function exigirSector(req, res, flag, mensaje) {
+  const permisos = permisosSector(req.session.user, sectorDe(req));
+  if (permisos[flag]) return null;
+  const json = String(req.get('Accept') || '').includes('application/json');
+  if (json) return res.status(403).json({ error: mensaje });
+  avisar(req, 'error', mensaje);
+  const id = req.params && req.params.id;
+  const volver = id && mongoose.isValidObjectId(id)
+    ? urlOrden(id, permisos.sector)
+    : `/produccion/ordenes${consultaSector(permisos.sector)}`;
+  return res.redirect(volver);
+}
+
 function volverOrdenes(req) {
   const params = new URLSearchParams();
+  const ambito = ambitoManufactura(req.body.desde || req.query.desde);
+  if (ambito) params.set('desde', ambito);
   const q = String(req.body.q || req.query.q || '');
   if (q) params.set('q', q);
   const pagina = pageNum(req.body.page || req.query.page);
   if (pagina > 1) params.set('page', String(pagina));
   if (String(req.body.ocultos || req.query.ocultos || '') === '1') params.set('ocultos', '1');
+  const col = COLUMNAS_ORDEN.has(req.body.col) ? req.body.col : '';
+  if (col) {
+    params.set('col', col);
+    params.set('dir', req.body.dir === 'desc' ? 'desc' : 'asc');
+  }
   const consulta = params.toString();
   return `/produccion/ordenes${consulta ? `?${consulta}` : ''}`;
+}
+
+function compararOrdenes(col, dir) {
+  const leer = {
+    origen: (orden) => orden.origen,
+    cliente: (orden) => orden.cliente,
+    producto: (orden) => orden.producto,
+    titulo: (orden) => orden.titulo,
+    venta: (orden) => (orden.fechaVenta ? new Date(orden.fechaVenta).getTime() : null),
+    entrega: (orden) => (orden.fechaEntrega ? new Date(orden.fechaEntrega).getTime() : null),
+    inicio: (orden) => (orden.fechaEstimadaInicio ? new Date(orden.fechaEstimadaInicio).getTime() : null),
+    estimada: (orden) => (orden.fechaEstimada ? new Date(orden.fechaEstimada).getTime() : null),
+    referencia: (orden) => orden.referencia,
+    estado: (orden) => orden.estadoEtiqueta,
+    costo: (orden) => (orden.costoManoObra == null ? null : orden.costoManoObra),
+    cantidad: (orden) => Number(orden.cantidad) || 0,
+    equipo: (orden) => (orden.equipo ? 'Sí' : 'No'),
+    responsable: (orden) => orden.responsable,
+    lista: (orden) => orden.listaMateriales,
+    oculto: (orden) => (orden.oculto ? 'Sí' : 'No'),
+  }[col];
+  const signo = dir === 'desc' ? -1 : 1;
+  return (a, b) => {
+    const va = leer(a);
+    const vb = leer(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * signo;
+    return String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true }) * signo;
+  };
 }
 
 const ORDEN_VENTAS = {
@@ -1290,58 +1459,88 @@ router.get('/produccion/ventas', requireProduccionNav, asyncRoute(async (req, re
   });
 }));
 
-router.get('/produccion/ordenes', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
+  const ambito = ambitoManufactura(req.query.desde);
   const verOcultos = String(req.query.ocultos || '') === '1';
+  const col = COLUMNAS_ORDEN.has(req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
   const filtro = filtroOrdenes(q);
   if (!verOcultos) filtro.oculto = { $ne: true };
-  const total = await OrdenManufactura.countDocuments(filtro);
+  const todas = await OrdenManufactura.find(filtro).lean();
+  const total = todas.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const ordenes = await OrdenManufactura.find(filtro)
-    .sort({ referencia: -1, odooId: -1 })
-    .skip((pagina - 1) * PAGE_SIZE)
-    .limit(PAGE_SIZE)
-    .lean();
-  ordenes.forEach((orden) => {
+  const etiquetas = new Map(ESTADOS_PRODUCCION.map((estado) => [estado.id, estado.etiqueta]));
+  todas.forEach((orden) => {
     orden.urlLista = urlBom(orden.bomId);
     const ultimo = historialProduccion(orden)[0];
     orden.estadoActual = ultimo ? ultimo.estado : '';
+    orden.estadoEtiqueta = etiquetas.get(orden.estadoActual) || orden.estadoActual || '';
   });
-  const costos = await costosDeOrdenes(ordenes.map((orden) => orden._id));
-  ordenes.forEach((orden) => {
+  const costos = await costosDeOrdenes(todas.map((orden) => orden._id));
+  todas.forEach((orden) => {
     const dato = costos.get(String(orden._id));
     orden.horasManoObra = dato ? dato.horas : 0;
     orden.costoManoObra = dato && (dato.horas || dato.costo) ? dato.costo : null;
   });
+  if (col) todas.sort(compararOrdenes(col, dir));
+  else todas.sort((a, b) => String(b.referencia).localeCompare(String(a.referencia), 'es', { numeric: true }));
+  const ordenes = todas.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  ordenes.forEach((orden) => {
+    orden.fechaEstimadaInicioInput = diaIso(orden.fechaEstimadaInicio);
+    orden.fechaEstimadaInput = diaIso(orden.fechaEstimada);
+  });
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (ambito) params.set('desde', ambito);
+    if (q) params.set('q', q);
+    if (verOcultos) params.set('ocultos', '1');
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/produccion/ordenes?${params}`;
+  };
+  const extra = {};
+  if (ambito) extra.desde = ambito;
+  if (verOcultos) extra.ocultos = '1';
+  if (col) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  const limpiar = new URLSearchParams();
+  if (ambito) limpiar.set('desde', ambito);
+  if (verOcultos) limpiar.set('ocultos', '1');
   res.render('ordenes', {
-    title: 'O. Manufactura',
-    seccion: 'produccion',
+    title: 'Ordenes de manufactura',
+    seccion: ambito || 'produccion',
+    desde: ambito,
+    permisos: permisosSector(req.session.user, ambito || 'produccion'),
     ordenes,
     q,
+    col,
+    dir,
     verOcultos,
     total,
     pagina,
     paginas,
-    paginacion: paginar(pagina, paginas, q, verOcultos ? { ocultos: '1' } : null),
+    hrefColumna,
+    paginacion: paginar(pagina, paginas, q, extra),
+    hrefLimpiar: `/produccion/ordenes${limpiar.toString() ? `?${limpiar}` : ''}`,
     estadosProduccion: ESTADOS_PRODUCCION,
     claseCuerpo: 'lista-fit',
   });
 }));
 
-router.post('/produccion/ordenes/:id/estado', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/estado', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
-  const usuario = req.session.user;
-  if (!usuario || (usuario.nivel !== 'produccion' && !esAdministrador(usuario))) {
-    avisar(req, 'error', 'Solo Producción o un administrador puede agregar un estado.');
-    return res.redirect(`/produccion/ordenes/${req.params.id}`);
-  }
+  const rechazo = exigirSector(req, res, 'editarEstado', 'Solo Producción puede cambiar el estado.');
+  if (rechazo) return rechazo;
   const estado = IDS_ESTADO.has(req.body.estado) ? req.body.estado : '';
   if (!estado) {
     avisar(req, 'error', 'Elegí un estado de producción.');
-    return res.redirect(`/produccion/ordenes/${req.params.id}`);
+    return res.redirect(urlOrden(req.params.id, sectorDe(req)));
   }
   const autor = req.session.user || {};
   const resultado = await OrdenManufactura.updateOne(
@@ -1362,13 +1561,15 @@ router.post('/produccion/ordenes/:id/estado', requireProduccionNav, asyncRoute(a
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
   avisar(req, 'ok', 'Se agregó el estado de producción.');
-  return res.redirect(`/produccion/ordenes/${req.params.id}`);
+  return res.redirect(urlOrden(req.params.id, sectorDe(req)));
 }));
 
-router.post('/produccion/ordenes/:id/ocultar', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/ocultar', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
+  const rechazo = exigirSector(req, res, 'ocultar', 'Solo Producción puede ocultar una orden.');
+  if (rechazo) return rechazo;
   const resultado = await OrdenManufactura.updateOne(
     { _id: req.params.id },
     { $set: { oculto: req.body.oculto === '1' } }
@@ -1502,7 +1703,7 @@ async function asignarUrlOrigen(cortes) {
   }
 }
 
-router.get('/produccion/cortes', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/cortes', requireAlgunaSeccion(['cortes', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   await completarTextosPendientes();
   const vinculados = await Corte.find({ ordenCompra: { $nin: ['', null] } }).populate('orden').lean();
   if (vinculados.length) await aplicarRecibidas(vinculados);
@@ -1540,25 +1741,44 @@ router.get('/produccion/cortes', requireProduccionNav, asyncRoute(async (req, re
   cortes.forEach(pintar);
   await asignarUrlCompra(cortes);
   await asignarUrlOrigen(cortes);
+  const ambito = ambitoManufactura(req.query.desde);
+  const sector = ambito || 'produccion';
+  const permisos = permisosSector(req.session.user, sector);
   const hrefColumna = (clave) => {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
+    if (ambito) params.set('desde', ambito);
     params.set('col', clave);
     params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
     return `/produccion/cortes?${params}`;
   };
+  const extra = {};
+  if (ambito) extra.desde = ambito;
+  if (col) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  const limpiar = new URLSearchParams();
+  if (ambito) limpiar.set('desde', ambito);
+  if (col) {
+    limpiar.set('col', col);
+    limpiar.set('dir', dir);
+  }
   res.render('cortes', {
-    title: 'Cortes',
-    seccion: 'produccion',
+    title: 'Listado de cortes',
+    seccion: sector,
+    desde: ambito,
+    puedeEditar: permisos.editarDetalleCorte,
     cortes,
     q,
     col,
     dir,
     hrefColumna,
+    hrefLimpiar: `/produccion/cortes${limpiar.toString() ? `?${limpiar}` : ''}`,
     total,
     pagina,
     paginas,
-    paginacion: paginar(pagina, paginas, q, col ? { col, dir } : null),
+    paginacion: paginar(pagina, paginas, q, Object.keys(extra).length ? extra : null),
     corteMarcado: mongoose.isValidObjectId(req.query.corte) ? String(req.query.corte) : '',
   });
 }));
@@ -1634,7 +1854,41 @@ router.get('/produccion/ordenes/productos', requireProduccionNav, asyncRoute(asy
   })));
 }));
 
-router.get('/produccion/ordenes/:id', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/fecha-estimada', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  const rechazo = exigirSector(req, res, 'editarFechas', 'Solo Producción puede cambiar las fechas.');
+  if (rechazo) return rechazo;
+  const json = String(req.get('Accept') || '').includes('application/json');
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    if (json) return res.status(404).json({ error: 'La orden no existe.' });
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).select('_id').lean();
+  if (!orden) {
+    if (json) return res.status(404).json({ error: 'La orden no existe.' });
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const campo = req.body.campo === 'inicio' ? 'fechaEstimadaInicio' : 'fechaEstimada';
+  const nombre = campo === 'fechaEstimadaInicio' ? 'inicio' : 'fin';
+  if (req.body.campo && req.body.campo !== 'inicio' && req.body.campo !== 'fin') {
+    const mensaje = 'La fecha estimada no es válida.';
+    if (json) return res.status(400).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+    return res.redirect(urlOrden(orden._id, sectorDe(req)));
+  }
+  const fecha = leerFechaEstimada(req.body.fecha);
+  if (fecha === false) {
+    const mensaje = 'La fecha estimada no es válida.';
+    if (json) return res.status(400).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+    return res.redirect(urlOrden(orden._id, sectorDe(req)));
+  }
+  await OrdenManufactura.updateOne({ _id: orden._id }, { $set: { [campo]: fecha } });
+  if (json) return res.json({ ok: true, fecha: diaIso(fecha) });
+  avisar(req, 'ok', fecha ? `Se guardó la fecha estimada de ${nombre}.` : `Se borró la fecha estimada de ${nombre}.`);
+  return res.redirect(urlOrden(orden._id, sectorDe(req)));
+}));
+
+router.get('/produccion/ordenes/:id', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1645,7 +1899,7 @@ router.get('/produccion/ordenes/:id', requireProduccionNav, asyncRoute(async (re
   return mostrarOrden(res, orden);
 }));
 
-router.post('/produccion/ordenes/:id/lista', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/lista', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1653,7 +1907,9 @@ router.post('/produccion/ordenes/:id/lista', requireProduccionNav, asyncRoute(as
   if (!orden) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
-  const volver = `/produccion/ordenes/${orden._id}`;
+  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción puede modificar la lista de materiales.');
+  if (rechazo) return rechazo;
+  const volver = urlOrden(orden._id, sectorDe(req));
   const listaId = Number(req.body.listaId) || null;
   if (!listaId) {
     await OrdenManufactura.updateOne({ _id: orden._id }, { $unset: { listaElegidaId: '' } });
@@ -1673,7 +1929,9 @@ router.post('/produccion/ordenes/:id/lista', requireProduccionNav, asyncRoute(as
   return res.redirect(volver);
 }));
 
-router.post('/produccion/ordenes/:id/lista/lineas', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/lista/lineas', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción puede modificar la lista de materiales.');
+  if (rechazo) return rechazo;
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ error: 'La orden no existe.' });
   }
@@ -1730,7 +1988,10 @@ router.post('/produccion/ordenes/:id/lista/lineas', requireProduccionNav, asyncR
   }
 }));
 
-router.post('/produccion/ordenes/:id/cortes', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  const rechazo = exigirSector(req, res, 'agregarCortes', 'Solo Ingeniería o Producción puede agregar cortes.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1744,7 +2005,8 @@ router.post('/produccion/ordenes/:id/cortes', requireProduccionNav, asyncRoute(a
     res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
     return res.render('agregar-corte', {
       title: 'Agregar corte',
-      seccion: 'produccion',
+      seccion: sector,
+      desde: sector === 'produccion' ? '' : sector,
       orden,
       borrador: form,
     });
@@ -1772,7 +2034,7 @@ router.post('/produccion/ordenes/:id/cortes', requireProduccionNav, asyncRoute(a
   avisar(req, 'ok', nombre
     ? 'Se agregó el corte. El nombre del archivo se leyó desde Drive.'
     : 'Se agregó el corte. Drive no informó el nombre del archivo.');
-  return res.redirect(`/produccion/ordenes/${orden._id}`);
+  return res.redirect(urlOrden(orden._id, sector));
 }));
 
 async function cargarCorte(req, res) {
@@ -1784,7 +2046,7 @@ async function cargarCorte(req, res) {
   return { orden, corte };
 }
 
-router.get('/produccion/ordenes/:id/documentos/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/nuevo', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1792,16 +2054,23 @@ router.get('/produccion/ordenes/:id/documentos/nuevo', requireProduccionNav, asy
   if (!orden) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
+  const rechazo = exigirSector(req, res, 'agregarDocumentos', 'Solo Ingeniería o Producción puede agregar documentos.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   return res.render('agregar-documento', {
     title: 'Agregar documento',
-    seccion: 'produccion',
+    seccion: sector,
+    desde: sector === 'produccion' ? '' : sector,
     orden,
     rol: etiquetaRol(req.session.user && req.session.user.nivel),
     borrador: null,
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  const rechazo = exigirSector(req, res, 'agregarDocumentos', 'Solo Ingeniería o Producción puede agregar documentos.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1815,7 +2084,8 @@ router.post('/produccion/ordenes/:id/documentos', requireProduccionNav, asyncRou
     res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
     return res.render('agregar-documento', {
       title: 'Agregar documento',
-      seccion: 'produccion',
+      seccion: sector,
+      desde: sector === 'produccion' ? '' : sector,
       orden,
       rol: etiquetaRol(req.session.user && req.session.user.nivel),
       borrador,
@@ -1857,7 +2127,7 @@ router.post('/produccion/ordenes/:id/documentos', requireProduccionNav, asyncRou
   avisar(req, 'ok', nombre
     ? 'Se agregó el documento. El nombre del archivo se leyó desde Drive.'
     : 'Se agregó el documento. Drive no informó el nombre del archivo.');
-  return res.redirect(`/produccion/ordenes/${orden._id}`);
+  return res.redirect(urlOrden(orden._id, sector));
 }));
 
 async function cargarDocumento(req) {
@@ -1869,13 +2139,16 @@ async function cargarDocumento(req) {
   return { orden, documento };
 }
 
-router.get('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/documentos/:docId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
-  const puede = puedeCambiarDocumento(req.session.user, datos.documento);
+  const sector = sectorDe(req);
+  const permisos = permisosSector(req.session.user, sector);
+  const puede = permisos.agregarDocumentos && puedeCambiarDocumento(req.session.user, datos.documento);
   return res.render('agregar-documento', {
     title: puede ? 'Cambiar documento' : 'Documento',
-    seccion: 'produccion',
+    seccion: sector,
+    desde: sector === 'produccion' ? '' : sector,
     orden: datos.orden,
     rol: datos.documento.rol || etiquetaRol(null),
     documento: datos.documento,
@@ -1884,12 +2157,15 @@ router.get('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, as
   });
 }));
 
-router.post('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/documentos/:docId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   const datos = await cargarDocumento(req);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El documento no existe.' });
+  const rechazo = exigirSector(req, res, 'agregarDocumentos', 'Solo Ingeniería o Producción puede cambiar documentos.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   if (!puedeCambiarDocumento(req.session.user, datos.documento)) {
     avisar(req, 'error', 'Solo el usuario que lo creó o un administrador puede cambiar este documento.');
-    return res.redirect(`/produccion/ordenes/${datos.orden._id}/documentos/${datos.documento._id}`);
+    return res.redirect(`/produccion/ordenes/${datos.orden._id}/documentos/${datos.documento._id}${consultaSector(sector)}`);
   }
   const borrador = borradorDocumento(req.body);
   const link = enlaceDrive(borrador.link);
@@ -1897,7 +2173,8 @@ router.post('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, a
     res.locals.flash = { tipo: 'error', mensaje: 'Pegá un enlace de Google Drive.' };
     return res.render('agregar-documento', {
       title: 'Cambiar documento',
-      seccion: 'produccion',
+      seccion: sector,
+      desde: sector === 'produccion' ? '' : sector,
       orden: datos.orden,
       rol: datos.documento.rol,
       documento: datos.documento,
@@ -1921,10 +2198,10 @@ router.post('/produccion/ordenes/:id/documentos/:docId', requireProduccionNav, a
   cambios.textoFold = textoDocumento({ ...datos.documento, ...cambios }, datos.orden);
   await Documento.updateOne({ _id: datos.documento._id }, { $set: cambios });
   avisar(req, 'ok', 'Se actualizó el documento.');
-  return res.redirect(`/produccion/ordenes/${datos.orden._id}`);
+  return res.redirect(urlOrden(datos.orden._id, sector));
 }));
 
-router.get('/produccion/ordenes/:id/cortes/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/nuevo', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
@@ -1932,29 +2209,41 @@ router.get('/produccion/ordenes/:id/cortes/nuevo', requireProduccionNav, asyncRo
   if (!orden) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
+  const rechazo = exigirSector(req, res, 'agregarCortes', 'Solo Ingeniería o Producción puede agregar cortes.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   return res.render('agregar-corte', {
     title: 'Agregar corte',
-    seccion: 'produccion',
+    seccion: sector,
+    desde: sector === 'produccion' ? '' : sector,
     orden,
     borrador: null,
   });
 }));
 
-router.get('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asyncRoute(async (req, res) => {
+router.get('/produccion/ordenes/:id/cortes/:corteId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria', 'cortes']), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
+  const rechazo = rechazarDetalleCorte(req, res);
+  if (rechazo) return rechazo;
   await aplicarRecibidas([datos.corte], datos.orden);
+  const sector = sectorDe(req);
   return res.render('corte', {
     title: datos.corte.nombre || `Corte ${datos.corte.numero}`,
-    seccion: 'produccion',
+    seccion: sector,
+    desde: sector === 'produccion' ? '' : sector,
+    editable: true,
     orden: datos.orden,
     corte: datos.corte,
   });
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria', 'cortes']), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
+  const rechazo = rechazarDetalleCorte(req, res);
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   const cantidad = cantidadCorte(req.body.cantidad);
   const ordenCompra = clip(req.body.ordenCompra, 80);
   const nota = clip(req.body.nota, 4000);
@@ -1974,7 +2263,7 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asy
   if (!ordenCompra) {
     await guardarLocal();
     avisar(req, 'ok', 'Se guardó el corte.');
-    return res.redirect(`/produccion/ordenes/${datos.orden._id}/cortes/${datos.corte._id}`);
+    return res.redirect(urlCorte(datos.orden._id, datos.corte._id, sector));
   }
   let compra;
   try {
@@ -1985,7 +2274,9 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asy
     pintar(corteVista);
     return res.render('corte', {
       title: datos.corte.nombre || `Corte ${datos.corte.numero}`,
-      seccion: 'produccion',
+      seccion: sector,
+      desde: sector === 'produccion' ? '' : sector,
+      editable: true,
       orden: datos.orden,
       corte: corteVista,
     });
@@ -1997,7 +2288,9 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asy
     pintar(corteVista);
     return res.render('corte', {
       title: datos.corte.nombre || `Corte ${datos.corte.numero}`,
-      seccion: 'produccion',
+      seccion: sector,
+      desde: sector === 'produccion' ? '' : sector,
+      editable: true,
       orden: datos.orden,
       corte: corteVista,
     });
@@ -2024,12 +2317,15 @@ router.post('/produccion/ordenes/:id/cortes/:corteId', requireProduccionNav, asy
   } catch (err) {
     avisar(req, 'error', err.status ? err.message : 'Se guardó el corte, pero no se pudo agregar el producto a la orden de compra.');
   }
-  return res.redirect(`/produccion/ordenes/${datos.orden._id}/cortes/${datos.corte._id}`);
+  return res.redirect(urlCorte(datos.orden._id, datos.corte._id, sector));
 }));
 
-router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/ordenes/:id/cortes/:corteId/borrar', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
   const datos = await cargarCorte(req, res);
   if (!datos) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
+  const rechazo = exigirSector(req, res, 'editarCortes', 'Solo Ingeniería o Producción puede borrar cortes.');
+  if (rechazo) return rechazo;
+  const sector = sectorDe(req);
   if (datos.corte.confirmada) {
     avisar(req, 'error', 'No se puede borrar un corte de una orden de compra confirmada.');
     return res.redirect(`/produccion/ordenes/${datos.orden._id}`);

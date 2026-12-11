@@ -12,6 +12,24 @@
     <div><dt>Nº de origen</dt><dd><%= orden.origen || '—' %></dd></div>
     <div><dt>Cliente</dt><dd><%= orden.cliente || '—' %></dd></div>
     <div><dt>Título</dt><dd><%= orden.titulo || '—' %></dd></div>
+    <div>
+      <dt>F.E.Inicio</dt>
+      <dd>
+        <form class="fecha-estim-form" method="post" action="/produccion/ordenes/<%= orden._id %>/fecha-estimada">
+          <input type="hidden" name="campo" value="inicio">
+          <input type="date" name="fecha" value="<%= orden.fechaEstimadaInicioInput || '' %>" aria-label="Fecha estimada de inicio" onchange="this.form.submit()">
+        </form>
+      </dd>
+    </div>
+    <div>
+      <dt>F.E.Fin</dt>
+      <dd>
+        <form class="fecha-estim-form" method="post" action="/produccion/ordenes/<%= orden._id %>/fecha-estimada">
+          <input type="hidden" name="campo" value="fin">
+          <input type="date" name="fecha" value="<%= orden.fechaEstimadaInput || '' %>" aria-label="Fecha estimada de fin" onchange="this.form.submit()">
+        </form>
+      </dd>
+    </div>
     <div><dt>Fecha de venta</dt><dd><%= orden.fechaVenta ? formatDia(orden.fechaVenta) : '—' %></dd></div>
     <div><dt>Fecha entrega</dt><dd><%= orden.fechaEntrega ? formatDia(orden.fechaEntrega) : '—' %></dd></div>
     <div><dt>Referencia</dt><dd><%= orden.referencia || '—' %></dd></div>
@@ -279,7 +297,7 @@
           <tr><td colspan="13" class="vacio">Esta orden todavía no tiene cortes.</td></tr>
         <% } %>
         <% cortes.forEach(function (corte, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>/cortes/<%= corte._id %>" title="Doble clic para completar la orden de compra">
+          <tr class="<%= permisos.editarDetalleCorte ? 'abre' : '' %> <%= i % 2 ? 'banda' : '' %>" <% if (permisos.editarDetalleCorte) { %>tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>/cortes/<%= corte._id %><%= desde ? '?desde=' + desde : '' %>" title="Doble clic para completar la orden de compra"<% } %>>
             <td><%= corte.numero %></td>
             <td>
               <% if (corte.link) { %>
@@ -394,7 +412,7 @@
     </table>
   </div>
 </section>
-<script src="/js/ordenes.js?v=11"></script>
+<script src="/js/ordenes.js?v=17"></script>
 <script src="/js/stock.js?v=2"></script>
 <script>
   const armado = document.getElementById('lista-orden-armado');

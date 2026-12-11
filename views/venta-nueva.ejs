@@ -14,13 +14,13 @@
         <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa">
           <span class="logo-empresa <%= datos.empresa === 'ec2' ? 'ec2' : 'ec' %>">
             <% if (datos.empresa === 'ec2') { %>
-              <img src="/logo-ec2.png" alt="">
-              <span class="logo-empresa-texto">EC2</span>
+              <img src="/logo-ecu.png?v=2" alt="">
+              <span class="logo-empresa-texto">ECU</span>
             <% } else { %>
               <img src="/logo-ec-oscuro.png" alt="">
             <% } %>
           </span>
-          <span class="empresa-nombre"><%= datos.empresa === 'ec2' ? 'EC2' : 'EC' %></span>
+          <span class="empresa-nombre"><%= datos.empresa === 'ec2' ? 'ECU' : 'EC' %></span>
         </button>
         <ul class="empresa-opciones" role="listbox" hidden>
           <li>
@@ -31,8 +31,8 @@
           </li>
           <li>
             <button type="button" data-empresa="ec2" role="option">
-              <span class="logo-empresa ec2"><img src="/logo-ec2.png" alt=""><span class="logo-empresa-texto">EC2</span></span>
-              <span class="empresa-nombre">EC2</span>
+              <span class="logo-empresa ec2"><img src="/logo-ecu.png?v=2" alt=""><span class="logo-empresa-texto">ECU</span></span>
+              <span class="empresa-nombre">ECU</span>
             </button>
           </li>
         </ul>

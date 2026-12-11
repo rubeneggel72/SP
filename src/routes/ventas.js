@@ -22,6 +22,7 @@ const ProductoStock = require('../models/ProductoStock');
 const OrdenVenta = require('../models/OrdenVenta');
 const CompraForzada = require('../models/CompraForzada');
 const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
+const { comprasPorProducto } = require('../lib/materialesCompra');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -340,9 +341,10 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
     }
   }
   const ids = [...new Set(orden.lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
-  const [movimientos, locales] = await Promise.all([
+  const [movimientos, locales, compras] = await Promise.all([
     resumenMovimientos(ids),
     ProductoStock.find({ odooId: { $in: ids } }).select('odooId minReposicion importacion').lean(),
+    comprasPorProducto(ids),
   ]);
   const localesPorId = new Map(locales.map((producto) => [producto.odooId, producto]));
   const forzadas = await CompraForzada.find({ ventaId: id }).sort({ createdAt: -1 }).select('lineaId urgente volcada').lean();
@@ -354,6 +356,11 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
     const mov = movimientos.get(Number(linea.productoId)) || { vendidas: 0, ventas: [] };
     linea.comprometidas = mov.vendidas;
     linea.ventas = mov.ventas || [];
+    const idProducto = Number(linea.productoId);
+    linea.ocsSinAprobar = compras.sinAprobar.get(idProducto) || [];
+    linea.ocsAprobadas = compras.aprobadaSinRecibir.get(idProducto) || [];
+    linea.sinAprobar = linea.ocsSinAprobar.reduce((suma, oc) => suma + oc.cantidad, 0);
+    linea.aprobadaSinRecibir = linea.ocsAprobadas.reduce((suma, oc) => suma + oc.cantidad, 0);
     const local = localesPorId.get(Number(linea.productoId));
     linea.minReposicion = !local || local.minReposicion == null ? null : local.minReposicion;
     linea.importacion = Boolean(local && local.importacion);

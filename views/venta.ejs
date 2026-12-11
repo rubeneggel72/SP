@@ -47,13 +47,13 @@
         <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.estado === 'cancel' ? 'disabled' : '' %>>
           <span class="logo-empresa <%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
             <% if (orden.empresa === 'ec2') { %>
-              <img src="/logo-ec2.png" alt="">
-              <span class="logo-empresa-texto">EC2</span>
+              <img src="/logo-ecu.png?v=2" alt="">
+              <span class="logo-empresa-texto">ECU</span>
             <% } else { %>
               <img src="/logo-ec-oscuro.png" alt="">
             <% } %>
           </span>
-          <span class="empresa-nombre"><%= orden.empresa === 'ec2' ? 'EC2' : 'EC' %></span>
+          <span class="empresa-nombre"><%= orden.empresa === 'ec2' ? 'ECU' : 'EC' %></span>
         </button>
         <% if (orden.estado !== 'cancel') { %>
           <ul class="empresa-opciones" role="listbox" hidden>
@@ -65,8 +65,8 @@
             </li>
             <li>
               <button type="button" data-empresa="ec2" role="option">
-                <span class="logo-empresa ec2"><img src="/logo-ec2.png" alt=""><span class="logo-empresa-texto">EC2</span></span>
-                <span class="empresa-nombre">EC2</span>
+                <span class="logo-empresa ec2"><img src="/logo-ecu.png?v=2" alt=""><span class="logo-empresa-texto">ECU</span></span>
+                <span class="empresa-nombre">ECU</span>
               </button>
             </li>
           </ul>
@@ -118,7 +118,20 @@
   </div>
   <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="tabla-wrap compra-lineas">
-    <table class="datos">
+    <table class="datos lineas-venta">
+      <colgroup>
+        <col style="width:12%">
+        <col style="width:16%">
+        <col style="width:7%">
+        <col style="width:8%">
+        <col style="width:8%">
+        <col style="width:9%">
+        <col style="width:10%">
+        <col style="width:7%">
+        <col style="width:7%">
+        <col style="width:7%">
+        <col style="width:9%">
+      </colgroup>
       <thead>
         <tr>
           <th>Producto</th>
@@ -126,6 +139,8 @@
           <th class="num">Cantidad</th>
           <th class="num">Cant. mín. p/ reposición</th>
           <th class="num">Comprometidas</th>
+          <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
+          <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
           <th class="num">Facturada</th>
           <th class="num">Precio</th>
           <th class="num">Subtotal</th>
@@ -134,12 +149,12 @@
       </thead>
       <tbody>
         <% if (!orden.lineas.length) { %>
-          <tr><td colspan="9" class="vacio">Esta venta no tiene líneas.</td></tr>
+          <tr><td colspan="11" class="vacio">Esta venta no tiene líneas.</td></tr>
         <% } %>
         <% orden.lineas.forEach(function (linea) { %>
           <% if (linea.tipo) { %>
             <tr>
-              <td colspan="9">
+              <td colspan="11">
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
@@ -166,6 +181,30 @@
                   <%= formatCantidad(linea.comprometidas || 0) %>
                 <% } %>
               </td>
+              <td class="num">
+                <div class="componente-cant">
+                  <%= formatCantidad(linea.sinAprobar || 0) %>
+                  <% if (linea.ocsSinAprobar && linea.ocsSinAprobar.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ocsSinAprobar.forEach(function (oc) { %>
+                        <span><b><%= oc.numero %></b><%= formatCantidad(oc.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+              </td>
+              <td class="num">
+                <div class="componente-cant">
+                  <%= formatCantidad(linea.aprobadaSinRecibir || 0) %>
+                  <% if (linea.ocsAprobadas && linea.ocsAprobadas.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ocsAprobadas.forEach(function (oc) { %>
+                        <span><b><%= oc.numero %></b><%= formatCantidad(oc.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+              </td>
               <td class="num"><%= formatCantidad(linea.facturada) %></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num"><%= formatPrecio(linea.subtotal) %></td>
@@ -189,6 +228,8 @@
               </div>
             </td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
+            <td></td>
+            <td></td>
             <td></td>
             <td></td>
             <td></td>
@@ -274,6 +315,38 @@
   dialogo.addEventListener('click', (event) => {
     if (event.target === dialogo) dialogo.close();
   });
+})();
+(function () {
+  const tabla = document.querySelector('.compra-lineas table');
+  if (!tabla) return;
+  const tip = document.createElement('div');
+  tip.className = 'oc-flotante';
+  tip.hidden = true;
+  document.body.appendChild(tip);
+  function ocultar() {
+    tip.hidden = true;
+    tip.replaceChildren();
+  }
+  tabla.addEventListener('mouseover', (ev) => {
+    const celda = ev.target.closest('.componente-cant');
+    const lista = celda && celda.querySelector('.oc-tip');
+    if (!lista) {
+      ocultar();
+      return;
+    }
+    tip.innerHTML = lista.innerHTML;
+    tip.hidden = false;
+    const r = celda.getBoundingClientRect();
+    const margen = 8;
+    let left = r.right - tip.offsetWidth;
+    left = Math.max(margen, Math.min(left, window.innerWidth - tip.offsetWidth - margen));
+    let top = r.top - tip.offsetHeight - 6;
+    if (top < margen) top = r.bottom + 6;
+    if (top + tip.offsetHeight > window.innerHeight - margen) top = window.innerHeight - tip.offsetHeight - margen;
+    tip.style.left = left + 'px';
+    tip.style.top = top + 'px';
+  });
+  tabla.addEventListener('mouseleave', ocultar);
 })();
 </script>
 <dialog class="panel" id="popup-forzar">
