@@ -210,7 +210,7 @@ document.querySelectorAll('button.nota-ver').forEach((boton) => {
   function encajar(tabla) {
     const wrap = tabla.parentElement;
     if (!wrap) return;
-    if (tabla.classList.contains('manufactura') && monitorChico()) {
+    if ((tabla.classList.contains('manufactura') || tabla.classList.contains('cortes')) && monitorChico()) {
       wrap.style.overflow = 'auto';
       tabla.style.zoom = '1';
       return;

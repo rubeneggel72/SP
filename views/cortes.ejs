@@ -1,9 +1,21 @@
 <%- include('partials/header', { claseCuerpo: 'tabla-entera' }) %>
+<script>
+try {
+  if (localStorage.getItem('sputnik-monitor') === 'chico') document.body.classList.add('monitor-chico');
+} catch (error) {}
+</script>
 <div class="encabezado">
   <div>
     <h1>Listado de cortes</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'corte' : 'cortes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
   </div>
+</div>
+
+<div class="barra-monitor">
+  <button class="monitor-modo" type="button" aria-pressed="false" aria-label="Cambiar visualizacion">
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    <span>Cambiar visualizacion</span>
+  </button>
 </div>
 
 <section class="panel tabla-panel">
@@ -19,7 +31,7 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
-    <table class="datos orden-vivo">
+    <table class="datos orden-vivo cortes">
       <thead>
         <tr>
           <th class="ordenable<%= col === 'usuario' ? ' activa' : '' %>" data-col="usuario"><a href="<%= hrefColumna('usuario') %>">Usuario<i><%= col === 'usuario' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
@@ -117,5 +129,5 @@
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
 </section>
-<script src="/js/ordenes.js?v=17"></script>
+<script src="/js/ordenes.js?v=20"></script>
 <%- include('partials/footer') %>

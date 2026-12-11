@@ -916,6 +916,8 @@ body.lista-fit:has(table.manufactura) .barra-monitor { flex: none; }
   color: #fff;
 }
 body.lista-fit.monitor-chico .tabla-wrap:has(table.manufactura) { overflow: auto; }
+body.tabla-entera .barra-monitor { flex: none; }
+body.tabla-entera.monitor-chico .tabla-wrap { overflow: auto; }
 body.lista-fit table.manufactura { width: max(100%, 1880px); min-width: 1880px; }
 body.lista-fit table.manufactura th,
 body.lista-fit table.manufactura td {
