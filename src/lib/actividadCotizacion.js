@@ -218,6 +218,7 @@ function fotoVenta(orden) {
       detalle: linea.detalle || '',
       cantidad: num(linea.cantidad, 3),
       precio: num(linea.precio, 2),
+      descuento: num(linea.descuento, 2),
     })),
   };
 }
@@ -254,6 +255,9 @@ function diferenciasVenta(antes, despues) {
     }
     if (previa.precio !== linea.precio) {
       cambios.push(`«${linea.nombre}»: precio ${precioTexto(previa.precio)} → ${precioTexto(linea.precio)}`);
+    }
+    if (previa.descuento !== linea.descuento) {
+      cambios.push(`«${linea.nombre}»: descuento ${precioTexto(previa.descuento)}% → ${precioTexto(linea.descuento)}%`);
     }
     if (previa.detalle !== linea.detalle) {
       cambios.push(`«${linea.nombre}»: ${textoCorto(previa.detalle, linea.detalle)}`);

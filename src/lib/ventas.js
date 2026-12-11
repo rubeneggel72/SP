@@ -36,6 +36,7 @@ const CAMPOS_LINEA = [
   'qty_delivered',
   'qty_invoiced',
   'price_unit',
+  'discount',
   'price_subtotal',
 ];
 
@@ -189,6 +190,8 @@ function armarLinea(linea) {
     facturada,
     precio: Number(linea.price_unit) || 0,
     precioTexto: textoNumero(linea.price_unit),
+    descuento: Number(linea.discount) || 0,
+    descuentoTexto: Number(linea.discount) ? textoNumero(linea.discount) : '',
     subtotal: Number(linea.price_subtotal) || 0,
     precioBloqueado: facturada > 0,
   };
@@ -639,17 +642,28 @@ async function buscarProductos(consulta) {
   })).filter((fila) => fila.nombre);
 }
 
-async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioTexto, productoId) {
+function parseDescuento(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return 0;
+  const n = parsePrecio(s);
+  if (n == null || n > 100) return false;
+  return n;
+}
+
+async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioTexto, productoId, descuentoTexto) {
   const producto = await buscarProducto(uid, consulta, productoId);
   if (!producto) throw fallo('No encontré ese producto.', 400);
   const cantidad = numero(cantidadTexto);
   const precio = parsePrecio(precioTexto);
+  const descuento = parseDescuento(descuentoTexto);
+  if (descuento === false) throw fallo('El descuento tiene que ser un porcentaje entre 0 y 100.', 400);
   const valores = {
     order_id: ordenId,
     product_id: producto.id,
     name: texto(producto.name),
     product_uom_qty: cantidad == null || cantidad <= 0 ? 1 : cantidad,
     price_unit: precio == null ? 0 : precio,
+    discount: descuento,
     customer_lead: 0,
   };
   const unidad = Array.isArray(producto.uom_id) ? producto.uom_id[0] : null;
@@ -690,6 +704,7 @@ async function guardarOrden(id, body, userId) {
     const ids = lista(body.lineaId);
     const cantidades = lista(body.cantidad);
     const precios = lista(body.precio);
+    const descuentos = lista(body.descuento);
     const detalles = lista(body.detalle);
     for (let i = 0; i < ids.length; i += 1) {
       const lineaId = Number(ids[i]);
@@ -703,13 +718,16 @@ async function guardarOrden(id, body, userId) {
       if (!actual.precioBloqueado) {
         const precio = parsePrecio(precios[i]);
         if (precio != null && Math.abs(precio - actual.precio) > 0.009) cambios.price_unit = precio;
+        const descuento = parseDescuento(descuentos[i]);
+        if (descuento === false) throw fallo('El descuento tiene que ser un porcentaje entre 0 y 100.', 400);
+        if (Math.abs(descuento - actual.descuento) > 0.009) cambios.discount = descuento;
       }
       if (Object.keys(cambios).length) {
         await ejecutar(uid, 'sale.order.line', 'write', [[lineaId], cambios]);
       }
     }
     if (orden.puedeAgregar && String(body.nuevoProducto || '').trim()) {
-      await agregarProducto(uid, id, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, body.nuevoProductoId);
+      await agregarProducto(uid, id, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, body.nuevoProductoId, body.nuevoDescuento);
     }
   }
   await guardarCopia(id);
@@ -757,7 +775,7 @@ async function crearCotizacion(body) {
   if (!id) throw fallo('No se pudo crear la cotización.', 502);
   if (String(body.producto || '').trim()) {
     try {
-      await agregarProducto(uid, id, body.producto, body.cantidad, body.precio, body.productoId);
+      await agregarProducto(uid, id, body.producto, body.cantidad, body.precio, body.productoId, body.descuento);
     } catch (err) {
       try { await ejecutar(uid, 'sale.order', 'unlink', [[id]]); } catch (unlinkErr) {
         try { await ejecutar(uid, 'sale.order', 'action_cancel', [[id]]); } catch (cancelErr) { /* queda en Odoo */ }

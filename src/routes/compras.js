@@ -1,7 +1,8 @@
 const express = require('express');
 const multer = require('multer');
 const { asyncRoute } = require('../lib/asyncRoute');
-const { requireUser, requireSeccion } = require('../middleware/auth');
+const { requireUser, requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
+const { veSeccion } = require('../lib/navVisibilidad');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
@@ -293,7 +294,7 @@ router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute
   }
 }));
 
-router.get('/compras/:id', requireSeccion('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   let orden;
@@ -306,9 +307,22 @@ router.get('/compras/:id', requireSeccion('compras'), asyncRoute(async (req, res
     });
   }
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  const desdeTercerizacion = req.query.desde === 'tercerizacion';
+  if (!veSeccion(req.session.user, 'compras')) {
+    orden.editable = false;
+    orden.puedeRecibir = false;
+    orden.puedeFactura = false;
+    orden.puedeConfirmar = false;
+    orden.puedeAprobar = false;
+    orden.puedeEnviar = false;
+    orden.puedeCancelar = false;
+    orden.puedeBorrador = false;
+    orden.puedeAgregar = false;
+  }
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
-    seccion: 'compras',
+    seccion: desdeTercerizacion ? 'produccion' : 'compras',
+    desde: desdeTercerizacion ? 'tercerizacion' : '',
     orden,
   });
 }));

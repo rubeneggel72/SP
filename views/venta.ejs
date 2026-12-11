@@ -17,9 +17,7 @@
         <button class="primario" type="submit">Aprobar</button>
       </form>
     <% } %>
-    <% if (orden.pdf) { %>
-      <a class="boton" href="<%= orden.pdf %>" target="_blank" rel="noopener noreferrer">Imprimir</a>
-    <% } %>
+    <a class="boton" href="/ventas/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/ventas/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar?')">
         <input type="hidden" name="accion" value="cancelar">
@@ -121,16 +119,17 @@
     <table class="datos lineas-venta">
       <colgroup>
         <col style="width:12%">
-        <col style="width:16%">
+        <col style="width:14%">
+        <col style="width:6%">
+        <col style="width:7%">
         <col style="width:7%">
         <col style="width:8%">
-        <col style="width:8%">
         <col style="width:9%">
+        <col style="width:6%">
+        <col style="width:7%">
+        <col style="width:6%">
+        <col style="width:8%">
         <col style="width:10%">
-        <col style="width:7%">
-        <col style="width:7%">
-        <col style="width:7%">
-        <col style="width:9%">
       </colgroup>
       <thead>
         <tr>
@@ -143,21 +142,23 @@
           <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
           <th class="num">Facturada</th>
           <th class="num">Precio</th>
+          <th class="num" title="Porcentaje de descuento que se aplica al precio al imprimir">Descuento</th>
           <th class="num">Subtotal</th>
           <th class="col-forzar"></th>
         </tr>
       </thead>
       <tbody>
         <% if (!orden.lineas.length) { %>
-          <tr><td colspan="11" class="vacio">Esta venta no tiene líneas.</td></tr>
+          <tr><td colspan="12" class="vacio">Esta venta no tiene líneas.</td></tr>
         <% } %>
         <% orden.lineas.forEach(function (linea) { %>
           <% if (linea.tipo) { %>
             <tr>
-              <td colspan="11">
+              <td colspan="12">
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
+                <input type="hidden" name="descuento" value="">
                 <input class="linea-nota" type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>>
               </td>
             </tr>
@@ -207,6 +208,7 @@
               </td>
               <td class="num"><%= formatCantidad(linea.facturada) %></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
+              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="descuento" value="<%= linea.descuentoTexto %>" placeholder="0" aria-label="Descuento" title="Porcentaje" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num"><%= formatPrecio(linea.subtotal) %></td>
               <td class="col-forzar" <% if (linea.productoId) { %>data-linea="<%= linea.id %>" data-producto="<%= linea.productoId %>" data-nombre="<%= linea.producto %>" data-cantidad="<%= linea.cantidadTexto %>"<% } %>>
                 <% if (linea.importacion && linea.forzada) { %>
@@ -234,6 +236,7 @@
             <td></td>
             <td></td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
+            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoDescuento" placeholder="0" aria-label="Descuento del producto nuevo"></td>
             <td></td>
             <td></td>
           </tr>

@@ -1,0 +1,29 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Plantilla de cotización</h1>
+    <p class="ayuda">La impresión sale de acá, con el mismo diseño que la cotización de Odoo. El descuento se resta del importe. No abre el PDF de Odoo.</p>
+  </div>
+  <a class="boton" href="/administrador">Volver</a>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/administrador/plantilla-cotizacion" enctype="multipart/form-data">
+    <label class="ancho">PDF de Odoo
+      <input type="file" name="plantilla" accept="application/pdf,.pdf" aria-label="PDF de la plantilla">
+    </label>
+    <p class="ayuda ancho">Subí una cotización exportada de Odoo. Se guarda como plantilla y, si trae el logo, lo usa en las próximas impresiones.</p>
+    <label class="ancho">Logo
+      <input type="file" name="logo" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-label="Logo">
+    </label>
+    <div class="ancho">
+      <img src="/administrador/plantilla-cotizacion/logo" alt="Logo de la cotización" width="72" height="72">
+    </div>
+    <% if (plantilla.pdfNombre) { %>
+      <p class="ayuda ancho">Plantilla guardada: <a href="/administrador/plantilla-cotizacion/archivo" target="_blank" rel="noopener noreferrer"><%= plantilla.pdfNombre %></a></p>
+    <% } %>
+    <div class="ancho">
+      <button class="primario" type="submit">Guardar plantilla</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

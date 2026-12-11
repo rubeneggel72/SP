@@ -891,6 +891,31 @@ body.lista-fit:has(table.manufactura) .meta { margin: 4px 12px; }
 body.lista-fit:has(table.manufactura) .ver-ocultos { margin-top: 6px; }
 body.lista-fit:has(table.manufactura) .paginacion { padding-top: 6px; }
 body.lista-fit .tabla-wrap:has(table.manufactura) { overflow: hidden; flex: 1; min-height: 0; }
+.barra-monitor { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+body.lista-fit:has(table.manufactura) .barra-monitor { flex: none; }
+.monitor-modo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--campo-borde);
+  border-radius: 999px;
+  background: var(--superficie);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.monitor-modo svg { width: 18px; height: 18px; display: block; }
+.monitor-modo:hover { border-color: var(--logo); }
+.monitor-modo[aria-pressed="true"] {
+  background: var(--logo);
+  border-color: var(--logo);
+  color: #fff;
+}
+body.lista-fit.monitor-chico .tabla-wrap:has(table.manufactura) { overflow: auto; }
 body.lista-fit table.manufactura { width: max(100%, 1880px); min-width: 1880px; }
 body.lista-fit table.manufactura th,
 body.lista-fit table.manufactura td {

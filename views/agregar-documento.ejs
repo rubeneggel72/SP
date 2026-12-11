@@ -13,7 +13,7 @@
       : 'Solo el usuario que lo creó o un administrador puede cambiar este documento.' %></p>
   </div>
   <div class="acciones-top">
-    <a class="boton" href="/produccion/ordenes/<%= orden._id %>">Volver</a>
+    <a class="boton" href="/produccion/ordenes/<%= orden._id %><%= desde ? '?desde=' + desde : '' %>">Volver</a>
     <% if (editable) { %>
       <button class="primario" type="submit" form="form-documento">Guardar</button>
     <% } %>
@@ -22,6 +22,7 @@
 
 <section class="panel tabla-panel">
   <form id="form-documento" method="post" action="<%= accion %>">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <div class="docs-partes">
       <div class="docs-parte">
         <label>Link

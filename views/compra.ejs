@@ -4,7 +4,7 @@
     <h1><%= orden.numero %></h1>
     <p class="ayuda"><% if (orden.estado === 'draft' || orden.estado === 'sent') { %>Pedido de cotización<% if (orden.proveedor) { %> de <%= orden.proveedor %><% } %>. Confirmá el pedido para convertirlo en orden de compra.<% } else { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo.<% } %></p>
   </div>
-  <a class="boton" href="/compras">Volver</a>
+  <a class="boton" href="<%= desde === 'tercerizacion' ? '/produccion/tercerizacion' : '/compras' %>">Volver</a>
 </div>
 
 <div class="barra-compra">

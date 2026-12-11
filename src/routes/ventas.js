@@ -23,6 +23,7 @@ const OrdenVenta = require('../models/OrdenVenta');
 const CompraForzada = require('../models/CompraForzada');
 const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
 const { comprasPorProducto } = require('../lib/materialesCompra');
+const { generarPdfCotizacion } = require('../lib/pdfCotizacion');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -115,7 +116,7 @@ router.get('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), (r
   res.render('venta-nueva', {
     title: 'Nueva cotización',
     seccion: 'ventas',
-    datos: { empresa: 'ec', cliente: '', clienteId: '', titulo: '', entrega: '', producto: '', productoId: '', cantidad: '1', precio: '' },
+    datos: { empresa: 'ec', cliente: '', clienteId: '', titulo: '', entrega: '', producto: '', productoId: '', cantidad: '1', precio: '', descuento: '' },
   });
 });
 
@@ -144,6 +145,7 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
         productoId: String(req.body.productoId || ''),
         cantidad: String(req.body.cantidad || '1'),
         precio: String(req.body.precio || ''),
+        descuento: String(req.body.descuento || ''),
       },
     });
   }
@@ -297,6 +299,20 @@ router.post('/ventas/:id/quitar-forzar', requireAlgunaSeccion(['ventas', 'ordene
   }
   await CompraForzada.deleteMany({ ventaId: id, lineaId });
   res.json({ ok: true });
+}));
+
+router.get('/ventas/:id/pdf', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
+  try {
+    const { buffer, nombre } = await generarPdfCotizacion(id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nombre}"`);
+    return res.send(buffer);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo imprimir la cotización.'));
+    return res.redirect(`/ventas/${id}`);
+  }
 }));
 
 router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {

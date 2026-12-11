@@ -23,6 +23,7 @@ const { enlaceDrive, nombreDesdeDrive } = require('../lib/drive');
 const { clip, parseCantidad, formatCantidad, formatDia, formatFecha, parsePrecio } = require('../lib/format');
 const { ROLES: ROLES_EMPLEADO, costosDeOrdenes, leerValores, leerIndices, guardarValores } = require('../lib/manoObra');
 const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUrlCompra } = require('../lib/compra');
+const { crearOrdenTercerizacion, anularOrdenTercerizacion, comprasVivas } = require('../lib/compras');
 const { etiquetaNivel } = require('../lib/roles');
 const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
 const { aplicarPerfilEnHistorial } = require('../lib/perfil');
@@ -862,6 +863,7 @@ const ORDEN_TERCERIZACION = {
   estimada: (item) => (marcaDia(item.fechaEstimada) ? Number(marcaDia(item.fechaEstimada)) : null),
   finalizacion: (item) => (item.fechaFinalizacion ? new Date(item.fechaFinalizacion).getTime() : null),
   estado: (item) => item.estado || '',
+  compra: (item) => item.compraNumero || '',
 };
 
 function compararTercerizacion(col, dir) {
@@ -917,6 +919,15 @@ router.get('/produccion/tercerizacion', requireProduccionNav, asyncRoute(async (
     item.finalizacionISO = diaAR(item.fechaFinalizacion);
     item.cerrado = cierraTercerizacion(item.estado);
   });
+  let comprasAbiertas;
+  try {
+    comprasAbiertas = await comprasVivas(registros.map((item) => item.compraId));
+  } catch (err) {
+    comprasAbiertas = new Set(registros.map((item) => Number(item.compraId)).filter((id) => id > 0));
+  }
+  registros.forEach((item) => {
+    item.tieneCompra = comprasAbiertas.has(Number(item.compraId));
+  });
   if (col) registros.sort(compararTercerizacion(col, dir));
   else registros.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
   const puedeEditar = puedeCargarPersonal(req.session.user);
@@ -968,6 +979,54 @@ router.get('/produccion/tercerizacion/nuevo', requireProduccionNav, asyncRoute(a
   });
 }));
 
+async function idUsuarioOdoo(persona) {
+  if (!persona) return null;
+  const uid = await sesion();
+  const email = String(persona.email || '').trim();
+  if (email) {
+    const porLogin = await ejecutar(uid, 'res.users', 'search_read', [[
+      ['share', '=', false],
+      ['active', '=', true],
+      ['login', '=ilike', email],
+    ]], { fields: ['id'], limit: 1 });
+    if (porLogin[0]) return porLogin[0].id;
+  }
+  const nombre = fold(persona.nombre || '');
+  if (!nombre) return null;
+  const filas = await ejecutar(uid, 'res.users', 'search_read', [[['share', '=', false], ['active', '=', true]]], {
+    fields: ['name'],
+    limit: 200,
+  });
+  const igual = filas.find((fila) => fold(fila.name) === nombre);
+  return igual ? igual.id : null;
+}
+
+async function compradorProduccion(usuario) {
+  const personas = [];
+  const vistos = new Set();
+  const sumar = (persona) => {
+    if (!persona) return;
+    const clave = String(persona.email || persona.id || persona.nombre || '').toLowerCase();
+    if (!clave || vistos.has(clave)) return;
+    vistos.add(clave);
+    personas.push(persona);
+  };
+  if (usuario && usuario.nivel === 'produccion') sumar(usuario);
+  const deProduccion = await User.find({ nivel: 'produccion' }).select('email nombre nivel').lean();
+  deProduccion.forEach(sumar);
+  if (usuario) sumar(usuario);
+  for (const persona of personas) {
+    const id = await idUsuarioOdoo(persona);
+    if (id) return id;
+  }
+  return null;
+}
+
+function mensajeCompra(err, respaldo) {
+  const texto = err && err.status ? err.message : respaldo;
+  return String(texto || respaldo).replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
 router.post('/produccion/tercerizacion/nuevo', requireProduccionNav, asyncRoute(async (req, res) => {
   if (!puedeCargarPersonal(req.session.user)) {
     avisar(req, 'error', 'Solo Producción o un administrador puede agregar un registro.');
@@ -1002,21 +1061,51 @@ router.post('/produccion/tercerizacion/nuevo', requireProduccionNav, asyncRoute(
     avisar(req, 'error', !empleado ? 'Elegí un empleado tercero.' : 'Elegí una orden de fabricación en proceso.');
     return volver();
   }
+  const compradorId = await compradorProduccion(req.session.user);
+  if (!compradorId) {
+    avisar(req, 'error', 'No encontré el usuario de producción en Odoo.');
+    return volver();
+  }
+  const nota = clip(req.body.nota, 4000);
   const dolar = await cotizacionOficial();
-  await RegistroTercerizacion.create({
-    orden: orden._id,
-    ordenReferencia: orden.referencia || '',
-    empleado: empleado._id,
-    empleadoNombre: empleado.nombre || '',
-    precio,
-    cotizacionDolar: dolar ? dolar.venta : null,
-    fechaEstimada,
-    fechaFinalizacion: cierraTercerizacion(estado) ? new Date() : null,
-    estado,
-    nota: clip(req.body.nota, 4000),
-    creadoPor: String(req.session.user.id),
-  });
-  avisar(req, 'ok', 'Se agregó el registro de tercerización.');
+  let compra;
+  try {
+    compra = await crearOrdenTercerizacion({
+      proveedor: empleado.nombre || '',
+      compradorId,
+      nota,
+      precio,
+      llegada: fechaEstimada,
+      titulo: orden.referencia || '',
+    });
+  } catch (err) {
+    avisar(req, 'error', mensajeCompra(err, 'No se pudo crear la orden de compra.'));
+    return volver();
+  }
+  try {
+    await RegistroTercerizacion.create({
+      orden: orden._id,
+      ordenReferencia: orden.referencia || '',
+      empleado: empleado._id,
+      empleadoNombre: empleado.nombre || '',
+      precio,
+      cotizacionDolar: dolar ? dolar.venta : null,
+      fechaEstimada,
+      fechaFinalizacion: cierraTercerizacion(estado) ? new Date() : null,
+      estado,
+      nota,
+      compraId: compra.id,
+      compraNumero: compra.numero || '',
+      creadoPor: String(req.session.user.id),
+    });
+  } catch (err) {
+    try { await anularOrdenTercerizacion(compra.id); } catch (anularErr) { /* la orden queda en Odoo */ }
+    avisar(req, 'error', 'No se pudo guardar el registro de tercerización.');
+    return volver();
+  }
+  avisar(req, 'ok', compra.numero
+    ? `Se agregó el registro. Orden de compra ${compra.numero}.`
+    : 'Se agregó el registro de tercerización.');
   return res.redirect('/produccion/tercerizacion');
 }));
 
@@ -1135,6 +1224,42 @@ router.post('/produccion/tercerizacion/:id/estado', requireProduccionNav, asyncR
   if (cierraTercerizacion(estado) && !registro.fechaFinalizacion) registro.fechaFinalizacion = new Date();
   await registro.save();
   avisar(req, 'ok', 'Se actualizó el estado.');
+  return res.redirect('/produccion/tercerizacion');
+}));
+
+router.post('/produccion/tercerizacion/:id/borrar', requireProduccionNav, asyncRoute(async (req, res) => {
+  if (!puedeCargarPersonal(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción o un administrador puede borrar un registro.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  const registro = await RegistroTercerizacion.findById(req.params.id).select('compraId').lean();
+  if (!registro) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  if (registro.compraId) {
+    let abiertas;
+    try {
+      abiertas = await comprasVivas([registro.compraId]);
+    } catch (err) {
+      avisar(req, 'error', 'No pude verificar la orden de compra.');
+      return res.redirect('/produccion/tercerizacion');
+    }
+    if (abiertas.has(Number(registro.compraId))) {
+      avisar(req, 'error', 'No se puede borrar mientras exista la orden de compra.');
+      return res.redirect('/produccion/tercerizacion');
+    }
+  }
+  const resultado = await RegistroTercerizacion.deleteOne({ _id: req.params.id });
+  if (!resultado.deletedCount) {
+    avisar(req, 'error', 'El registro no existe.');
+    return res.redirect('/produccion/tercerizacion');
+  }
+  avisar(req, 'ok', 'Se borró el registro de tercerización.');
   return res.redirect('/produccion/tercerizacion');
 }));
 

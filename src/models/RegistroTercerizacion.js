@@ -12,6 +12,8 @@ const registroSchema = new mongoose.Schema(
     fechaFinalizacion: { type: Date, default: null },
     estado: { type: String, required: true },
     nota: { type: String, default: '' },
+    compraId: { type: Number, default: null },
+    compraNumero: { type: String, default: '' },
     creadoPor: { type: String, default: '' },
   },
   { collection: 'Tercerizacion', timestamps: true }

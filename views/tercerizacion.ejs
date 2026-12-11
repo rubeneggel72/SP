@@ -21,6 +21,7 @@
       <thead>
         <tr>
           <th class="ordenable<%= col === 'orden' ? ' activa' : '' %>" data-col="orden"><a href="<%= hrefColumna('orden') %>">Orden de fabricación<i><%= col === 'orden' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'compra' ? ' activa' : '' %>" data-col="compra"><a href="<%= hrefColumna('compra') %>">Orden de compra<i><%= col === 'compra' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="ordenable<%= col === 'empleado' ? ' activa' : '' %>" data-col="empleado"><a href="<%= hrefColumna('empleado') %>">Nombre del empleado tercero<i><%= col === 'empleado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="num ordenable<%= col === 'precio' ? ' activa' : '' %>" data-col="precio"><a href="<%= hrefColumna('precio') %>">Precio acordado<i><%= col === 'precio' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="ordenable<%= col === 'creacion' ? ' activa' : '' %>" data-col="creacion"><a href="<%= hrefColumna('creacion') %>">Fecha de creación<i><%= col === 'creacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
@@ -30,12 +31,13 @@
           <th class="ordenable<%= col === 'finalizacion' ? ' activa' : '' %>" data-col="finalizacion"><a href="<%= hrefColumna('finalizacion') %>">Fecha de finalización<i><%= col === 'finalizacion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>" data-col="estado"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <th>Nota</th>
+          <% if (puedeEditar) { %><th></th><% } %>
         </tr>
       </thead>
       <tbody>
         <% if (!registros.length) { %>
           <tr>
-            <td colspan="10" class="vacio">Todavía no hay registros.</td>
+            <td colspan="<%= puedeEditar ? 12 : 11 %>" class="vacio">Todavía no hay registros.</td>
           </tr>
         <% } %>
         <% registros.forEach(function (item, i) { %>
@@ -44,6 +46,11 @@
               <% if (item.orden && item.orden._id && !(puedeEditar && (!item.cerrado || esAdmin))) { %>
                 <a class="lista" href="/produccion/ordenes/<%= item.orden._id %>"><%= item.ordenTexto || 'Orden' %></a>
               <% } else { %><%= item.ordenTexto || '—' %><% } %>
+            </td>
+            <td>
+              <% if (item.compraNumero && item.compraId) { %>
+                <a class="lista" href="/compras/<%= item.compraId %>?desde=tercerizacion"><%= item.compraNumero %></a>
+              <% } else { %><%= item.compraNumero || '—' %><% } %>
             </td>
             <td data-campo="empleado" data-valor="<%= item.empleado && item.empleado._id ? item.empleado._id : '' %>"><%= item.empleadoTexto || '—' %></td>
             <td class="num" data-campo="precio" data-valor="<%= item.precio == null ? '' : String(item.precio).replace('.', ',') %>">$ <%= formatPrecio(item.precio) %></td>
@@ -62,10 +69,19 @@
                 <span class="nota-vacia">---</span>
               <% } %>
             </td>
+            <% if (puedeEditar) { %>
+              <td class="acciones">
+                <% if (!item.tieneCompra) { %>
+                  <form method="post" action="/produccion/tercerizacion/<%= item._id %>/borrar" onsubmit="return confirm('¿Borrar este registro de tercerización?');">
+                    <button class="boton borrar" type="submit">Borrar</button>
+                  </form>
+                <% } %>
+              </td>
+            <% } %>
           </tr>
           <% if (String(item.nota || '').trim()) { %>
             <tr class="nota-fila" hidden>
-              <td colspan="10"><%= item.nota %></td>
+              <td colspan="<%= puedeEditar ? 12 : 11 %>"><%= item.nota %></td>
             </tr>
           <% } %>
         <% }) %>

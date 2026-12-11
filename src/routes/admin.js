@@ -1,4 +1,5 @@
 const express = require('express');
+const multer = require('multer');
 const { requireAdmin, requireUser } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -7,6 +8,8 @@ const { parsePrecio, formatPrecio } = require('../lib/format');
 const { INDICES, leerIndices, guardarValores } = require('../lib/manoObra');
 const { cotizacionOficial } = require('../lib/dolar');
 const Ajuste = require('../models/Ajuste');
+const PlantillaPdf = require('../models/PlantillaPdf');
+const { extraerLogo } = require('../lib/logoPdf');
 const { tickComprasKm, ordenesActuales } = require('../lib/comprasKm');
 
 const CLAVE_DIA_KM = 'comprasKmDia';
@@ -18,6 +21,91 @@ function diaDelMes(valor) {
 }
 
 const router = express.Router();
+const CLAVE_PLANTILLA = 'cotizacion';
+
+const subirPlantilla = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024 },
+}).fields([
+  { name: 'plantilla', maxCount: 1 },
+  { name: 'logo', maxCount: 1 },
+]);
+
+function recibirPlantilla(req, res, next) {
+  subirPlantilla(req, res, (err) => {
+    if (!err) return next();
+    avisar(req, 'error', err.code === 'LIMIT_FILE_SIZE' ? 'El archivo supera los 12 MB.' : 'No se pudo leer el archivo.');
+    return res.redirect('/administrador/plantilla-cotizacion');
+  });
+}
+
+router.get('/administrador/plantilla-cotizacion/logo', requireAdmin, asyncRoute(async (req, res) => {
+  const plantilla = await PlantillaPdf.findOne({ clave: CLAVE_PLANTILLA }).select('logo logoTipo').lean();
+  if (plantilla && plantilla.logo && plantilla.logo.length) {
+    res.setHeader('Content-Type', plantilla.logoTipo || 'image/png');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(Buffer.from(plantilla.logo.buffer || plantilla.logo));
+  }
+  return res.sendFile(require('path').join(__dirname, '../../assets/logo-cotizacion.png'));
+}));
+
+router.get('/administrador/plantilla-cotizacion/archivo', requireAdmin, asyncRoute(async (req, res) => {
+  const plantilla = await PlantillaPdf.findOne({ clave: CLAVE_PLANTILLA }).select('pdf pdfNombre').lean();
+  if (!plantilla || !plantilla.pdf || !plantilla.pdf.length) return res.redirect('/administrador/plantilla-cotizacion');
+  const nombre = String(plantilla.pdfNombre || 'plantilla-cotizacion.pdf').replace(/[^\w.\- ()]/g, '');
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${nombre || 'plantilla-cotizacion.pdf'}"`);
+  return res.send(Buffer.from(plantilla.pdf.buffer || plantilla.pdf));
+}));
+
+router.get('/administrador/plantilla-cotizacion', requireAdmin, asyncRoute(async (req, res) => {
+  const plantilla = await PlantillaPdf.findOne({ clave: CLAVE_PLANTILLA }).select('pdfNombre logo').lean();
+  res.render('plantilla-cotizacion', {
+    title: 'Plantilla de cotización',
+    seccion: 'administrador',
+    plantilla: {
+      pdfNombre: plantilla && plantilla.pdfNombre ? plantilla.pdfNombre : '',
+      tieneLogo: Boolean(plantilla && plantilla.logo && plantilla.logo.length),
+    },
+  });
+}));
+
+router.post('/administrador/plantilla-cotizacion', requireAdmin, recibirPlantilla, asyncRoute(async (req, res) => {
+  const archivos = req.files || {};
+  const pdf = archivos.plantilla && archivos.plantilla[0];
+  const logo = archivos.logo && archivos.logo[0];
+  if (!pdf && !logo) {
+    avisar(req, 'error', 'Elegí un PDF o un logo.');
+    return res.redirect('/administrador/plantilla-cotizacion');
+  }
+  const cambio = {};
+  if (pdf) {
+    if (pdf.mimetype !== 'application/pdf' && !/\.pdf$/i.test(pdf.originalname)) {
+      avisar(req, 'error', 'La plantilla tiene que ser un PDF.');
+      return res.redirect('/administrador/plantilla-cotizacion');
+    }
+    cambio.pdf = pdf.buffer;
+    cambio.pdfNombre = pdf.originalname || 'plantilla.pdf';
+    if (!logo) {
+      const extraido = extraerLogo(pdf.buffer);
+      if (extraido) {
+        cambio.logo = extraido;
+        cambio.logoTipo = 'image/png';
+      }
+    }
+  }
+  if (logo) {
+    if (!/^image\/(png|jpeg)$/.test(logo.mimetype)) {
+      avisar(req, 'error', 'El logo tiene que ser PNG o JPG.');
+      return res.redirect('/administrador/plantilla-cotizacion');
+    }
+    cambio.logo = logo.buffer;
+    cambio.logoTipo = logo.mimetype;
+  }
+  await PlantillaPdf.updateOne({ clave: CLAVE_PLANTILLA }, { $set: cambio }, { upsert: true });
+  avisar(req, 'ok', 'Se guardó la plantilla. Imprimir ya usa este diseño.');
+  return res.redirect('/administrador/plantilla-cotizacion');
+}));
 
 router.get('/administrador', requireAdmin, (req, res) => {
   res.render('administrador', { title: 'Sistemas', seccion: 'administrador' });

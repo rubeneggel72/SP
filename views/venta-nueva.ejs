@@ -58,6 +58,9 @@
     <label>Precio
       <input type="text" name="precio" inputmode="decimal" value="<%= datos.precio %>" placeholder="0" aria-label="Precio">
     </label>
+    <label>Descuento %
+      <input type="text" name="descuento" inputmode="decimal" value="<%= datos.descuento || '' %>" placeholder="0" aria-label="Descuento" title="Porcentaje que se descuenta del precio al imprimir">
+    </label>
     <div class="ancho">
       <button class="primario" type="submit">Crear cotización</button>
     </div>

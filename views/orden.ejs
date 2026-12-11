@@ -4,7 +4,7 @@
     <h1><%= orden.referencia || 'Orden de manufactura' %></h1>
     <p class="ayuda">Datos de la orden y los cortes asociados.</p>
   </div>
-  <a class="boton" href="/produccion/ordenes">Volver</a>
+  <a class="boton" href="/produccion/ordenes<%= desde ? '?desde=' + desde : '' %>">Volver</a>
 </div>
 
 <section class="panel carga">
@@ -15,19 +15,25 @@
     <div>
       <dt>F.E.Inicio</dt>
       <dd>
+        <% if (permisos.editarFechas) { %>
         <form class="fecha-estim-form" method="post" action="/produccion/ordenes/<%= orden._id %>/fecha-estimada">
           <input type="hidden" name="campo" value="inicio">
+          <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
           <input type="date" name="fecha" value="<%= orden.fechaEstimadaInicioInput || '' %>" aria-label="Fecha estimada de inicio" onchange="this.form.submit()">
         </form>
+        <% } else { %><%= orden.fechaEstimadaInicio ? formatDia(orden.fechaEstimadaInicio) : '—' %><% } %>
       </dd>
     </div>
     <div>
       <dt>F.E.Fin</dt>
       <dd>
+        <% if (permisos.editarFechas) { %>
         <form class="fecha-estim-form" method="post" action="/produccion/ordenes/<%= orden._id %>/fecha-estimada">
           <input type="hidden" name="campo" value="fin">
+          <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
           <input type="date" name="fecha" value="<%= orden.fechaEstimadaInput || '' %>" aria-label="Fecha estimada de fin" onchange="this.form.submit()">
         </form>
+        <% } else { %><%= orden.fechaEstimada ? formatDia(orden.fechaEstimada) : '—' %><% } %>
       </dd>
     </div>
     <div><dt>Fecha de venta</dt><dd><%= orden.fechaVenta ? formatDia(orden.fechaVenta) : '—' %></dd></div>
@@ -54,8 +60,9 @@
 <section class="panel tabla-panel listas-orden">
   <div class="panel-titulo">
     <h2>Lista de materiales</h2>
-    <% if (listasProducto.length) { %>
+    <% if (permisos.editarMateriales && listasProducto.length) { %>
       <form class="elige-lista" method="post" action="/produccion/ordenes/<%= orden._id %>/lista">
+        <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
         <select name="listaId" aria-label="Lista de materiales" onchange="this.form.submit()">
           <% if (listasProducto.length > 1) { %>
             <option value=""<%= listaVista ? '' : ' selected' %>>Elegí una lista</option>
@@ -80,6 +87,7 @@
       return 'Hay ' + hay + ', se necesitan ' + formatCantidad(linea.necesario || 0);
     } %>
     <div class="lista-orden-armado" id="lista-orden-armado" data-lista="<%= listaVista.id %>" data-cantidad="<%= Number(orden.cantidad) || 0 %>" data-guardar="/produccion/ordenes/<%= orden._id %>/lista/lineas">
+      <% if (permisos.editarMateriales) { %>
       <div class="acciones-top lista-orden-acciones">
         <button type="button" class="primario" id="agregar-material-orden">Agregar materiales</button>
       </div>
@@ -87,6 +95,7 @@
         <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Buscar material" aria-autocomplete="list" data-sugerencias="/produccion/ordenes/productos" data-extra="codigo">
         <input type="hidden">
       </label>
+      <% } %>
       <div class="bloque-lista">
         <div class="tabla-wrap">
           <table class="datos" id="tabla-lista-orden">
@@ -123,20 +132,29 @@
                     <strong><%= linea.nombre || '—' %></strong>
                     <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
                   </td>
+                  <% if (permisos.editarMateriales) { %>
                   <td class="num"><input class="linea-num por-usar" type="text" inputmode="decimal" value="<%= formatCantidad(linea.porUsar) %>" aria-label="Por usar"></td>
                   <td class="num"><input class="linea-num usado" type="text" inputmode="decimal" value="<%= formatCantidad(linea.usado) %>" aria-label="Usado"></td>
                   <td><%= linea.unidad || 'Cantidad' %></td>
                   <td><button type="button" class="x" aria-label="Quitar material">×</button></td>
+                  <% } else { %>
+                  <td class="num"><%= formatCantidad(linea.porUsar) %></td>
+                  <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td><%= linea.unidad || 'Cantidad' %></td>
+                  <td></td>
+                  <% } %>
                 </tr>
               <% }) %>
             </tbody>
           </table>
         </div>
       </div>
+      <% if (permisos.editarMateriales) { %>
       <div class="lista-orden-pie">
         <button type="button" class="primario" id="guardar-lineas-orden">Guardar</button>
         <p class="ayuda" id="estado-lineas-orden" role="status"></p>
       </div>
+      <% } %>
       <div class="bloque-lista total-lista">
         <h3 class="subtitulo-panel">Total</h3>
         <p class="ayuda lista-origen">Cantidad de la orden: <%= formatCantidad(orden.cantidad) %>.</p>
@@ -180,6 +198,7 @@
   </div>
   <% if (puedeEstado) { %>
     <form class="estado-form" method="post" action="/produccion/ordenes/<%= orden._id %>/estado">
+      <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
       <select name="estado" required aria-label="Estado de producción">
         <option value="">Elegí un estado</option>
         <% estadosProduccion.forEach(function (estado) { %>
@@ -271,7 +290,9 @@
 <section class="panel tabla-panel">
   <div class="panel-titulo">
     <h2>Cortes</h2>
-    <a class="primario" href="/produccion/ordenes/<%= orden._id %>/cortes/nuevo">Agregar corte</a>
+    <% if (permisos.agregarCortes) { %>
+    <a class="primario" href="/produccion/ordenes/<%= orden._id %>/cortes/nuevo<%= desde ? '?desde=' + desde : '' %>">Agregar corte</a>
+    <% } %>
   </div>
   <div class="tabla-wrap">
     <table class="datos">
@@ -323,8 +344,9 @@
               <% } %>
             </td>
             <td class="col-accion">
-              <% if (!corte.confirmada) { %>
+              <% if (permisos.editarCortes && !corte.confirmada) { %>
                 <form method="post" action="/produccion/ordenes/<%= orden._id %>/cortes/<%= corte._id %>/borrar" onsubmit="return confirm('¿Está seguro de borrar?')">
+                  <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
                   <button class="x" type="submit" title="Borrar" aria-label="Borrar">×</button>
                 </form>
               <% } %>
@@ -344,7 +366,9 @@
 <section class="panel tabla-panel">
   <div class="panel-titulo">
     <h2>Documentos</h2>
-    <a class="primario" href="/produccion/ordenes/<%= orden._id %>/documentos/nuevo">Agregar documento</a>
+    <% if (permisos.agregarDocumentos) { %>
+    <a class="primario" href="/produccion/ordenes/<%= orden._id %>/documentos/nuevo<%= desde ? '?desde=' + desde : '' %>">Agregar documento</a>
+    <% } %>
   </div>
   <div class="tabla-wrap">
     <table class="datos">
@@ -366,7 +390,7 @@
           <tr><td colspan="9" class="vacio">Todavía no hay documentos.</td></tr>
         <% } %>
         <% documentos.forEach(function (doc, i) { %>
-          <tr class="<%= doc.puedeCambiar ? 'abre' : '' %> <%= i % 2 ? 'banda' : '' %>" <% if (doc.puedeCambiar) { %>tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>/documentos/<%= doc._id %>" title="Doble clic para cambiar"<% } %>>
+          <tr class="<%= doc.puedeCambiar ? 'abre' : '' %> <%= i % 2 ? 'banda' : '' %>" <% if (doc.puedeCambiar) { %>tabindex="0" data-href="/produccion/ordenes/<%= orden._id %>/documentos/<%= doc._id %><%= desde ? '?desde=' + desde : '' %>" title="Doble clic para cambiar"<% } %>>
             <td><%= doc.numero %></td>
             <td>
               <% if (doc.link) { %>
@@ -418,6 +442,7 @@
   const armado = document.getElementById('lista-orden-armado');
   if (armado) {
     const busca = document.getElementById('busca-material-orden');
+    if (!busca) return;
     const input = busca.querySelector('input[type="text"]');
     const tbody = document.querySelector('#tabla-lista-orden tbody');
     const totalBody = document.querySelector('#tabla-total-orden tbody');
@@ -627,7 +652,7 @@
       fetch(armado.dataset.guardar, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ listaId: Number(armado.dataset.lista), lineas: lineas }),
+        body: JSON.stringify({ listaId: Number(armado.dataset.lista), lineas: lineas, desde: <%- JSON.stringify(desde || '') %> }),
       }).then(function (res) {
         return res.json().then(function (data) {
           if (!res.ok) throw new Error((data && data.error) || 'No se pudieron guardar los materiales.');

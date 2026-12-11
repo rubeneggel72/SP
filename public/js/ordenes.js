@@ -204,9 +204,17 @@ document.querySelectorAll('button.nota-ver').forEach((boton) => {
     !tabla.classList.contains('compras') && !tabla.classList.contains('materiales-compra')
   ));
   if (!tablas.length) return;
+  function monitorChico() {
+    return document.body.classList.contains('monitor-chico');
+  }
   function encajar(tabla) {
     const wrap = tabla.parentElement;
     if (!wrap) return;
+    if (tabla.classList.contains('manufactura') && monitorChico()) {
+      wrap.style.overflow = 'auto';
+      tabla.style.zoom = '1';
+      return;
+    }
     wrap.style.overflow = 'hidden';
     tabla.style.zoom = '1';
     const ancho = tabla.offsetWidth;
@@ -217,6 +225,22 @@ document.querySelectorAll('button.nota-ver').forEach((boton) => {
     tabla.style.zoom = String(Math.min(1, (dw - 2) / ancho, (dh - 2) / alto));
   }
   function todas() { tablas.forEach(encajar); }
+  const botonMonitor = document.querySelector('.monitor-modo');
+  if (botonMonitor) {
+    const pintarMonitor = () => {
+      const chico = monitorChico();
+      botonMonitor.setAttribute('aria-pressed', chico ? 'true' : 'false');
+      botonMonitor.setAttribute('aria-label', 'Cambiar visualizacion');
+    };
+    pintarMonitor();
+    botonMonitor.addEventListener('click', () => {
+      const chico = !monitorChico();
+      document.body.classList.toggle('monitor-chico', chico);
+      try { localStorage.setItem('sputnik-monitor', chico ? 'chico' : 'grande'); } catch (error) {}
+      pintarMonitor();
+      todas();
+    });
+  }
   todas();
   window.addEventListener('resize', todas);
 })();

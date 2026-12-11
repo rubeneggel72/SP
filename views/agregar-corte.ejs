@@ -4,11 +4,12 @@
     <h1>Agregar corte</h1>
     <p class="ayuda">Pegá el enlace de Google Drive. Si el archivo está compartido, el nombre se completa solo. La cantidad arranca en 1. La fecha de creación se guarda al agregar el registro.</p>
   </div>
-  <a class="boton" href="/produccion/ordenes/<%= orden._id %>">Volver</a>
+  <a class="boton" href="/produccion/ordenes/<%= orden._id %><%= desde ? '?desde=' + desde : '' %>">Volver</a>
 </div>
 
 <section class="panel carga">
   <form class="ficha" method="post" action="/produccion/ordenes/<%= orden._id %>/cortes">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <label class="ancho">Link
       <input type="url" name="link" required placeholder="https://drive.google.com/file/d/..." value="<%= borrador ? borrador.link : '' %>">
     </label>

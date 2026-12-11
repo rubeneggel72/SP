@@ -57,7 +57,7 @@ const RECIBOS = {
 
 const FACTURACION = {
   no: { etiqueta: 'Sin facturar', clase: 'sin-comenzar' },
-  'to invoice': { etiqueta: 'A facturar', clase: 'pausado' },
+  'to invoice': { etiqueta: 'Espera factura', clase: 'pausado' },
   invoiced: { etiqueta: 'Facturada', clase: 'completado' },
 };
 
@@ -1128,6 +1128,166 @@ async function quitarProductoDePedido(ordenId, lineaId, pista) {
   return { quitada: true, numero: texto(pedido.name) };
 }
 
+const PRODUCTO_TERCERIZACION = 'Tercerizacion';
+
+async function asegurarProductoTercerizacion(uid) {
+  const filas = await ejecutar(uid, 'product.product', 'search_read', [[
+    ['name', '=', PRODUCTO_TERCERIZACION],
+  ]], { fields: ['id', 'name', 'uom_id', 'purchase_ok', 'product_tmpl_id'], limit: 1 });
+  if (filas.length) {
+    const producto = filas[0];
+    if (producto.purchase_ok === false) {
+      await ejecutar(uid, 'product.product', 'write', [[producto.id], { purchase_ok: true }]);
+    }
+    return producto;
+  }
+  const creado = await ejecutar(uid, 'product.template', 'create', [[{
+    name: PRODUCTO_TERCERIZACION,
+    type: 'service',
+    purchase_ok: true,
+    sale_ok: false,
+    is_storable: false,
+    purchase_method: 'purchase',
+  }]]);
+  const plantillaId = idCreado(creado);
+  const variantes = await ejecutar(uid, 'product.product', 'search_read', [[['product_tmpl_id', '=', plantillaId]]], {
+    fields: ['id', 'name', 'uom_id', 'purchase_ok', 'product_tmpl_id'],
+    limit: 1,
+  });
+  if (!variantes[0]) throw fallo('No se pudo crear el producto Tercerizacion.', 502);
+  return variantes[0];
+}
+
+async function proveedorTercero(uid, nombre) {
+  const limpio = String(nombre || '').trim();
+  if (!limpio) throw fallo('Falta el nombre del empleado tercero.', 400);
+  const base = limpio.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  const candidatos = [...new Set([limpio, base].filter(Boolean))];
+  for (const busqueda of candidatos) {
+    const exactos = await ejecutar(uid, 'res.partner', 'search_read', [[['name', '=', busqueda]]], {
+      fields: ['id', 'supplier_rank'],
+      limit: 1,
+    });
+    if (!exactos[0]) continue;
+    if (!(Number(exactos[0].supplier_rank) > 0)) {
+      await ejecutar(uid, 'res.partner', 'write', [[exactos[0].id], { supplier_rank: 1 }]);
+    }
+    return exactos[0].id;
+  }
+  const creado = await ejecutar(uid, 'res.partner', 'create', [[{
+    name: limpio,
+    supplier_rank: 1,
+    company_type: 'person',
+  }]]);
+  const id = idCreado(creado);
+  if (!id) throw fallo('No se pudo crear el proveedor del tercero.', 502);
+  return id;
+}
+
+async function crearOrdenTercerizacion({ proveedor, compradorId, nota, precio, llegada, titulo }) {
+  const uid = await sesion();
+  const producto = await asegurarProductoTercerizacion(uid);
+  const partnerId = await proveedorTercero(uid, proveedor);
+  const defecto = await ejecutar(uid, 'purchase.order', 'default_get', [[
+    'picking_type_id', 'currency_id', 'company_id',
+  ]]);
+  const companyId = Array.isArray(defecto.company_id) ? defecto.company_id[0] : defecto.company_id;
+  let currencyId = null;
+  if (companyId) {
+    const empresas = await ejecutar(uid, 'res.company', 'read', [[companyId], ['currency_id']]);
+    currencyId = empresas[0] && Array.isArray(empresas[0].currency_id) ? empresas[0].currency_id[0] : null;
+  }
+  if (!currencyId) currencyId = Array.isArray(defecto.currency_id) ? defecto.currency_id[0] : defecto.currency_id;
+  const pickingId = Array.isArray(defecto.picking_type_id) ? defecto.picking_type_id[0] : defecto.picking_type_id;
+  const dia = odooDia(llegada);
+  const valores = {
+    partner_id: partnerId,
+    company_id: companyId,
+    picking_type_id: pickingId,
+    currency_id: currencyId,
+    user_id: compradorId,
+    x_studio_titulo: String(titulo || '').trim(),
+  };
+  if (dia) valores.date_planned = dia;
+  const creado = await ejecutar(uid, 'purchase.order', 'create', [[valores]]);
+  const id = idCreado(creado);
+  if (!id) throw fallo('No se pudo crear la orden de compra.', 502);
+  try {
+    const unidad = Array.isArray(producto.uom_id) ? producto.uom_id[0] : null;
+    const linea = {
+      order_id: id,
+      product_id: producto.id,
+      name: texto(producto.name) || PRODUCTO_TERCERIZACION,
+      product_qty: 1,
+      price_unit: Number(precio) || 0,
+      x_studio_notas: String(nota || '').trim(),
+    };
+    if (unidad) linea.product_uom_id = unidad;
+    if (dia) linea.date_planned = dia;
+    await ejecutar(uid, 'purchase.order.line', 'create', [[linea]]);
+    await ejecutar(uid, 'purchase.order', 'button_confirm', [[id]]);
+    let pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', id]]], {
+      fields: ['name', 'state'],
+      limit: 1,
+    });
+    if (pedidos[0] && pedidos[0].state === 'to approve') {
+      await ejecutar(uid, 'purchase.order', 'button_approve', [[id]]);
+      pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', id]]], {
+        fields: ['name', 'state'],
+        limit: 1,
+      });
+    }
+    await guardarCopia(id);
+    olvidarCompras();
+    return { id, numero: texto(pedidos[0] && pedidos[0].name) };
+  } catch (err) {
+    try {
+      await ejecutar(uid, 'purchase.order', 'unlink', [[id]]);
+    } catch (unlinkErr) {
+      try { await ejecutar(uid, 'purchase.order', 'button_cancel', [[id]]); } catch (cancelErr) { /* el pedido queda en Odoo */ }
+    }
+    throw err;
+  }
+}
+
+async function comprasVivas(ids) {
+  const limpios = [...new Set((ids || []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  if (!limpios.length) return new Set();
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[
+    ['id', 'in', limpios],
+    ['state', '!=', 'cancel'],
+  ]], { fields: ['id'], limit: limpios.length });
+  return new Set(pedidos.map((pedido) => pedido.id));
+}
+
+async function anularOrdenTercerizacion(compraId) {
+  const id = Number(compraId);
+  if (!Number.isInteger(id) || id <= 0) return;
+  const uid = await sesion();
+  const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', id]]], {
+    fields: ['state'],
+    limit: 1,
+  });
+  const estado = pedidos[0] && pedidos[0].state;
+  if (pedidos[0] && estado !== 'cancel') {
+    if (estado === 'draft' || estado === 'sent') {
+      try {
+        await ejecutar(uid, 'purchase.order', 'unlink', [[id]]);
+      } catch (err) {
+        await ejecutar(uid, 'purchase.order', 'button_cancel', [[id]]);
+      }
+    } else {
+      await ejecutar(uid, 'purchase.order', 'button_cancel', [[id]]);
+    }
+  }
+  await OrdenCompra.updateOne(
+    { odooId: id },
+    { $set: { estado: 'cancel', esPedido: false, estadoEtiqueta: 'Cancelada' } }
+  );
+  olvidarCompras();
+}
+
 module.exports = {
   leerCompras,
   sincronizarCompras,
@@ -1144,4 +1304,8 @@ module.exports = {
   asignarMaterialesAOrden,
   agregarProductosAPedido,
   quitarProductoDePedido,
+  asegurarProductoTercerizacion,
+  crearOrdenTercerizacion,
+  anularOrdenTercerizacion,
+  comprasVivas,
 };
