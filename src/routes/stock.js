@@ -1,5 +1,5 @@
 const express = require('express');
-const { requireSeccion } = require('../middleware/auth');
+const { requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
@@ -17,17 +17,23 @@ const {
   guardarProducto,
   leerListasMaterial,
   guardarListaMaterial,
+  borrarListaMaterial,
+  usosDelProducto,
   datosProducto,
   guardarAjustesLista,
+  asegurarOpdfInicial,
   resumenMovimientos,
+  fabricacionAbierta,
   filtroTexto,
   dia,
   cantidad,
   etiquetaEstado,
 } = require('../lib/stock');
 const { formatPrecio } = require('../lib/format');
+const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
+const verProducto = requireAlgunaSeccion(['stock', 'compras', 'ingenieria', 'manufactura', 'produccion', 'ventas', 'ordenesVenta', 'preeditor', 'crm']);
 const POR_PAGINA = 40;
 
 function mensaje(err) {
@@ -90,7 +96,7 @@ router.post('/stock/actualizar', verStock, asyncRoute(async (req, res) => {
   res.redirect(destino);
 }));
 
-router.get('/stock/productos/buscar', verStock, asyncRoute(async (req, res) => {
+router.get('/stock/productos/buscar', verProducto, asyncRoute(async (req, res) => {
   const productos = await buscarProductos(req.query.q);
   res.json(productos.map((producto) => ({
     id: producto.odooId,
@@ -109,8 +115,9 @@ router.get('/stock/contactos', verStock, asyncRoute(async (req, res) => {
   }
 }));
 
-router.get('/stock/productos', verStock, asyncRoute(async (req, res) => {
+router.get('/stock/productos', verProducto, asyncRoute(async (req, res) => {
   await asegurarStock();
+  await asegurarOpdfInicial();
   const q = String(req.query.q || '').trim();
   const almacenId = Number(req.query.almacen) || '';
   const extra = {};
@@ -124,13 +131,29 @@ router.get('/stock/productos', verStock, asyncRoute(async (req, res) => {
     .skip((pagina - 1) * POR_PAGINA)
     .limit(POR_PAGINA)
     .lean();
-  const movimientos = await resumenMovimientos(productos.map((producto) => producto.odooId));
+  const ids = productos.map((producto) => producto.odooId);
+  const [movimientos, compras, fabricacion] = await Promise.all([
+    resumenMovimientos(ids),
+    comprasPorProducto(ids),
+    fabricacionAbierta(productos),
+  ]);
+  const suma = (lista) => (lista || []).reduce((total, item) => total + item.cantidad, 0);
+  const detalle = (lista) => (lista || []).map((item) => `${item.numero} ${cantidad(item.cantidad)}`).join(' · ');
   productos.forEach((producto) => {
     const movimiento = movimientos.get(producto.odooId) || { vendidas: 0, entregadas: 0, ventas: [], entregas: [] };
     producto.vendidas = movimiento.vendidas;
     producto.ventas = movimiento.ventas;
     producto.entregadas = movimiento.entregadas;
     producto.entregas = movimiento.entregas;
+    producto.ocsSinAprobar = compras.sinAprobar.get(producto.odooId) || [];
+    producto.sinAprobar = suma(producto.ocsSinAprobar);
+    producto.detalleSinAprobar = detalle(producto.ocsSinAprobar);
+    producto.ocsAprobadas = compras.aprobadaSinRecibir.get(producto.odooId) || [];
+    producto.aprobadaSinRecibir = suma(producto.ocsAprobadas);
+    producto.detalleAprobada = detalle(producto.ocsAprobadas);
+    const abierta = fabricacion.get(producto.odooId) || { total: 0, ordenes: [] };
+    producto.enFabricacion = abierta.total;
+    producto.detalleFabricacion = detalle(abierta.ordenes);
   });
   res.render('stock-productos', {
     title: 'Productos',
@@ -149,23 +172,27 @@ router.get('/stock/productos', verStock, asyncRoute(async (req, res) => {
 
 async function formularioProducto(res, producto) {
   const opciones = await opcionesProducto();
-  const listas = producto ? await leerListasMaterial(producto) : [];
+  const [listas, usos] = await Promise.all([
+    producto ? leerListasMaterial(producto) : [],
+    producto ? usosDelProducto(producto) : null,
+  ]);
   res.render('stock-producto', {
     title: producto ? 'Editar producto' : 'Crear producto',
     seccion: 'stock',
     producto,
     listas,
+    usos,
     categorias: opciones.categorias,
     unidades: opciones.unidades,
     formatPrecio,
   });
 }
 
-router.get('/stock/productos/nuevo', verStock, asyncRoute(async (req, res) => {
+router.get('/stock/productos/nuevo', verProducto, asyncRoute(async (req, res) => {
   await formularioProducto(res, null);
 }));
 
-router.post('/stock/productos', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/productos', verProducto, asyncRoute(async (req, res) => {
   try {
     const ficha = await guardarProducto(null, datosProducto(req.body));
     avisar(req, 'ok', `${ficha.nombre} creado.`);
@@ -176,7 +203,7 @@ router.post('/stock/productos', verStock, asyncRoute(async (req, res) => {
   }
 }));
 
-router.post('/stock/productos/ajustes', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/productos/ajustes', verProducto, asyncRoute(async (req, res) => {
   try {
     res.json(await guardarAjustesLista(req.body && req.body.cambios));
   } catch (err) {
@@ -184,7 +211,7 @@ router.post('/stock/productos/ajustes', verStock, asyncRoute(async (req, res) =>
   }
 }));
 
-router.get('/stock/productos/:id', verStock, asyncRoute(async (req, res) => {
+router.get('/stock/productos/:id', verProducto, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   if (!id) return res.redirect('/stock/productos');
   try {
@@ -205,19 +232,31 @@ router.get('/stock/productos/:id', verStock, asyncRoute(async (req, res) => {
   }
 }));
 
-router.post('/stock/productos/:id/listas', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/productos/:id/listas/borrar', verProducto, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   try {
     const producto = await leerFichaProducto(id);
     if (!producto) return res.status(404).json({ error: 'Ese producto no está en Odoo.' });
-    const bomId = await guardarListaMaterial(producto, req.body || {});
-    res.json({ id: bomId });
+    await borrarListaMaterial(producto, req.body && req.body.bomId);
+    res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ error: mensaje(err) });
   }
 }));
 
-router.post('/stock/productos/:id', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/productos/:id/listas', verProducto, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const producto = await leerFichaProducto(id);
+    if (!producto) return res.status(404).json({ error: 'Ese producto no está en Odoo.' });
+    const lista = await guardarListaMaterial(producto, req.body || {});
+    res.json(lista);
+  } catch (err) {
+    res.status(400).json({ error: mensaje(err) });
+  }
+}));
+
+router.post('/stock/productos/:id', verProducto, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   try {
     await guardarProducto(id, datosProducto(req.body));

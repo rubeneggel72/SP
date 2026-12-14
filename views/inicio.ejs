@@ -25,6 +25,7 @@
         <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
         <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
         <a href="/productos">Producto-Ventas</a>
+        <a href="/stock/productos">Productos</a>
         <a href="/sys">SYS</a>
       </div>
     </div>
@@ -63,8 +64,12 @@
     <div class="bienvenida-bloque">
       <span class="sin-destino">Ingeniería</span>
       <div class="bienvenida-sub">
+        <a href="/stock/productos">Productos</a>
+        <a href="/ventas?desde=ingenieria">Órdenes de venta</a>
+        <a href="/ingenieria/productos-genericos">Productos genéricos</a>
         <a href="/produccion/ordenes?desde=ingenieria">Ordenes de manufactura</a>
         <a href="/produccion/cortes?desde=ingenieria">Listado de cortes</a>
+        <a href="/compras/materiales?desde=ingenieria">Lista de materiales</a>
       </div>
     </div>
     <% } %>
@@ -72,17 +77,20 @@
     <div class="bienvenida-bloque">
       <span class="sin-destino">Compras</span>
       <div class="bienvenida-sub">
+        <a href="/stock/productos">Productos</a>
+        <a href="/ventas?desde=compras">Órdenes de venta</a>
         <a href="/compras">Órdenes de compra</a>
         <a href="/produccion/ordenes?desde=compras">Ordenes de manufactura</a>
         <a href="/produccion/cortes?desde=compras">Listado de cortes</a>
         <a href="/compras/materiales">Lista de materiales</a>
         <a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a>
+        <a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a>
       </div>
     </div>
     <% } %>
     <% if (veProduccion) { %>
     <div class="bienvenida-bloque">
-      <% const produccionDesplegable = nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
+      <% const produccionDesplegable = nav.produccion || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
       <% if (produccionDesplegable || !nav.produccion) { %>
       <span class="sin-destino">Producción</span>
       <% } else { %>
@@ -90,8 +98,12 @@
       <% } %>
       <% if (produccionDesplegable) { %>
       <div class="bienvenida-sub">
+        <a href="/stock/productos">Productos</a>
+        <a href="/ventas?desde=produccion">Órdenes de venta</a>
         <% if (nav.manufactura) { %><a href="/produccion/ordenes">Ordenes de manufactura</a><% } %>
-        <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Órdenes de venta</a><% } %>
+        <% if (nav.manufactura) { %><a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a><% } %>
+        <% if (nav.manufactura) { %><a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a><% } %>
+        <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Costo de mano de obra</a><% } %>
         <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de cortes</a><% } %>
         <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>
         <% if (nav.asignacion) { %><a href="/produccion/asignacion">Asignación de trabajos</a><% } %>

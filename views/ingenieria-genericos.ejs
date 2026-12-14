@@ -1,0 +1,61 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Productos genéricos</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'línea' : 'líneas' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/ingenieria/productos-genericos">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente+producto" aria-label="Filtrar productos genéricos">
+    <% if (col) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <colgroup>
+        <col style="width:16%">
+        <col style="width:22%">
+        <col style="width:14%">
+        <col style="width:16%">
+        <col style="width:32%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th class="ordenable recorte<%= col === 'numero' ? ' activa' : '' %>"><a href="<%= hrefColumna('numero') %>">Nº orden de venta<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'cliente' ? ' activa' : '' %>"><a href="<%= hrefColumna('cliente') %>">Cliente<i><%= col === 'cliente' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable<%= col === 'fecha' ? ' activa' : '' %>"><a href="<%= hrefColumna('fecha') %>">Fecha orden de venta<i><%= col === 'fecha' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'producto' ? ' activa' : '' %>"><a href="<%= hrefColumna('producto') %>">Producto<i><%= col === 'producto' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <th class="ordenable recorte<%= col === 'descripcion' ? ' activa' : '' %>"><a href="<%= hrefColumna('descripcion') %>">Descripción<i><%= col === 'descripcion' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr>
+            <td colspan="5" class="vacio"><%= q ? 'Ninguna línea coincide con la búsqueda.' : 'Todavía no hay productos genéricos en órdenes de venta aprobadas.' %></td>
+          </tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ingenieria/productos-genericos/<%= fila.ventaId %>/<%= fila.lineaId %>" title="Doble clic para abrir">
+            <td><span class="recorte"<% if (fila.numero) { %> title="<%= fila.numero %>"<% } %>><%= fila.numero || '—' %></span></td>
+            <td><span class="recorte"<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span></td>
+            <td><%= fila.fechaTexto || '—' %></td>
+            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td><span class="recorte"<% if (fila.descripcion) { %> title="<%= fila.descripcion %>"<% } %>><%= fila.descripcion || '—' %></span></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/lista.js"></script>
+<%- include('partials/footer') %>

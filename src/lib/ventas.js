@@ -282,6 +282,7 @@ function compraLocalEsVenta(doc) {
     entregaClase: doc.entregaClase || '',
     texto: doc.texto || '',
     empresa: doc.empresa === 'ec2' ? 'ec2' : 'ec',
+    equipo: Boolean(doc.equipo),
   };
 }
 
@@ -671,6 +672,37 @@ async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioText
   await ejecutar(uid, 'sale.order.line', 'create', [[valores]]);
 }
 
+async function guardarMarcasLinea(id, body) {
+  const orden = await OrdenVenta.findOne({ odooId: id }).select('lineas marcasLinea').lean();
+  if (!orden) return;
+  const actuales = new Map((orden.marcasLinea || []).map((marca) => [Number(marca.lineaId), {
+    lineaId: Number(marca.lineaId),
+    fap: Boolean(marca.fap),
+    stk: Boolean(marca.stk),
+    rv: Boolean(marca.rv),
+  }]));
+  (orden.lineas || []).forEach((linea) => {
+    if (!linea || linea.tipo || !linea.id) return;
+    const clave = `marcaFap-${linea.id}`;
+    if (!Object.prototype.hasOwnProperty.call(body, clave)) return;
+    const pedidas = {
+      fap: body[clave] === '1',
+      stk: body[`marcaStk-${linea.id}`] === '1',
+      rv: body[`marcaRv-${linea.id}`] === '1',
+    };
+    const elegida = ['fap', 'stk', 'rv'].find((marca) => pedidas[marca]) || '';
+    actuales.set(Number(linea.id), {
+      lineaId: Number(linea.id),
+      fap: elegida === 'fap',
+      stk: elegida === 'stk',
+      rv: elegida === 'rv',
+    });
+  });
+  const vivos = new Set((orden.lineas || []).filter((linea) => linea && !linea.tipo && linea.id).map((linea) => Number(linea.id)));
+  const marcasLinea = [...actuales.values()].filter((marca) => vivos.has(marca.lineaId));
+  await OrdenVenta.updateOne({ odooId: id }, { $set: { marcasLinea } });
+}
+
 async function guardarOrden(id, body, userId) {
   const uid = await sesion();
   const orden = await leerOrden(id);
@@ -731,9 +763,13 @@ async function guardarOrden(id, body, userId) {
     }
   }
   await guardarCopia(id);
+  if (orden.editable) await guardarMarcasLinea(id, body);
   await OrdenVenta.updateOne(
     { odooId: id },
-    { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } }
+    { $set: {
+      empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
+      equipo: body.equipo === '1' || body.equipo === 'on',
+    } }
   );
   if (!userId) return;
   try {

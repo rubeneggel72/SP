@@ -57,9 +57,55 @@
   </dl>
 </section>
 
+<section class="panel tabla-panel materiales-odoo">
+  <div class="panel-titulo">
+    <h2>Lista de Materiales de la orden</h2>
+  </div>
+  <p class="ayuda lista-origen">Componentes cargados en Odoo, también los que figuran como consumidos.</p>
+  <% if (materialesOdooError) { %>
+    <p class="ayuda lista-origen"><%= materialesOdooError %></p>
+  <% } else { %>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Producto</th>
+          <th class="num">Cantidad</th>
+          <th class="num">Consumida</th>
+          <th>Unidad</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!materialesOdoo.length) { %>
+          <tr><td colspan="5" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
+        <% } %>
+        <% materialesOdoo.forEach(function (linea, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td>
+              <strong><%= linea.nombre || '—' %></strong>
+              <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
+            </td>
+            <td class="num"><%= formatCantidad(linea.cantidad) %></td>
+            <td class="num"><%= formatCantidad(linea.consumida) %></td>
+            <td><%= linea.unidad || 'Cantidad' %></td>
+            <td><span class="estado-prod <%= linea.estadoClase %>"><%= linea.estadoEtiqueta %></span></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% } %>
+</section>
+
 <section class="panel tabla-panel listas-orden">
   <div class="panel-titulo">
-    <h2>Lista de materiales</h2>
+    <div class="titulo-con-enlace">
+      <h2>Lista de materiales del producto</h2>
+      <% if (productoOrdenId) { %>
+        <a class="lista" href="/stock/productos/<%= productoOrdenId %>">Editar producto</a>
+      <% } %>
+    </div>
     <% if (permisos.editarMateriales && listasProducto.length) { %>
       <form class="elige-lista" method="post" action="/produccion/ordenes/<%= orden._id %>/lista">
         <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
@@ -207,6 +253,30 @@
       </select>
       <button class="primario" type="submit">Agregar estado de producción</button>
     </form>
+    <dialog class="panel popup-parcial" id="popup-parcial">
+      <h2>Completo parcial</h2>
+      <p class="ayuda">La cantidad puede ser menor o igual a <%= formatCantidad(orden.cantidad) %>.</p>
+      <label class="parcial-cantidad">Cantidad parcial
+        <input type="text" id="parcial-cantidad" inputmode="decimal" autocomplete="off" aria-label="Cantidad parcial">
+      </label>
+      <div class="tabla-wrap">
+        <table class="datos">
+          <thead>
+            <tr>
+              <th>Material</th>
+              <th class="num">Cantidad especificada</th>
+              <th class="num">Cantidad a descontar</th>
+            </tr>
+          </thead>
+          <tbody id="parcial-materiales"></tbody>
+        </table>
+      </div>
+      <p class="ayuda" id="parcial-error" role="status"></p>
+      <div class="acciones-top">
+        <button class="primario" type="button" id="parcial-aceptar">Aceptar</button>
+        <button class="boton" type="button" id="parcial-cancelar">Cancelar</button>
+      </div>
+    </dialog>
   <% } %>
   <div class="tabla-wrap">
     <table class="datos">
@@ -664,4 +734,125 @@
     });
   }
 </script>
+<% if (puedeEstado) { %>
+<script>
+  (function () {
+    const form = document.querySelector('form.estado-form');
+    const dialogo = document.getElementById('popup-parcial');
+    const cuerpo = document.getElementById('parcial-materiales');
+    const cantidadInput = document.getElementById('parcial-cantidad');
+    const error = document.getElementById('parcial-error');
+    if (!form || !dialogo || !cuerpo || !cantidadInput) return;
+    const tope = <%= Number(orden.cantidad) || 0 %>;
+    const materiales = <%- JSON.stringify((totalLista || []).filter(function (linea) { return linea.productoId; }).map(function (linea) { return { productoId: linea.productoId, nombre: linea.nombre || '', unidad: linea.unidad || '', porUsar: Number(linea.porUsar) || 0 }; })) %>;
+
+    function textoCantidad(n) {
+      return Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 });
+    }
+
+    function leerCantidad(valor) {
+      const s = String(valor || '').trim().replace(/\s/g, '');
+      if (!s) return null;
+      let limpio = s;
+      if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+      else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+      const n = Number(limpio);
+      if (!Number.isFinite(n) || n < 0) return null;
+      return Math.round(n * 1000) / 1000;
+    }
+
+    function armarTabla() {
+      cuerpo.replaceChildren();
+      if (!materiales.length) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.className = 'vacio';
+        td.textContent = 'Esta orden no tiene materiales en la lista.';
+        tr.append(td);
+        cuerpo.append(tr);
+        return;
+      }
+      materiales.forEach(function (linea) {
+        const tr = document.createElement('tr');
+        const nombre = document.createElement('td');
+        nombre.textContent = linea.nombre || '—';
+        const especificada = document.createElement('td');
+        especificada.className = 'num';
+        especificada.textContent = textoCantidad(linea.porUsar) + (linea.unidad ? ' ' + linea.unidad : '');
+        const descuento = document.createElement('td');
+        descuento.className = 'num';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.className = 'parcial-descuento';
+        input.value = textoCantidad(linea.porUsar);
+        input.setAttribute('aria-label', 'Cantidad a descontar de ' + (linea.nombre || 'material'));
+        input.dataset.id = String(linea.productoId);
+        input.dataset.tope = String(linea.porUsar);
+        descuento.append(input);
+        tr.append(nombre, especificada, descuento);
+        cuerpo.append(tr);
+      });
+    }
+
+    function limpiarOcultos() {
+      form.querySelectorAll('input[name="cantidadParcial"], input[name="materialId"], input[name="materialCant"]').forEach(function (input) {
+        input.remove();
+      });
+    }
+
+    form.addEventListener('submit', function (event) {
+      const estado = (form.querySelector('[name="estado"]') || {}).value;
+      if (estado !== 'completo-parcial' || form.dataset.parcial === '1') return;
+      event.preventDefault();
+      error.textContent = '';
+      cantidadInput.value = '';
+      armarTabla();
+      dialogo.showModal();
+    });
+
+    document.getElementById('parcial-cancelar').addEventListener('click', function () {
+      dialogo.close();
+    });
+
+    document.getElementById('parcial-aceptar').addEventListener('click', function () {
+      const cantidad = leerCantidad(cantidadInput.value);
+      if (cantidad == null || cantidad <= 0 || cantidad - tope > 0.0001) {
+        error.textContent = 'La cantidad parcial tiene que ser mayor a 0 y menor o igual a la de la orden.';
+        return;
+      }
+      const descuentos = Array.from(cuerpo.querySelectorAll('input.parcial-descuento'));
+      for (let i = 0; i < descuentos.length; i += 1) {
+        const pedida = leerCantidad(descuentos[i].value);
+        const maximo = Number(descuentos[i].dataset.tope) || 0;
+        if (pedida == null || pedida - maximo > 0.0001) {
+          error.textContent = 'La cantidad a descontar tiene que ser menor o igual a la especificada.';
+          return;
+        }
+      }
+      limpiarOcultos();
+      const oculto = document.createElement('input');
+      oculto.type = 'hidden';
+      oculto.name = 'cantidadParcial';
+      oculto.value = cantidadInput.value;
+      form.append(oculto);
+      descuentos.forEach(function (campo) {
+        const id = document.createElement('input');
+        id.type = 'hidden';
+        id.name = 'materialId';
+        id.value = campo.dataset.id;
+        const cant = document.createElement('input');
+        cant.type = 'hidden';
+        cant.name = 'materialCant';
+        cant.value = campo.value;
+        form.append(id, cant);
+      });
+      form.dataset.parcial = '1';
+      dialogo.close();
+      form.submit();
+    });
+  })();
+</script>
+<% } %>
 <%- include('partials/footer') %>

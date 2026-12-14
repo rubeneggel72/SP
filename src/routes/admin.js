@@ -9,6 +9,10 @@ const { INDICES, leerIndices, guardarValores } = require('../lib/manoObra');
 const { cotizacionOficial } = require('../lib/dolar');
 const Ajuste = require('../models/Ajuste');
 const PlantillaPdf = require('../models/PlantillaPdf');
+const ProductoStock = require('../models/ProductoStock');
+const ProductoGenerico = require('../models/ProductoGenerico');
+const { buscarProductos } = require('../lib/stock');
+const { sesion, ejecutar, texto } = require('../lib/odoo');
 const { extraerLogo } = require('../lib/logoPdf');
 const { tickComprasKm, ordenesActuales } = require('../lib/comprasKm');
 
@@ -213,6 +217,130 @@ router.post('/administrador/indice/mano-de-obra/:rol', requireAdmin, asyncRoute(
   return res.redirect(`/administrador/indice/mano-de-obra/${rubro.id}`);
 }));
 
+const GENERICOS_INICIALES = ['REPUESTO/S', 'REPARACION', 'EQUIPO/S'];
+const CLAVE_GENERICOS = 'productosGenericosIniciales';
+
+async function productoEnOdoo(id) {
+  const uid = await sesion();
+  const filas = await ejecutar(uid, 'product.product', 'read', [[id]], {
+    fields: ['name', 'default_code', 'active'],
+    context: { lang: 'es_419' },
+  });
+  const fila = filas && filas[0];
+  if (!fila || fila.active === false) return null;
+  return { odooId: fila.id, nombre: texto(fila.name), codigo: texto(fila.default_code) };
+}
+
+async function buscarGenericos(q) {
+  const locales = (await buscarProductos(q)).map((producto) => ({
+    id: producto.odooId,
+    codigo: producto.codigo || '',
+    nombre: producto.nombre || '',
+  }));
+  const termino = String(q || '').trim();
+  if (termino.length < 2) return locales;
+  const vistos = new Set(locales.map((producto) => producto.id));
+  try {
+    const uid = await sesion();
+    const filas = await ejecutar(uid, 'product.product', 'search_read', [[
+      ['active', '=', true],
+      '|',
+      ['name', 'ilike', termino],
+      ['default_code', 'ilike', termino],
+    ]], {
+      fields: ['name', 'default_code'],
+      limit: 12,
+      context: { lang: 'es_419' },
+    });
+    filas.forEach((fila) => {
+      if (vistos.has(fila.id)) return;
+      vistos.add(fila.id);
+      locales.push({ id: fila.id, codigo: texto(fila.default_code), nombre: texto(fila.name) });
+    });
+  } catch (err) { /* el catálogo local sigue disponible */ }
+  return locales.slice(0, 12);
+}
+
+async function asegurarGenericosIniciales() {
+  const marca = await Ajuste.findOne({ clave: CLAVE_GENERICOS }).select('_id').lean();
+  if (marca) return;
+  let filas = [];
+  try {
+    const uid = await sesion();
+    filas = await ejecutar(uid, 'product.product', 'search_read', [[
+      ['name', 'in', GENERICOS_INICIALES],
+      ['active', '=', true],
+    ]], {
+      fields: ['name'],
+      limit: 10,
+      context: { lang: 'es_419' },
+    });
+  } catch (err) {
+    return;
+  }
+  const porNombre = new Map(filas.map((fila) => [texto(fila.name).toUpperCase(), fila]));
+  const faltan = GENERICOS_INICIALES.filter((nombre) => !porNombre.has(nombre.toUpperCase()));
+  for (const nombre of GENERICOS_INICIALES) {
+    const fila = porNombre.get(nombre.toUpperCase());
+    if (!fila) continue;
+    await ProductoGenerico.updateOne(
+      { productoId: fila.id },
+      { $setOnInsert: { productoId: fila.id, nombre: texto(fila.name) } },
+      { upsert: true }
+    );
+  }
+  if (!faltan.length) await Ajuste.create({ clave: CLAVE_GENERICOS, valor: '1' });
+}
+
+router.get('/administrador/productos-genericos/buscar', requireAdmin, asyncRoute(async (req, res) => {
+  res.json(await buscarGenericos(req.query.q));
+}));
+
+router.post('/administrador/productos-genericos/:id/borrar', requireAdmin, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  const borrado = id ? await ProductoGenerico.findOneAndDelete({ productoId: id }).lean() : null;
+  avisar(req, borrado ? 'ok' : 'error', borrado ? `Se quitó ${borrado.nombre || 'el producto'}.` : 'Ese producto no está en la lista.');
+  res.redirect('/administrador/productos-genericos');
+}));
+
+router.post('/administrador/productos-genericos', requireAdmin, asyncRoute(async (req, res) => {
+  const id = Number(req.body && req.body.productoId);
+  if (!id) {
+    avisar(req, 'error', 'Elegí un producto de la lista.');
+    return res.redirect('/administrador/productos-genericos');
+  }
+  let producto = await ProductoStock.findOne({ odooId: id, activo: { $ne: false } }).select('odooId nombre').lean();
+  if (!producto) {
+    try {
+      producto = await productoEnOdoo(id);
+    } catch (err) {
+      producto = null;
+    }
+  }
+  if (!producto) {
+    avisar(req, 'error', 'Ese producto no está en el catálogo.');
+    return res.redirect('/administrador/productos-genericos');
+  }
+  const ya = await ProductoGenerico.findOne({ productoId: id }).select('_id').lean();
+  if (ya) {
+    avisar(req, 'error', `${producto.nombre} ya está en productos genéricos.`);
+    return res.redirect('/administrador/productos-genericos');
+  }
+  await ProductoGenerico.create({ productoId: producto.odooId, nombre: producto.nombre });
+  avisar(req, 'ok', `Se agregó ${producto.nombre}.`);
+  return res.redirect('/administrador/productos-genericos');
+}));
+
+router.get('/administrador/productos-genericos', requireAdmin, asyncRoute(async (req, res) => {
+  await asegurarGenericosIniciales();
+  const productos = await ProductoGenerico.find({}).sort({ nombre: 1, productoId: 1 }).lean();
+  res.render('productos-genericos', {
+    title: 'Productos genéricos',
+    seccion: 'administrador',
+    productos,
+  });
+}));
+
 router.get('/administrador/odoo', requireAdmin, (req, res) => {
   res.render('api-odoo', { title: 'Api Odoo', seccion: 'administrador' });
 });
@@ -229,3 +357,4 @@ router.post('/administrador/odoo', requireAdmin, asyncRoute(async (req, res) => 
 }));
 
 module.exports = router;
+module.exports.asegurarGenericosIniciales = asegurarGenericosIniciales;

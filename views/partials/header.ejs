@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=228">
+  <link rel="stylesheet" href="/css/app.css?v=244">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -35,6 +35,7 @@
             <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
             <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
             <a href="/productos">Producto-Ventas</a>
+            <a href="/stock/productos">Productos</a>
             <a href="/sys">SYS</a>
           </div>
         </div>
@@ -73,8 +74,16 @@
         <div class="menu">
           <span class="sin-destino<%= seccion === 'ingenieria' ? ' activo' : '' %>">Ingeniería</span>
           <div class="submenu">
+            <form method="post" action="/produccion/actualizar">
+              <input type="hidden" name="desde" value="ingenieria">
+              <button type="submit">Actualizar</button>
+            </form>
+            <a href="/stock/productos">Productos</a>
+            <a href="/ventas?desde=ingenieria">Órdenes de venta</a>
+            <a href="/ingenieria/productos-genericos">Productos genéricos</a>
             <a href="/produccion/ordenes?desde=ingenieria">Ordenes de manufactura</a>
             <a href="/produccion/cortes?desde=ingenieria">Listado de cortes</a>
+            <a href="/compras/materiales?desde=ingenieria">Lista de materiales</a>
           </div>
         </div>
         <% } %>
@@ -82,17 +91,24 @@
         <div class="menu">
           <span class="sin-destino<%= seccion === 'compras' ? ' activo' : '' %>">Compras</span>
           <div class="submenu">
+            <form method="post" action="/produccion/actualizar">
+              <input type="hidden" name="desde" value="compras">
+              <button type="submit">Actualizar</button>
+            </form>
+            <a href="/stock/productos">Productos</a>
+            <a href="/ventas?desde=compras">Órdenes de venta</a>
             <a href="/compras">Órdenes de compra</a>
             <a href="/produccion/ordenes?desde=compras">Ordenes de manufactura</a>
             <a href="/produccion/cortes?desde=compras">Listado de cortes</a>
             <a href="/compras/materiales">Lista de materiales</a>
             <a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a>
+            <a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a>
           </div>
         </div>
         <% } %>
         <% if (veProduccion) { %>
         <div class="menu">
-          <% const produccionDesplegable = nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
+          <% const produccionDesplegable = nav.produccion || nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
           <% if (produccionDesplegable || !nav.produccion) { %>
           <span class="sin-destino<%= seccion === 'produccion' ? ' activo' : '' %>">Producción</span>
           <% } else { %>
@@ -105,8 +121,12 @@
               <button type="submit">Actualizar</button>
             </form>
             <% } %>
+            <a href="/stock/productos">Productos</a>
+            <a href="/ventas?desde=produccion">Órdenes de venta</a>
             <% if (nav.manufactura) { %><a href="/produccion/ordenes">Ordenes de manufactura</a><% } %>
-            <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Órdenes de venta</a><% } %>
+            <% if (nav.manufactura) { %><a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a><% } %>
+            <% if (nav.manufactura) { %><a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a><% } %>
+            <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Costo de mano de obra</a><% } %>
             <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de cortes</a><% } %>
             <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>
             <% if (nav.asignacion) { %><a href="/produccion/asignacion">Asignación de trabajos</a><% } %>
@@ -169,7 +189,7 @@
                   <span class="avatar avatar-vacio"><%= quien.charAt(0).toUpperCase() %></span>
                 <% } %>
                 <span class="aviso-texto">
-                  <strong><%= aviso.tipo === 'comprasKm' ? 'Se aprobó una orden de Compras KM' : (quien + ' agregó un nuevo ' + (aviso.tipo === 'documento' ? 'documento' : 'corte')) %></strong>
+                  <strong><%= textoNotificacion(aviso) %></strong>
                   <span><%= aviso.titulo || 'Sin título' %></span>
                 </span>
               </a>
@@ -206,6 +226,7 @@
             <div class="submenu">
               <a href="/administrador/tableros">Tableros de Potencia</a>
               <a href="/administrador/sensores">Sensores</a>
+              <a href="/administrador/productos-genericos">Productos genéricos</a>
               <a href="/usuarios">Usuarios</a>
               <a href="/administrador/plantilla-cotizacion">Plantilla de cotización</a>
               <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>

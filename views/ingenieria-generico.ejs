@@ -1,0 +1,193 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= item.producto || 'Producto genérico' %></h1>
+    <p class="ayuda"><%= item.numero || 'Orden de venta' %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/ingenieria/productos-genericos">Volver</a>
+  </div>
+</div>
+
+<section class="panel carga ficha-plana">
+  <h2>Ítem genérico</h2>
+  <div class="ficha">
+    <label>Nº orden de venta
+      <input type="text" value="<%= item.numero %>" readonly aria-label="Nº orden de venta">
+    </label>
+    <label>Cliente
+      <input type="text" value="<%= item.cliente %>" readonly aria-label="Cliente">
+    </label>
+    <label>Fecha orden de venta
+      <input type="text" value="<%= item.fechaTexto %>" readonly aria-label="Fecha orden de venta">
+    </label>
+    <label>Producto
+      <input type="text" value="<%= item.producto %>" readonly aria-label="Producto">
+    </label>
+    <label class="ancho">Descripción
+      <textarea rows="3" readonly aria-label="Descripción"><%= item.descripcion %></textarea>
+    </label>
+  </div>
+</section>
+
+<section class="panel tabla-panel despiece-generico">
+  <div class="panel-titulo"><h2>Productos</h2></div>
+  <form method="post" action="/ingenieria/productos-genericos/<%= item.ventaId %>/<%= item.lineaId %>">
+    <label class="busca agregar-generico-busca">Agregar producto
+      <input type="text" id="busca-despiece" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
+      <input type="hidden" id="busca-despiece-id">
+    </label>
+    <div class="tabla-wrap">
+      <table class="datos">
+        <colgroup>
+          <col style="width:100px">
+          <col style="width:240px">
+          <col style="width:220px">
+          <col style="width:52px">
+          <col style="width:150px">
+          <col style="width:110px">
+          <col style="width:110px">
+          <col style="width:130px">
+          <col style="width:90px">
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Cantidad</th>
+            <th>Producto</th>
+            <th>Descripción</th>
+            <th aria-label="Quién lo cargó"></th>
+            <th>Nº orden de fabricación</th>
+            <th>F.E.Inicio</th>
+            <th>F.E.Fin</th>
+            <th>Estado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="despiece-lineas">
+          <% if (!item.lineas.length) { %>
+            <tr class="sin-productos"><td colspan="9" class="vacio">Todavía no hay productos.</td></tr>
+          <% } %>
+          <% item.lineas.forEach(function (linea) { %>
+            <tr data-id="<%= linea.productoId %>">
+              <td><input class="linea-num" type="text" name="cantidad" inputmode="decimal" value="<%= linea.cantidadTexto %>" aria-label="Cantidad" required></td>
+              <td>
+                <span><%= linea.nombre %> <%= linea.productoId %></span>
+                <input type="hidden" name="productoId" value="<%= linea.productoId %>">
+              </td>
+              <td><input class="linea-desc" type="text" name="descripcion" value="<%= linea.descripcion %>" maxlength="240" aria-label="Descripción"></td>
+              <td class="centro">
+                <% if (linea.autorAvatar) { %>
+                  <img class="avatar" src="<%= linea.autorAvatar %>" alt="" title="<%= linea.autorNombre %>">
+                <% } else if (linea.autorNombre) { %>
+                  <span class="avatar avatar-vacio" title="<%= linea.autorNombre %>"><%= linea.autorNombre.charAt(0).toUpperCase() %></span>
+                <% } else { %>—<% } %>
+              </td>
+              <td>
+                <% if (linea.ordenMongoId) { %>
+                  <a href="/produccion/ordenes/<%= linea.ordenMongoId %>?desde=ingenieria"><%= linea.referencia || '—' %></a>
+                <% } else { %>—<% } %>
+              </td>
+              <td><%= linea.inicioTexto || '—' %></td>
+              <td><%= linea.finTexto || '—' %></td>
+              <td><% if (linea.estadoEtiqueta) { %><span class="estado-prod <%= linea.estadoClase %>"><%= linea.estadoEtiqueta %></span><% } else { %>—<% } %></td>
+              <td>
+                <button class="boton borrar" type="button" <%= linea.ordenOdooId ? 'disabled' : '' %> title="<%= linea.ordenOdooId ? 'Primero hay que borrar la orden de manufactura.' : 'Quitar' %>">Quitar</button>
+              </td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <div class="acciones-top despiece-guardar">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+<script src="/js/stock.js?v=2"></script>
+<script>
+  const tbody = document.getElementById('despiece-lineas');
+  const busca = document.getElementById('busca-despiece');
+  const buscaId = document.getElementById('busca-despiece-id');
+
+  function quitarFila(boton) {
+    if (boton.disabled) return;
+    const fila = boton.closest('tr');
+    if (fila) fila.remove();
+    if (!tbody.querySelector('tr[data-id]')) {
+      const vacia = document.createElement('tr');
+      vacia.className = 'sin-productos';
+      const td = document.createElement('td');
+      td.colSpan = 9;
+      td.className = 'vacio';
+      td.textContent = 'Todavía no hay productos.';
+      vacia.appendChild(td);
+      tbody.appendChild(vacia);
+    }
+  }
+
+  tbody.addEventListener('click', function (event) {
+    const boton = event.target.closest('button.borrar');
+    if (boton) quitarFila(boton);
+  });
+
+  function agregarProducto(producto) {
+    const id = String(producto.id || '');
+    if (!id) return;
+    if (tbody.querySelector('tr[data-id="' + CSS.escape(id) + '"]')) {
+      const campo = tbody.querySelector('tr[data-id="' + CSS.escape(id) + '"] input');
+      if (campo) campo.focus();
+      return;
+    }
+    const vacia = tbody.querySelector('.sin-productos');
+    if (vacia) vacia.remove();
+    const tr = document.createElement('tr');
+    tr.dataset.id = id;
+    const tdCant = document.createElement('td');
+    const cantidad = document.createElement('input');
+    cantidad.className = 'linea-num';
+    cantidad.type = 'text';
+    cantidad.name = 'cantidad';
+    cantidad.inputMode = 'decimal';
+    cantidad.value = '1';
+    cantidad.required = true;
+    cantidad.setAttribute('aria-label', 'Cantidad');
+    tdCant.appendChild(cantidad);
+    const tdProd = document.createElement('td');
+    const nombre = document.createElement('span');
+    nombre.textContent = (producto.nombre || '—') + ' ' + id;
+    const oculto = document.createElement('input');
+    oculto.type = 'hidden';
+    oculto.name = 'productoId';
+    oculto.value = id;
+    tdProd.append(nombre, oculto);
+    const tdDesc = document.createElement('td');
+    const desc = document.createElement('input');
+    desc.className = 'linea-desc';
+    desc.type = 'text';
+    desc.name = 'descripcion';
+    desc.maxLength = 240;
+    desc.setAttribute('aria-label', 'Descripción');
+    tdDesc.appendChild(desc);
+    const vacios = ['—', '—', '—', '—', '—'].map(function (texto) {
+      const td = document.createElement('td');
+      td.textContent = texto;
+      return td;
+    });
+    const tdQuitar = document.createElement('td');
+    const quitar = document.createElement('button');
+    quitar.type = 'button';
+    quitar.className = 'boton borrar';
+    quitar.textContent = 'Quitar';
+    tdQuitar.appendChild(quitar);
+    tr.append(tdCant, tdProd, tdDesc, vacios[0], vacios[1], vacios[2], vacios[3], vacios[4], tdQuitar);
+    tbody.appendChild(tr);
+    cantidad.focus();
+  }
+
+  busca.addEventListener('sugerencia', function (event) {
+    agregarProducto(event.detail || {});
+    busca.value = '';
+    buscaId.value = '';
+  });
+</script>
+<%- include('partials/footer') %>

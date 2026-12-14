@@ -7,7 +7,8 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
-const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
+const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
+const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 
 const facturaUpload = multer({
   storage: multer.memoryStorage(),
@@ -22,6 +23,16 @@ function idCompra(valor) {
   const id = Number(valor);
   if (!Number.isInteger(id) || id <= 0) return null;
   return id;
+}
+
+function puedeAprobarAlmacen(user) {
+  const nivel = user && user.nivel;
+  return nivel === 'produccion' || nivel === 'administrador' || nivel === 'supervisor';
+}
+
+function puedeAprobarDeposito(user) {
+  const nivel = user && user.nivel;
+  return nivel === 'compras' || nivel === 'administrador' || nivel === 'supervisor';
 }
 
 function mensajeError(err, respaldo) {
@@ -212,8 +223,12 @@ router.post('/compras/nueva', requireSeccion('compras'), asyncRoute(async (req, 
   }
 }));
 
-router.get('/compras/materiales', requireSeccion('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/materiales', requireAlgunaSeccion(['compras', 'ingenieria']), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
+  const pedido = String(req.query.desde || '');
+  const desde = pedido === 'ingenieria' && veSeccion(req.session.user, 'ingenieria')
+    ? 'ingenieria'
+    : (veSeccion(req.session.user, 'compras') ? '' : 'ingenieria');
   const terminos = terminosBusqueda(q).map((termino) => fold(termino));
   let filas = [];
   let aviso = '';
@@ -237,10 +252,12 @@ router.get('/compras/materiales', requireSeccion('compras'), asyncRoute(async (r
   }
   res.render('compras-materiales', {
     title: 'Lista de materiales',
-    seccion: 'compras',
+    seccion: desde === 'ingenieria' ? 'ingenieria' : 'compras',
     filas,
     q,
     aviso,
+    desde,
+    puedeOperar: desde !== 'ingenieria',
   });
 }));
 
@@ -248,7 +265,7 @@ router.post('/compras/materiales/entrega', requireSeccion('compras'), asyncRoute
   const ordenes = [].concat(req.body.ordenes || []).slice(0, 40);
   if (!ordenes.length) return res.status(400).json({ error: 'Marcá al menos un producto para la entrega.' });
   try {
-    const resultado = await crearEntregasAlmacen(ordenes, false);
+    const resultado = await crearEntregasAlmacen(ordenes, false, req.session.user);
     return res.json(resultado);
   } catch (err) {
     return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo registrar la entrega.') });
@@ -259,14 +276,45 @@ router.post('/compras/materiales/devolucion', requireSeccion('compras'), asyncRo
   const ordenes = [].concat(req.body.ordenes || []).slice(0, 40);
   if (!ordenes.length) return res.status(400).json({ error: 'Marcá al menos un producto para la devolución.' });
   try {
-    const resultado = await crearEntregasAlmacen(ordenes, true);
+    const resultado = await crearEntregasAlmacen(ordenes, true, req.session.user);
     return res.json(resultado);
   } catch (err) {
     return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo registrar la devolución.') });
   }
 }));
 
-router.get('/compras/almacen-produccion', requireSeccion('compras'), asyncRoute(async (req, res) => {
+router.get('/compras/produccion-deposito', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
+  let filas = [];
+  let aviso = '';
+  try {
+    filas = await listarOrdenesDeposito();
+  } catch (err) {
+    aviso = 'No se pudieron leer las órdenes de producción a depósito.';
+  }
+  res.render('compras-deposito', {
+    title: 'Ordenes Produccion a Deposito',
+    seccion: veSeccion(req.session.user, 'compras') ? 'compras' : 'produccion',
+    filas,
+    aviso,
+    puedeAprobar: puedeAprobarDeposito(req.session.user),
+  });
+}));
+
+router.post('/compras/produccion-deposito/:id/aprobar', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
+  if (!puedeAprobarDeposito(req.session.user)) {
+    avisar(req, 'error', 'Solo Compras puede aprobar una orden de producción a depósito.');
+    return res.redirect('/compras/produccion-deposito');
+  }
+  try {
+    await aprobarOrdenDeposito(req.params.id, req.session.user);
+    avisar(req, 'ok', 'Se aprobó la orden y se ingresó el producto al depósito.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo aprobar la orden.'));
+  }
+  return res.redirect('/compras/produccion-deposito');
+}));
+
+router.get('/compras/almacen-produccion', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
   let filas = [];
   let aviso = '';
   try {
@@ -276,10 +324,25 @@ router.get('/compras/almacen-produccion', requireSeccion('compras'), asyncRoute(
   }
   res.render('compras-almacen', {
     title: 'Ordenes Almacen a Produccion',
-    seccion: 'compras',
+    seccion: veSeccion(req.session.user, 'compras') ? 'compras' : 'produccion',
     filas,
     aviso,
+    puedeAprobar: puedeAprobarAlmacen(req.session.user),
   });
+}));
+
+router.post('/compras/almacen-produccion/:id/aprobar', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
+  if (!puedeAprobarAlmacen(req.session.user)) {
+    avisar(req, 'error', 'Solo Producción puede aprobar una orden de almacén a producción.');
+    return res.redirect('/compras/almacen-produccion');
+  }
+  try {
+    await aprobarEntregaAlmacen(req.params.id, req.session.user);
+    avisar(req, 'ok', 'Se aprobó la orden y se movió el stock.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo aprobar la orden.'));
+  }
+  return res.redirect('/compras/almacen-produccion');
 }));
 
 router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute(async (req, res) => {

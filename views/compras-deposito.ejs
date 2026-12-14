@@ -1,0 +1,104 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Ordenes Produccion a Deposito</h1>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
+  <div class="tabla-wrap">
+    <table class="datos materiales-compra entregas-deposito">
+      <colgroup>
+        <col style="width:220px">
+        <col style="width:200px">
+        <col style="width:110px">
+        <col style="width:220px">
+        <col style="width:520px">
+        <col style="width:190px">
+        <col style="width:140px">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Nº Origen</th>
+          <th>Orden de manufactura</th>
+          <th class="num">Cantidad</th>
+          <th class="recorte">Producto</th>
+          <th>Material / cant. especificada / cant. descontada</th>
+          <th class="num" title="Existencia del producto antes y después">Existencia</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr>
+            <td colspan="7" class="vacio">Todavía no hay órdenes de producción a depósito.</td>
+          </tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td>
+              <div class="origen-pila">
+                <strong><%= fila.origen || '—' %></strong>
+                <span<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span>
+                <span<% if (fila.titulo) { %> title="<%= fila.titulo %>"<% } %>><%= fila.titulo || '—' %></span>
+                <span>Venta <%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></span>
+                <span>Entrega <%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></span>
+              </div>
+            </td>
+            <td><span class="recorte"<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.referencia || '—' %></span></td>
+            <td class="num"><%= formatCantidad(fila.cantidad) %><% if (fila.parcial) { %><small> parcial</small><% } %></td>
+            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td>
+              <% if (!fila.componentes.length) { %>—<% } %>
+              <% fila.componentes.forEach(function (linea) { %>
+                <div class="componente-total">
+                  <span class="nombre"><%= linea.nombre || '—' %></span>
+                  <span class="cant"><%= formatCantidad(linea.porUsar) %> / <%= formatCantidad(linea.descontada) %><% if (linea.unidad) { %> <%= linea.unidad %><% } %></span>
+                </div>
+              <% }) %>
+            </td>
+            <td class="num">
+              <% if (fila.existenciaAntes == null || fila.existenciaDespues == null) { %>
+                —
+              <% } else { %>
+                <div class="componente-cant historial-stock" title="Antes <%= formatCantidad(fila.existenciaAntes) %>, ahora <%= formatCantidad(fila.existenciaDespues) %>">
+                  <span>Antes <%= formatCantidad(fila.existenciaAntes) %></span>
+                  <span>Ahora <%= formatCantidad(fila.existenciaDespues) %></span>
+                </div>
+              <% } %>
+            </td>
+            <td class="celda-aprobar">
+              <% if (fila.estado === 'aprobado') { %>
+                <span class="estado-prod completado">Aprobado</span>
+              <% } else if (puedeAprobar) { %>
+                <form method="post" action="/compras/produccion-deposito/<%= fila.id %>/aprobar">
+                  <button class="primario" type="submit">Aprobar</button>
+                </form>
+              <% } else { %>
+                <span class="estado-prod pausado">No aprobado</span>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script>
+(function () {
+  const wrap = document.querySelector('.tabla-wrap');
+  const tabla = document.querySelector('table.entregas-deposito');
+  if (!wrap || !tabla) return;
+  function encajar() {
+    tabla.style.zoom = '1';
+    const ancho = tabla.offsetWidth;
+    const disponible = wrap.clientWidth;
+    if (!ancho || disponible <= 0) return;
+    tabla.style.zoom = String(Math.min(1, disponible / ancho));
+  }
+  encajar();
+  window.addEventListener('resize', encajar);
+})();
+</script>
+<%- include('partials/footer') %>

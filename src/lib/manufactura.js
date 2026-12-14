@@ -164,6 +164,7 @@ function armarRegistro(orden, pedido) {
     equipo: Boolean(orden.x_studio_repuesto_1),
     cantidad: Number(orden.product_qty) || 0,
     producto: texto(orden.product_id),
+    productoId: Array.isArray(orden.product_id) ? Number(orden.product_id[0]) || null : null,
     listaMateriales: lista,
     bomId: Array.isArray(orden.bom_id) ? Number(orden.bom_id[0]) || null : null,
     responsable,
@@ -184,6 +185,7 @@ function cambio(actual, nuevo) {
     || Boolean(actual.equipo) !== nuevo.equipo
     || Math.abs(Number(actual.cantidad) - nuevo.cantidad) > 0.0001
     || actual.producto !== nuevo.producto
+    || Number(actual.productoId || 0) !== Number(nuevo.productoId || 0)
     || actual.listaMateriales !== nuevo.listaMateriales
     || Number(actual.bomId || 0) !== Number(nuevo.bomId || 0)
     || actual.responsable !== nuevo.responsable
@@ -216,6 +218,10 @@ async function sincronizarOrdenes() {
   let actualizadas = 0;
   for (const registro of registros) {
     const actual = porId.get(registro.odooId);
+    if (actual && actual.productoManual) {
+      registro.producto = actual.producto || registro.producto;
+      registro.textoFold = textoOrden(registro);
+    }
     if (!actual) {
       nuevas += 1;
       ops.push({ insertOne: { document: {
@@ -284,4 +290,174 @@ async function leerVentas() {
   return filas;
 }
 
-module.exports = { sincronizarOrdenes, textoOrden, clavesOrigen, leerVentas, olvidarVentas };
+const ESTADOS_COMPONENTE = {
+  draft: { etiqueta: 'Borrador', clase: 'sin-comenzar' },
+  waiting: { etiqueta: 'En espera', clase: 'sin-comenzar' },
+  confirmed: { etiqueta: 'Confirmado', clase: 'pausado' },
+  partially_available: { etiqueta: 'Parcial', clase: 'pausado' },
+  assigned: { etiqueta: 'Reservado', clase: 'comenzado' },
+  done: { etiqueta: 'Consumido', clase: 'completado' },
+  cancel: { etiqueta: 'Cancelado', clase: 'anulado' },
+};
+
+function idRelacion(valor) {
+  if (Array.isArray(valor)) return Number(valor[0]) || null;
+  const n = Number(valor);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function lineaDeMove(move) {
+  const estado = String(move.state || '');
+  const etiqueta = ESTADOS_COMPONENTE[estado] || { etiqueta: estado || '—', clase: '' };
+  return {
+    productoId: idRelacion(move.product_id),
+    nombre: texto(move.product_id),
+    cantidad: Number(move.product_uom_qty) || 0,
+    consumida: Number(move.quantity) || 0,
+    unidad: texto(move.product_uom) || 'Cantidad',
+    estado,
+    estadoEtiqueta: etiqueta.etiqueta,
+    estadoClase: etiqueta.clase,
+  };
+}
+
+async function materialesDeOrden(odooId) {
+  const id = Number(odooId);
+  if (!id) return [];
+  const uid = await sesion();
+  const moves = await leerTodo(uid, 'stock.move', [
+    ['raw_material_production_id', '=', id],
+    ['state', '!=', 'cancel'],
+  ], ['product_id', 'product_uom_qty', 'quantity', 'state', 'product_uom']);
+  return moves.map(lineaDeMove);
+}
+
+async function materialesPorOrdenes(odooIds) {
+  const ids = [...new Set((odooIds || []).map((id) => Number(id)).filter(Boolean))];
+  const mapa = new Map();
+  if (!ids.length) return mapa;
+  const uid = await sesion();
+  const campos = ['raw_material_production_id', 'product_id', 'product_uom_qty', 'product_uom'];
+  const lote = 80;
+  for (let i = 0; i < ids.length; i += lote) {
+    const grupo = ids.slice(i, i + lote);
+    const moves = await leerTodo(uid, 'stock.move', [
+      ['raw_material_production_id', 'in', grupo],
+      ['state', '!=', 'cancel'],
+    ], campos);
+    moves.forEach((move) => {
+      const ordenId = idRelacion(move.raw_material_production_id);
+      const cant = Number(move.product_uom_qty) || 0;
+      if (!ordenId || cant <= 0.0001) return;
+      if (!mapa.has(ordenId)) mapa.set(ordenId, new Map());
+      const lineas = mapa.get(ordenId);
+      const productoId = idRelacion(move.product_id);
+      const clave = productoId || texto(move.product_id);
+      if (!clave) return;
+      const previa = lineas.get(clave);
+      if (!previa) {
+        lineas.set(clave, {
+          productoId: productoId || null,
+          nombre: texto(move.product_id),
+          codigo: '',
+          unidad: texto(move.product_uom) || '',
+          porUsar: Math.round(cant * 1000) / 1000,
+        });
+        return;
+      }
+      previa.porUsar = Math.round((previa.porUsar + cant) * 1000) / 1000;
+    });
+  }
+  const resultado = new Map();
+  mapa.forEach((lineas, ordenId) => resultado.set(ordenId, [...lineas.values()]));
+  return resultado;
+}
+
+function idCreado(valor) {
+  return Array.isArray(valor) ? Number(valor[0]) : Number(valor);
+}
+
+async function crearOrdenFabricacion({ productoId, cantidad, origen, equipo, productoTexto, cliente, titulo, fechaVenta, fechaEntrega }) {
+  const uid = await sesion();
+  const defecto = await ejecutar(uid, 'mrp.production', 'default_get', [[
+    'company_id', 'picking_type_id', 'location_src_id', 'location_dest_id',
+  ]]);
+  const idDe = (valor) => (Array.isArray(valor) ? Number(valor[0]) : Number(valor)) || null;
+  const valores = {
+    product_id: productoId,
+    product_qty: cantidad,
+    origin: origen || false,
+    x_studio_repuesto_1: Boolean(equipo),
+  };
+  const companyId = idDe(defecto.company_id);
+  const tipoId = idDe(defecto.picking_type_id);
+  const origenId = idDe(defecto.location_src_id);
+  const destinoId = idDe(defecto.location_dest_id);
+  if (companyId) valores.company_id = companyId;
+  if (tipoId) valores.picking_type_id = tipoId;
+  if (origenId) valores.location_src_id = origenId;
+  if (destinoId) valores.location_dest_id = destinoId;
+  let creado;
+  try {
+    creado = await ejecutar(uid, 'mrp.production', 'create', [[valores]]);
+  } catch (err) {
+    delete valores.x_studio_repuesto_1;
+    creado = await ejecutar(uid, 'mrp.production', 'create', [[valores]]);
+  }
+  const id = idCreado(creado);
+  if (!id) throw fallo('No se pudo crear la orden de manufactura.', 502);
+  const leida = await ejecutar(uid, 'mrp.production', 'read', [[id]], { fields: ['name', 'create_date'] });
+  const fila = leida && leida[0] ? leida[0] : {};
+  const fechaCreacion = fechaOdoo(fila.create_date) || new Date();
+  const registro = {
+    odooId: id,
+    referencia: texto(fila.name),
+    equipo: Boolean(equipo),
+    cantidad,
+    producto: productoTexto,
+    productoManual: true,
+    origen: origen || '',
+    cliente: cliente || '',
+    titulo: titulo || '',
+    fechaVenta: fechaVenta || null,
+    fechaEntrega: fechaEntrega || null,
+    fechaCreacion,
+    oculto: false,
+    estadosProduccion: [estadoSinComenzar(fechaCreacion)],
+  };
+  registro.textoFold = textoOrden(registro);
+  await OrdenManufactura.updateOne({ odooId: id }, {
+    $set: {
+      producto: registro.producto,
+      productoId,
+      productoManual: true,
+      equipo: registro.equipo,
+      cantidad: registro.cantidad,
+      origen: registro.origen,
+      cliente: registro.cliente,
+      titulo: registro.titulo,
+      fechaVenta: registro.fechaVenta,
+      fechaEntrega: registro.fechaEntrega,
+      textoFold: registro.textoFold,
+    },
+    $setOnInsert: {
+      odooId: id,
+      referencia: registro.referencia,
+      fechaCreacion: registro.fechaCreacion,
+      oculto: false,
+      estadosProduccion: registro.estadosProduccion,
+    },
+  }, { upsert: true });
+  return { odooId: id, referencia: registro.referencia };
+}
+
+module.exports = {
+  sincronizarOrdenes,
+  textoOrden,
+  clavesOrigen,
+  leerVentas,
+  olvidarVentas,
+  materialesDeOrden,
+  materialesPorOrdenes,
+  crearOrdenFabricacion,
+};

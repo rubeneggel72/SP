@@ -103,6 +103,30 @@ async function notificarCorteNuevo({ autor, titulo, ordenId, corteId }) {
   })));
 }
 
+function textoNotificacion(aviso) {
+  if (!aviso) return '';
+  if (aviso.tipo === 'comprasKm') return 'Se aprobó una orden de Compras KM';
+  if (aviso.tipo === 'almacenProduccion') return 'Orden de almacén a producción para aprobar';
+  if (aviso.tipo === 'produccionDeposito') return 'Orden de producción a depósito para aprobar';
+  const quien = aviso.autorNombre || aviso.autorEmail || 'Alguien';
+  return `${quien} agregó un nuevo ${aviso.tipo === 'documento' ? 'documento' : 'corte'}`;
+}
+
+async function notificarTraslado({ autor, nivel, tipo, titulo }) {
+  const rol = String(nivel || '');
+  if (!IDS.includes(rol) || !tipo) return;
+  const usuarios = await User.find({ nivel: rol }).select('_id').lean();
+  if (!usuarios.length) return;
+  const firma = datosAutor(autor);
+  await Notificacion.insertMany(usuarios.map((usuario) => ({
+    tipo,
+    destinatario: String(usuario._id),
+    ...firma,
+    titulo: titulo || '',
+    leida: false,
+  })));
+}
+
 module.exports = {
   TIPOS_AVISO,
   avisosPorRol,
@@ -110,4 +134,6 @@ module.exports = {
   notificarCorteNuevo,
   notificarCompraKm,
   notificarDocumentoNuevo,
+  notificarTraslado,
+  textoNotificacion,
 };

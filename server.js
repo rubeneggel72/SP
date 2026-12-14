@@ -8,6 +8,7 @@ const { attachUser, refrescarPerfil, inicioDe } = require('./src/middleware/auth
 const { cargarNotificaciones } = require('./src/middleware/notificaciones');
 const { formatPrecio, formatFecha, formatDia, formatCantidad } = require('./src/lib/format');
 const { ROLES, etiquetaNivel } = require('./src/lib/roles');
+const { textoNotificacion } = require('./src/lib/notificar');
 const authRoutes = require('./src/routes/auth');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
@@ -49,6 +50,7 @@ app.locals.formatFecha = formatFecha;
 app.locals.formatCantidad = formatCantidad;
 app.locals.roles = ROLES;
 app.locals.etiquetaNivel = etiquetaNivel;
+app.locals.textoNotificacion = textoNotificacion;
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json({ limit: '2mb' }));

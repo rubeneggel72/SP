@@ -5,14 +5,16 @@
     <p class="ayuda">Se guarda en Sputnik y en Odoo. La existencia se mueve con las recepciones y las entregas.</p>
   </div>
   <div class="acciones-top">
-    <% if (producto) { %>
-      <button class="primario" type="button" id="agregar-lista">Lista de materiales</button>
-    <% } %>
     <a class="boton" href="/stock/productos">Volver</a>
   </div>
 </div>
 <section class="panel carga" id="ficha-producto">
   <form class="ficha" method="post" action="<%= producto ? '/stock/productos/' + producto.odooId : '/stock/productos' %>">
+    <% if (producto) { %>
+    <label>ID
+      <input type="text" class="campo-id" value="<%= producto.odooId %>" readonly aria-label="ID">
+    </label>
+    <% } %>
     <label class="ancho">Nombre
       <input type="text" name="nombre" required value="<%= producto ? producto.nombre : '' %>" aria-label="Nombre">
     </label>
@@ -67,6 +69,92 @@
   </form>
 </section>
 <% if (producto) { %>
+<section class="panel tabla-panel usos-producto">
+  <div class="panel-titulo"><h2>Ventas</h2></div>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº orden de venta</th>
+          <th>Cliente</th>
+          <th>Fecha orden de venta</th>
+          <th class="num">Precio</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!usos || !usos.ventas.length) { %>
+          <tr><td colspan="4" class="vacio">Este producto no figura en órdenes de venta.</td></tr>
+        <% } else { usos.ventas.forEach(function (fila) { %>
+          <tr>
+            <td><%= fila.numero || '—' %></td>
+            <td><%= fila.cliente || '—' %></td>
+            <td><%= fila.fecha || '—' %></td>
+            <td class="num"><%= formatPrecio(fila.precio) %><% if (fila.moneda) { %> <%= fila.moneda %><% } %></td>
+          </tr>
+        <% }) } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel tabla-panel usos-producto">
+  <div class="panel-titulo"><h2>Compras</h2></div>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº orden de compra</th>
+          <th>Proveedor</th>
+          <th>Fecha orden de compra</th>
+          <th class="num">Precio</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!usos || !usos.compras.length) { %>
+          <tr><td colspan="4" class="vacio">Este producto no figura en órdenes de compra.</td></tr>
+        <% } else { usos.compras.forEach(function (fila) { %>
+          <tr>
+            <td><%= fila.numero || '—' %></td>
+            <td><%= fila.proveedor || '—' %></td>
+            <td><%= fila.fecha || '—' %></td>
+            <td class="num"><%= formatPrecio(fila.precio) %><% if (fila.moneda) { %> <%= fila.moneda %><% } %></td>
+          </tr>
+        <% }) } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="panel tabla-panel usos-producto">
+  <div class="panel-titulo"><h2>Manufactura</h2></div>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº orden</th>
+          <th>Cliente</th>
+          <th>Fecha</th>
+          <th class="num">Cantidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!usos || !usos.manufactura.length) { %>
+          <tr><td colspan="4" class="vacio">Este producto no figura en órdenes de manufactura.</td></tr>
+        <% } else { usos.manufactura.forEach(function (fila) { %>
+          <tr>
+            <td><%= fila.numero || '—' %></td>
+            <td><%= fila.cliente || '—' %></td>
+            <td><%= fila.fecha || '—' %></td>
+            <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+          </tr>
+        <% }) } %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<div class="agregar-lista-pie">
+  <button class="primario" type="button" id="agregar-lista">Agregar lista de materiales</button>
+</div>
+<% } %>
+<% if (producto) { %>
 <script src="/js/stock.js?v=2"></script>
 <script>
   const listasGuardadas = <%- JSON.stringify(typeof listas !== 'undefined' && listas ? listas : []).replace(/</g, '\\u003c') %>;
@@ -93,16 +181,26 @@
     return total === 1 ? 'Lista de materiales' : 'Lista ' + (i + 1);
   }
 
+  function nombreDe(seccion) {
+    const campo = seccion.querySelector('.nombre-lista');
+    const escrito = campo ? campo.value.trim() : '';
+    return escrito || (seccion.dataset.nombre || '').trim();
+  }
+
   function renombrarListas() {
     const listas = Array.from(document.querySelectorAll('.lista-material'));
     listas.forEach(function (seccion) {
       const campo = seccion.querySelector('.nombre-lista');
-      if (campo) seccion.dataset.nombre = campo.value.trim();
+      if (campo && document.activeElement === campo) seccion.dataset.nombre = campo.value.trim();
     });
     listas.forEach(function (seccion, i) {
       const automatico = nombreAutomatico(i, listas.length);
-      const propio = (seccion.dataset.nombre || '').trim();
-      seccion.querySelector('h2').textContent = propio || automatico;
+      const propio = nombreDe(seccion);
+      const visible = propio || automatico;
+      const numero = seccion.dataset.numero;
+      seccion.querySelector('h2').textContent = visible;
+      const idLista = seccion.querySelector('.id-lista');
+      if (idLista) idLista.textContent = numero ? 'Lista Nº ' + numero : 'Lista Nº';
       const campo = seccion.querySelector('.nombre-lista');
       if (campo) campo.placeholder = automatico;
     });
@@ -204,11 +302,16 @@
     const seccion = document.createElement('section');
     seccion.className = 'panel carga lista-material';
     if (datos && datos.id) seccion.dataset.bomId = String(datos.id);
+    if (datos && datos.numero) seccion.dataset.numero = String(datos.numero);
+    if (datos && datos.nombre) seccion.dataset.nombre = String(datos.nombre);
 
     const cabeza = document.createElement('div');
     cabeza.className = 'lista-material-cabeza';
     const bloqueTitulo = document.createElement('div');
     bloqueTitulo.className = 'lista-material-titulo';
+    const idLista = document.createElement('span');
+    idLista.className = 'id-lista';
+    idLista.textContent = datos && datos.numero ? 'Lista Nº ' + datos.numero : 'Lista Nº';
     const titulo = document.createElement('h2');
     const nombre = document.createElement('input');
     nombre.type = 'text';
@@ -220,7 +323,7 @@
       seccion.dataset.nombre = nombre.value.trim();
       renombrarListas();
     });
-    bloqueTitulo.append(titulo, nombre);
+    bloqueTitulo.append(idLista, titulo, nombre);
     const acciones = document.createElement('div');
     acciones.className = 'acciones-top';
     const boton = document.createElement('button');
@@ -231,7 +334,15 @@
     editar.type = 'button';
     editar.className = 'boton editar-lista';
     editar.textContent = 'Editar';
-    acciones.append(boton, editar);
+    const borrar = document.createElement('button');
+    borrar.type = 'button';
+    borrar.className = 'boton borrar borrar-lista';
+    borrar.textContent = 'Borrar';
+    if (datos && datos.enUso) {
+      borrar.disabled = true;
+      borrar.title = 'Está usada en una orden de manufactura.';
+    }
+    acciones.append(boton, editar, borrar);
     cabeza.append(bloqueTitulo, acciones);
 
     const busca = document.createElement('label');
@@ -291,6 +402,33 @@
     }
     editar.addEventListener('click', function () {
       modoEdicion(true);
+      if (!nombre.value) nombre.value = nombreDe(seccion);
+    });
+    borrar.addEventListener('click', function () {
+      if (!seccion.dataset.bomId) {
+        seccion.remove();
+        renombrarListas();
+        return;
+      }
+      if (!window.confirm('¿Borrar esta lista?')) return;
+      borrar.disabled = true;
+      estado.textContent = '';
+      estado.classList.remove('error');
+      fetch('/stock/productos/' + productoListaId + '/listas/borrar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ bomId: Number(seccion.dataset.bomId) }),
+      }).then(function (res) {
+        return res.json().then(function (data) { return { ok: res.ok, data: data }; });
+      }).then(function (resultado) {
+        if (!resultado.ok) throw new Error((resultado.data && resultado.data.error) || 'No se pudo borrar la lista.');
+        seccion.remove();
+        renombrarListas();
+      }).catch(function (err) {
+        estado.textContent = err.message || 'No se pudo borrar la lista.';
+        estado.classList.add('error');
+        borrar.disabled = false;
+      });
     });
     boton.addEventListener('click', function () {
       modoEdicion(true);
@@ -364,16 +502,18 @@
       estado.classList.remove('error');
       guardar.disabled = true;
       const titulos = Array.from(document.querySelectorAll('.lista-material')).filter(function (panel) {
-        return panel.dataset.bomId;
+        return panel.dataset.bomId && panel !== seccion;
       }).map(function (panel) {
-        return { bomId: Number(panel.dataset.bomId), titulo: panel.querySelector('h2').textContent };
+        return { bomId: Number(panel.dataset.bomId), titulo: nombreDe(panel) || panel.querySelector('.nombre-lista').placeholder };
       });
+      const escrito = nombreDe(seccion) || nombre.placeholder;
+      seccion.dataset.nombre = escrito;
       fetch('/stock/productos/' + productoListaId + '/listas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           bomId: Number(seccion.dataset.bomId) || null,
-          titulo: titulo.textContent,
+          titulo: escrito,
           lineas: lineasDe(seccion),
           titulos: titulos,
         }),
@@ -382,8 +522,16 @@
       }).then(function (resultado) {
         if (!resultado.ok) throw new Error((resultado.data && resultado.data.error) || 'No se pudo guardar la lista.');
         seccion.dataset.bomId = String(resultado.data.id);
+        if (resultado.data.numero) seccion.dataset.numero = String(resultado.data.numero);
+        if (resultado.data.nombre) {
+          seccion.dataset.nombre = resultado.data.nombre;
+          nombre.value = resultado.data.nombre;
+        }
+        borrar.disabled = false;
+        borrar.title = '';
         estado.textContent = 'Lista guardada.';
         modoEdicion(false);
+        renombrarListas();
       }).catch(function (err) {
         estado.textContent = err.message || 'No se pudo guardar la lista.';
         estado.classList.add('error');
@@ -397,22 +545,19 @@
     if (datos && Array.isArray(datos.lineas)) datos.lineas.forEach(function (linea) { agregarMaterial(tbody, linea); });
     modoEdicion(!(datos && datos.id));
     const previas = document.querySelectorAll('.lista-material');
-    const ancla = previas.length ? previas[previas.length - 1] : document.getElementById('ficha-producto');
-    ancla.after(seccion);
+    const pie = document.querySelector('.agregar-lista-pie');
+    if (previas.length) previas[previas.length - 1].after(seccion);
+    else if (pie) pie.before(seccion);
+    else document.getElementById('ficha-producto').after(seccion);
     renombrarListas();
     if (enfocar) seccion.scrollIntoView({ block: 'nearest' });
   }
 
   function fijarNombresGuardados() {
-    const listas = Array.from(document.querySelectorAll('.lista-material'));
-    listas.forEach(function (seccion, i) {
-      const guardado = (seccion.dataset.tituloGuardado || '').trim();
-      const automatico = nombreAutomatico(i, listas.length);
+    document.querySelectorAll('.lista-material').forEach(function (seccion) {
+      const propio = (seccion.dataset.nombre || '').trim();
       const campo = seccion.querySelector('.nombre-lista');
-      if (guardado && guardado !== automatico) {
-        seccion.dataset.nombre = guardado;
-        if (campo) campo.value = guardado;
-      }
+      if (propio && campo) campo.value = propio;
       delete seccion.dataset.tituloGuardado;
     });
     renombrarListas();

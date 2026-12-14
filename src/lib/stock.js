@@ -1,12 +1,15 @@
 const { sesion, ejecutar, texto } = require('./odoo');
 const { fold, termRegex, terminosBusqueda } = require('./texto');
-const { parsePrecio } = require('./format');
+const { parsePrecio, formatDia } = require('./format');
 const Almacen = require('../models/Almacen');
 const ProductoStock = require('../models/ProductoStock');
 const OperacionStock = require('../models/OperacionStock');
 const ListaMaterial = require('../models/ListaMaterial');
+const OrdenManufactura = require('../models/OrdenManufactura');
 const OrdenVenta = require('../models/OrdenVenta');
+const OrdenCompra = require('../models/OrdenCompra');
 const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
+const Ajuste = require('../models/Ajuste');
 
 const IDIOMA = { lang: 'es_419' };
 const ESTADOS = {
@@ -20,6 +23,36 @@ const ESTADOS = {
 
 function idDe(valor) {
   return Array.isArray(valor) ? Number(valor[0]) || null : null;
+}
+
+function opdfInicial(nombre) {
+  const n = String(nombre || '').trim().toLocaleLowerCase('es-AR');
+  if (n.startsWith('matriz') || n.startsWith('camisa de rolos') || n.startsWith('camisa rolo')) return 'stk';
+  return 'fap';
+}
+
+async function asegurarOpdfInicial() {
+  const clave = 'opdfInicial';
+  const hecho = await Ajuste.findOne({ clave }).select('_id').lean();
+  if (hecho) return { aplicado: false };
+  const productos = await ProductoStock.find({}).select('odooId nombre').lean();
+  const ops = productos.map((producto) => ({
+    updateOne: {
+      filter: { odooId: producto.odooId },
+      update: {
+        $set: {
+          opdf: opdfInicial(producto.nombre),
+          ...(opdfInicial(producto.nombre) === 'stk' ? { fap: false } : {}),
+        },
+      },
+    },
+  }));
+  for (let i = 0; i < ops.length; i += 400) {
+    await ProductoStock.bulkWrite(ops.slice(i, i + 400), { ordered: false });
+  }
+  await Ajuste.updateOne({ clave }, { $set: { valor: '1' } }, { upsert: true });
+  const stk = productos.filter((producto) => opdfInicial(producto.nombre) === 'stk').length;
+  return { aplicado: true, total: productos.length, stk, fap: productos.length - stk };
 }
 
 function idCreado(valor) {
@@ -177,6 +210,7 @@ async function sincronizarStock() {
             activo: producto.active !== false,
             texto: fold([codigo, nombre, categoria, barcode].join(' ')),
           },
+          $setOnInsert: { fap: opdfInicial(nombre) !== 'stk', stk: true, rv: true, opdf: opdfInicial(nombre) },
         },
         upsert: true,
       },
@@ -452,7 +486,14 @@ async function guardarAjustesLista(cambios) {
     const id = Number(cambio && cambio.id);
     if (!id) throw new Error('Hay un producto inválido.');
     const update = {};
-    if (Object.prototype.hasOwnProperty.call(cambio, 'importacion')) update.importacion = Boolean(cambio.importacion);
+    ['importacion', 'fap', 'stk', 'rv'].forEach((campo) => {
+      if (Object.prototype.hasOwnProperty.call(cambio, campo)) update[campo] = Boolean(cambio[campo]);
+    });
+    if (Object.prototype.hasOwnProperty.call(cambio, 'opdf')) {
+      const opdf = String(cambio.opdf || '');
+      if (opdf !== 'fap' && opdf !== 'stk' && opdf !== 'rv') throw new Error('La opción por defecto tiene que ser FAP, STK o RV.');
+      update.opdf = opdf;
+    }
     if (Object.prototype.hasOwnProperty.call(cambio, 'minReposicion')) {
       update.minReposicion = cantidadOpcional(cambio.minReposicion, 'La cantidad mínima para reposición');
     }
@@ -556,7 +597,7 @@ async function reflejarProducto(ficha) {
         activo: true,
         texto: fold([ficha.codigo, ficha.nombre, ficha.categoria, ficha.barcode].join(' ')),
       },
-      $setOnInsert: { existencia: 0, bases: [] },
+      $setOnInsert: { existencia: 0, bases: [], fap: opdfInicial(ficha.nombre) !== 'stk', stk: true, rv: true, opdf: opdfInicial(ficha.nombre) },
     },
     { upsert: true }
   );
@@ -682,8 +723,71 @@ function bomDeProducto(bom, producto) {
   return idDe(bom.product_tmpl_id) === producto.plantillaId;
 }
 
+async function asegurarNumerosListas() {
+  const faltan = await ListaMaterial.find({
+    $or: [{ numero: { $exists: false } }, { numero: null }],
+  }).sort({ orden: 1, bomId: 1 }).select('_id').lean();
+  if (!faltan.length) return;
+  const ultima = await ListaMaterial.findOne({ numero: { $gt: 0 } }).sort({ numero: -1 }).select('numero').lean();
+  let n = ultima && ultima.numero ? ultima.numero : 0;
+  await ListaMaterial.bulkWrite(faltan.map((doc) => ({
+    updateOne: {
+      filter: { _id: doc._id, $or: [{ numero: { $exists: false } }, { numero: null }] },
+      update: { $set: { numero: ++n } },
+    },
+  })));
+}
+
+async function siguienteNumeroLista() {
+  await asegurarNumerosListas();
+  const ultima = await ListaMaterial.findOne({ numero: { $gt: 0 } }).sort({ numero: -1 }).select('numero').lean();
+  return (ultima && ultima.numero ? ultima.numero : 0) + 1;
+}
+
+function nombreLista(doc, codigoOdoo) {
+  const propio = String((doc && doc.nombre) || '').trim();
+  if (propio) return propio;
+  return String(codigoOdoo || '').trim();
+}
+
+async function usosDeListas(producto, bomIds, unica = false) {
+  const usadas = new Set();
+  const ids = [...new Set((bomIds || []).map((id) => Number(id)).filter(Boolean))];
+  if (!ids.length) return usadas;
+  const ordenes = await OrdenManufactura.find({
+    $or: [
+      { listaElegidaId: { $in: ids } },
+      { 'lineasExtra.listaId': { $in: ids } },
+      { bomId: { $in: ids } },
+    ],
+  }).select('listaElegidaId lineasExtra bomId').lean();
+  ordenes.forEach((orden) => {
+    const elegida = Number(orden.listaElegidaId);
+    const propia = Number(orden.bomId);
+    if (ids.includes(elegida)) usadas.add(elegida);
+    if (ids.includes(propia)) usadas.add(propia);
+    (orden.lineasExtra || []).forEach((linea) => {
+      const id = Number(linea.listaId);
+      if (ids.includes(id)) usadas.add(id);
+    });
+  });
+  if (unica && ids.length === 1) {
+    const nombre = String(producto.nombre || '').trim();
+    if (nombre) {
+      const seguro = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const implicita = await OrdenManufactura.exists({
+        producto: new RegExp(`^${seguro}$`, 'i'),
+        $or: [{ listaElegidaId: null }, { listaElegidaId: { $exists: false } }, { listaElegidaId: 0 }],
+      });
+      if (implicita) usadas.add(ids[0]);
+    }
+  }
+  return usadas;
+}
+
 async function leerListasMaterial(producto) {
-  const docs = await ListaMaterial.find({ productoId: producto.odooId }).sort({ orden: 1, bomId: 1 }).lean();
+  await asegurarNumerosListas();
+  const docs = await ListaMaterial.find({ productoId: producto.odooId }).sort({ numero: 1, orden: 1, bomId: 1 }).lean();
   if (!docs.length) return [];
   const uid = await sesion();
   const ids = docs.map((doc) => doc.bomId);
@@ -709,7 +813,18 @@ async function leerListasMaterial(producto) {
   docs.forEach((doc) => {
     (doc.lineas || []).forEach((linea) => usadoDe.set(linea.lineaId, Number(linea.usado) || 0));
   });
-  return docs.filter((doc) => vigentes.has(doc.bomId)).map((doc) => {
+  const vigentesDocs = docs.filter((doc) => vigentes.has(doc.bomId));
+  const usadas = await usosDeListas(producto, vigentesDocs.map((doc) => doc.bomId), vigentesDocs.length === 1);
+  const sinNombre = vigentesDocs.filter((doc) => !String(doc.nombre || '').trim());
+  if (sinNombre.length) {
+    await ListaMaterial.bulkWrite(sinNombre.map((doc) => ({
+      updateOne: {
+        filter: { _id: doc._id, nombre: { $in: ['', null] } },
+        update: { $set: { nombre: texto(vigentes.get(doc.bomId).code) || 'Lista de materiales' } },
+      },
+    })));
+  }
+  return vigentesDocs.map((doc) => {
     const propias = new Set(vigentes.get(doc.bomId).bom_line_ids || []);
     const lineas = lineasOdoo.filter((linea) => propias.has(linea.id)).map((linea) => {
       const productoId = idDe(linea.product_id);
@@ -725,7 +840,15 @@ async function leerListasMaterial(producto) {
         usado: usadoDe.get(linea.id) || 0,
       };
     });
-    return { id: doc.bomId, titulo: texto(vigentes.get(doc.bomId).code), lineas };
+    const nombre = nombreLista(doc, texto(vigentes.get(doc.bomId).code)) || 'Lista de materiales';
+    return {
+      id: doc.bomId,
+      numero: doc.numero,
+      nombre,
+      titulo: doc.numero ? `${doc.numero} · ${nombre}` : nombre,
+      enUso: usadas.has(doc.bomId),
+      lineas,
+    };
   });
 }
 
@@ -765,6 +888,7 @@ async function guardarListaMaterial(producto, datos) {
   }]);
   let bomId = Number(datos.bomId) || null;
   let creadoAhora = false;
+  let numero = null;
   if (bomId) {
     const propia = await ListaMaterial.findOne({ bomId, productoId: producto.odooId }).lean();
     if (!propia) throw new Error('Esa lista no es de este producto.');
@@ -801,14 +925,19 @@ async function guardarListaMaterial(producto, datos) {
     });
     if (creadoAhora) {
       const ultima = await ListaMaterial.findOne({ productoId: producto.odooId }).sort({ orden: -1 }).lean();
+      numero = await siguienteNumeroLista();
       await ListaMaterial.create({
         bomId,
+        numero,
+        nombre: titulo,
         productoId: producto.odooId,
         orden: ultima ? ultima.orden + 1 : 1,
         lineas: guardadas,
       });
     } else {
-      await ListaMaterial.updateOne({ bomId, productoId: producto.odooId }, { $set: { lineas: guardadas } });
+      await ListaMaterial.updateOne({ bomId, productoId: producto.odooId }, { $set: { lineas: guardadas, nombre: titulo } });
+      const actual = await ListaMaterial.findOne({ bomId, productoId: producto.odooId }).select('numero').lean();
+      numero = actual && actual.numero;
     }
     const titulos = Array.isArray(datos.titulos) ? datos.titulos : [];
     for (const item of titulos) {
@@ -816,7 +945,9 @@ async function guardarListaMaterial(producto, datos) {
       if (!id || id === bomId) continue;
       const propia = await ListaMaterial.findOne({ bomId: id, productoId: producto.odooId }).lean();
       if (!propia) continue;
-      await ejecutar(uid, 'mrp.bom', 'write', [[id], { code: tituloListaSeguro(item.titulo) }], { context: IDIOMA });
+      const nombre = tituloListaSeguro(item.titulo);
+      await ListaMaterial.updateOne({ _id: propia._id }, { $set: { nombre } });
+      await ejecutar(uid, 'mrp.bom', 'write', [[id], { code: nombre }], { context: IDIOMA });
     }
   } catch (err) {
     if (creadoAhora) {
@@ -824,7 +955,20 @@ async function guardarListaMaterial(producto, datos) {
     }
     throw err;
   }
-  return bomId;
+  return { id: bomId, numero, nombre: titulo };
+}
+
+async function borrarListaMaterial(producto, bomId) {
+  const id = Number(bomId);
+  if (!id) throw new Error('Esa lista no es de este producto.');
+  const doc = await ListaMaterial.findOne({ bomId: id, productoId: producto.odooId }).lean();
+  if (!doc) throw new Error('Esa lista no es de este producto.');
+  const total = await ListaMaterial.countDocuments({ productoId: producto.odooId });
+  const usadas = await usosDeListas(producto, [id], total === 1);
+  if (usadas.has(id)) throw new Error('No se puede borrar: la lista está usada en una orden de manufactura.');
+  const uid = await sesion();
+  await ejecutar(uid, 'mrp.bom', 'unlink', [[id]], { context: IDIOMA });
+  await ListaMaterial.deleteOne({ _id: doc._id });
 }
 
 function redondearStock(valor) {
@@ -887,23 +1031,194 @@ async function descontarExistencia(cantidades) {
   if (ops.length) await ProductoStock.bulkWrite(ops);
 }
 
+async function ingresarExistencia(cantidades) {
+  const invertidas = new Map();
+  cantidades.forEach((cant, id) => {
+    const n = Number(cant) || 0;
+    if (n > 0.0001) invertidas.set(id, -n);
+  });
+  await descontarExistencia(invertidas);
+}
+
+async function normalizarEstadosAlmacen() {
+  await OrdenAlmacenProduccion.updateMany(
+    { estado: { $nin: ['aprobado', 'no-aprobado'] }, descontado: true },
+    { $set: { estado: 'aprobado' } }
+  );
+  await OrdenAlmacenProduccion.updateMany(
+    { estado: { $nin: ['aprobado', 'no-aprobado'] } },
+    { $set: { estado: 'no-aprobado' } }
+  );
+}
+
 async function aplicarEntregasProduccionPendientes() {
-  const docs = await OrdenAlmacenProduccion.find({ descontado: { $ne: true } }).select('lineas').lean();
+  await normalizarEstadosAlmacen();
+  const docs = await OrdenAlmacenProduccion.find({ descontado: { $ne: true }, estado: 'aprobado' }).select('lineas').lean();
   if (!docs.length) return;
   await descontarExistencia(reservasDe(docs));
   await OrdenAlmacenProduccion.updateMany({ _id: { $in: docs.map((doc) => doc._id) } }, { $set: { descontado: true } });
 }
 
 async function reaplicarEntregasProduccion() {
-  const docs = await OrdenAlmacenProduccion.find().select('lineas').lean();
+  await normalizarEstadosAlmacen();
+  const docs = await OrdenAlmacenProduccion.find({ estado: 'aprobado' }).select('lineas').lean();
   if (!docs.length) return;
   await descontarExistencia(reservasDe(docs));
   await OrdenAlmacenProduccion.updateMany({ _id: { $in: docs.map((doc) => doc._id) } }, { $set: { descontado: true } });
 }
 
+function diaTexto(valor) {
+  if (!valor) return '';
+  if (!(valor instanceof Date)) {
+    const m = String(valor).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+  return formatDia(valor);
+}
+
+function tiempoDe(valor) {
+  if (!valor) return 0;
+  if (!(valor instanceof Date)) {
+    const m = String(valor).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return new Date(`${m[1]}-${m[2]}-${m[3]}T12:00:00Z`).getTime();
+  }
+  const t = new Date(valor).getTime();
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function lineasDelProducto(lineas, productoId) {
+  return (lineas || []).filter((linea) => !linea.tipo && Number(linea.productoId) === productoId);
+}
+
+async function usosDelProducto(producto) {
+  const id = Number(producto && producto.odooId);
+  if (!id) return { ventas: [], compras: [], manufactura: [] };
+  const nombre = String(producto.nombre || '').replace(/\s+/g, ' ').trim();
+  const seguro = nombre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const condiciones = [{ 'listasMaterial.productoId': id }];
+  if (nombre) condiciones.push({ producto: new RegExp(`^${seguro}$`, 'i') });
+  const [ventas, compras, ordenes] = await Promise.all([
+    OrdenVenta.find({ estado: { $ne: 'cancel' }, 'lineas.productoId': id })
+      .select('numero cliente fecha moneda lineas.productoId lineas.precio lineas.tipo')
+      .lean(),
+    OrdenCompra.find({ estado: { $ne: 'cancel' }, 'lineas.productoId': id })
+      .select('numero proveedor plazo confirmacion moneda lineas.productoId lineas.precio lineas.tipo')
+      .lean(),
+    OrdenManufactura.find({ $or: condiciones })
+      .select('referencia cliente fechaVenta fechaCreacion cantidad')
+      .lean(),
+  ]);
+  const filasVenta = [];
+  ventas.forEach((orden) => {
+    lineasDelProducto(orden.lineas, id).forEach((linea) => {
+      filasVenta.push({
+        numero: orden.numero || '',
+        cliente: orden.cliente || '',
+        fecha: diaTexto(orden.fecha),
+        precio: Number(linea.precio) || 0,
+        moneda: orden.moneda || '',
+        orden: tiempoDe(orden.fecha),
+      });
+    });
+  });
+  const filasCompra = [];
+  compras.forEach((orden) => {
+    const cuando = orden.plazo || orden.confirmacion;
+    lineasDelProducto(orden.lineas, id).forEach((linea) => {
+      filasCompra.push({
+        numero: orden.numero || '',
+        proveedor: orden.proveedor || '',
+        fecha: diaTexto(cuando),
+        precio: Number(linea.precio) || 0,
+        moneda: orden.moneda || '',
+        orden: tiempoDe(cuando),
+      });
+    });
+  });
+  const filasManufactura = ordenes.map((orden) => {
+    const cuando = orden.fechaVenta || orden.fechaCreacion;
+    return {
+      numero: orden.referencia || '',
+      cliente: orden.cliente || '',
+      fecha: diaTexto(cuando),
+      cantidad: Number(orden.cantidad) || 0,
+      orden: tiempoDe(cuando),
+    };
+  });
+  const porFecha = (a, b) => b.orden - a.orden;
+  return {
+    ventas: filasVenta.sort(porFecha),
+    compras: filasCompra.sort(porFecha),
+    manufactura: filasManufactura.sort(porFecha),
+  };
+}
+
+function estadoFabricacion(orden) {
+  const lista = orden.estadosProduccion || [];
+  if (!lista.length) return 'sin-comenzar';
+  const ultimo = lista.slice().sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0))[0];
+  return (ultimo && ultimo.estado) || 'sin-comenzar';
+}
+
+function claveProducto(valor) {
+  return String(valor || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+async function fabricacionAbierta(productos) {
+  const totales = new Map();
+  const detalles = new Map();
+  const porNombre = new Map();
+  (productos || []).forEach((producto) => {
+    const id = Number(producto.odooId);
+    if (!id) return;
+    totales.set(id, 0);
+    detalles.set(id, []);
+    const nombre = claveProducto(producto.nombre);
+    const codigo = String(producto.codigo || '').trim();
+    [nombre, codigo && nombre ? claveProducto(`[${codigo}] ${producto.nombre}`) : ''].filter(Boolean).forEach((clave) => {
+      if (!porNombre.has(clave)) porNombre.set(clave, []);
+      porNombre.get(clave).push(id);
+    });
+  });
+  if (!totales.size) return new Map();
+  const ordenes = await OrdenManufactura.find({})
+    .select('referencia producto productoId cantidad estadosProduccion')
+    .lean();
+  const sumar = (id, orden) => {
+    if (!totales.has(id)) return;
+    const cant = Math.round((Number(orden.cantidad) || 0) * 1000) / 1000;
+    if (cant <= 0) return;
+    totales.set(id, Math.round((totales.get(id) + cant) * 1000) / 1000);
+    detalles.get(id).push({ numero: orden.referencia || 'Sin número', cantidad: cant });
+  };
+  ordenes.forEach((orden) => {
+    const estado = estadoFabricacion(orden);
+    if (estado === 'completado' || estado === 'anulado') return;
+    const id = Number(orden.productoId);
+    if (id) {
+      sumar(id, orden);
+      return;
+    }
+    const texto = claveProducto(orden.producto);
+    const sinCodigo = claveProducto(String(orden.producto || '').replace(/^\[[^\]]+\]\s*/, ''));
+    const candidatos = porNombre.get(texto) || porNombre.get(sinCodigo) || [];
+    const unicos = [...new Set(candidatos)];
+    if (unicos.length === 1) sumar(unicos[0], orden);
+  });
+  const resultado = new Map();
+  totales.forEach((total, id) => {
+    const ordenesProducto = detalles.get(id) || [];
+    ordenesProducto.sort((a, b) => a.numero.localeCompare(b.numero, 'es'));
+    resultado.set(id, { total, ordenes: ordenesProducto });
+  });
+  return resultado;
+}
+
 module.exports = {
   sincronizarStock,
   aplicarEntregasProduccionPendientes,
+  descontarExistencia,
+  ingresarExistencia,
   asegurarStock,
   almacenes,
   buscarProductos,
@@ -914,8 +1229,12 @@ module.exports = {
   guardarProducto,
   leerListasMaterial,
   guardarListaMaterial,
+  borrarListaMaterial,
+  usosDelProducto,
+  fabricacionAbierta,
   datosProducto,
   guardarAjustesLista,
+  asegurarOpdfInicial,
   resumenMovimientos,
   filtroTexto,
   dia,

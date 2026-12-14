@@ -18,6 +18,7 @@
         <col style="width:130px">
         <col style="width:130px">
         <col style="width:190px">
+        <col style="width:140px">
       </colgroup>
       <thead>
         <tr>
@@ -29,12 +30,13 @@
           <th class="num">Cantidad entregada</th>
           <th class="num">Cantidad devuelta</th>
           <th class="num" title="Existencia antes y después del movimiento">Existencia</th>
+          <th>Estado</th>
         </tr>
       </thead>
       <tbody>
         <% if (!filas.length) { %>
           <tr>
-            <td colspan="8" class="vacio">Todavía no hay órdenes de almacén a producción.</td>
+            <td colspan="9" class="vacio">Todavía no hay órdenes de almacén a producción.</td>
           </tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
@@ -83,6 +85,17 @@
                   <% } %>
                 </div>
               <% }) %>
+            </td>
+            <td class="celda-aprobar">
+              <% if (fila.estado === 'aprobado') { %>
+                <span class="estado-prod completado">Aprobado</span>
+              <% } else if (puedeAprobar) { %>
+                <form method="post" action="/compras/almacen-produccion/<%= fila.id %>/aprobar">
+                  <button class="primario" type="submit">Aprobar</button>
+                </form>
+              <% } else { %>
+                <span class="estado-prod pausado">No aprobado</span>
+              <% } %>
             </td>
           </tr>
         <% }) %>

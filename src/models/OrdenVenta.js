@@ -25,6 +25,16 @@ const ordenVentaSchema = new mongoose.Schema(
     texto: { type: String, default: '' },
     lineas: { type: [mongoose.Schema.Types.Mixed], default: [] },
     empresa: { type: String, default: 'ec' },
+    equipo: { type: Boolean, default: false },
+    marcasLinea: {
+      type: [new mongoose.Schema({
+        lineaId: { type: Number, required: true },
+        fap: { type: Boolean, default: false },
+        stk: { type: Boolean, default: false },
+        rv: { type: Boolean, default: false },
+      }, { _id: false })],
+      default: [],
+    },
   },
   { collection: 'Ordenes de venta', timestamps: true }
 );

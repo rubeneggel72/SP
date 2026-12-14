@@ -28,6 +28,9 @@ const ordenSchema = new mongoose.Schema(
     lineas: { type: [lineaSchema], default: [] },
     devolucion: { type: Boolean, default: false },
     descontado: { type: Boolean, default: false },
+    estado: { type: String, default: 'no-aprobado' },
+    aprobadoNombre: { type: String, default: '' },
+    aprobadoEn: { type: Date, default: null },
   },
   { collection: 'Ordenes Almacen a Produccion', timestamps: { createdAt: 'creadoEn', updatedAt: false } }
 );

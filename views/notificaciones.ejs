@@ -33,7 +33,7 @@
                 <span class="avatar avatar-vacio"><%= quien.charAt(0).toUpperCase() %></span>
               <% } %>
               <span class="aviso-texto">
-                <strong><%= aviso.tipo === 'comprasKm' ? 'Se aprobó una orden de Compras KM' : (quien + ' agregó un nuevo ' + (aviso.tipo === 'documento' ? 'documento' : 'corte')) %></strong>
+                <strong><%= textoNotificacion(aviso) %></strong>
                 <span><%= aviso.titulo || 'Sin título' %></span>
                 <time><%= aviso.createdAt ? formatFecha(aviso.createdAt) : '' %></time>
               </span>

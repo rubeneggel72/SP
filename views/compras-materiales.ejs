@@ -4,6 +4,7 @@
     <h1>Lista de materiales</h1>
   </div>
   <div class="acciones-top">
+    <% if (puedeOperar) { %>
     <div class="generar-compra" id="generar-compra" hidden>
       <input type="text" id="codigo-orden" maxlength="40" placeholder="Código de la orden" aria-label="Código de la orden">
       <button class="primario" type="button" id="btn-generar">Pegar en o. compra</button>
@@ -12,15 +13,17 @@
       <button class="primario" type="button" id="btn-entrega">Aceptar entrega</button>
       <button class="primario" type="button" id="btn-devolver">Devolver entrega</button>
     </div>
+    <% } %>
   </div>
 </div>
 <p id="generar-estado" class="ayuda" role="status"></p>
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/compras/materiales">
+    <% if (desde === 'ingenieria') { %><input type="hidden" name="desde" value="ingenieria"><% } %>
     <input type="search" name="q" value="<%= q %>" placeholder="origen+cliente" aria-label="Filtrar listas de materiales">
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/compras/materiales">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="/compras/materiales<%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>">Limpiar</a><% } %>
   </form>
   <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
   <div class="tabla-wrap">
@@ -62,7 +65,7 @@
           </tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= fila.id %>" title="Doble clic para abrir la orden">
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= fila.id %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>" title="Doble clic para abrir la orden">
             <td>
               <div class="origen-pila">
                 <strong><%= fila.origen || '—' %></strong>
@@ -84,7 +87,7 @@
             <td>
               <% fila.componentes.forEach(function (linea) { %>
                 <div class="componente-total">
-                  <% if (linea.productoId) { %>
+                  <% if (puedeOperar && linea.productoId) { %>
                     <input class="elige-producto" type="checkbox" data-orden="<%= fila.id %>" data-producto="<%= linea.productoId %>" aria-label="Enviar <%= linea.nombre || 'producto' %> a la orden de compra">
                     <input class="cant-compra" type="text" inputmode="decimal" hidden value="<%= formatCantidad(linea.porUsar) %>" aria-label="Cantidad a comprar de <%= linea.nombre || 'producto' %>">
                   <% } %>
@@ -148,7 +151,7 @@
             </td>
             <td class="entrega-lineas col-entrega-items">
               <% fila.componentes.forEach(function (linea) { %>
-                <% if (linea.productoId) { %>
+                <% if (puedeOperar && linea.productoId) { %>
                   <span class="entrega-item">
                     <input class="elige-entrega-item" type="checkbox" data-orden="<%= fila.id %>" data-producto="<%= linea.productoId %>" aria-label="Incluir <%= linea.nombre || 'producto' %> en la entrega">
                     <input class="cant-entrega" type="text" inputmode="decimal" value="<%= formatCantidad(linea.entregaDefecto) %>" aria-label="Cantidad a entregar de <%= linea.nombre || 'producto' %>">
@@ -159,7 +162,9 @@
               <% }) %>
             </td>
             <td class="entrega-celda">
+              <% if (puedeOperar) { %>
               <input class="elige-entrega" type="checkbox" aria-label="Armar entrega a producción de <%= fila.referencia || fila.origen %>">
+              <% } %>
             </td>
           </tr>
         <% }) %>

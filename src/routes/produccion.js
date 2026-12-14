@@ -15,7 +15,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { filtroOrdenes, fold, terminosBusqueda } = require('../lib/texto');
 const { urlBom, urlVenta, sesion, ejecutar } = require('../lib/odoo');
-const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas } = require('../lib/manufactura');
+const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas, materialesDeOrden } = require('../lib/manufactura');
 const { buscarProductos, leerFichaProducto, leerListasMaterial } = require('../lib/stock');
 const ProductoStock = require('../models/ProductoStock');
 const ListaMaterial = require('../models/ListaMaterial');
@@ -29,6 +29,7 @@ const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notific
 const { aplicarPerfilEnHistorial } = require('../lib/perfil');
 const { cotizacionOficial } = require('../lib/dolar');
 const { filasRegistros, excelRegistros } = require('../lib/registrosAsignacion');
+const { armarCierre, crearOrdenDeposito } = require('../lib/produccionDeposito');
 
 const PAGE_SIZE = 20;
 const ESTADOS_PRODUCCION = [
@@ -36,6 +37,7 @@ const ESTADOS_PRODUCCION = [
   { id: 'comenzado', etiqueta: 'En proceso' },
   { id: 'pausado', etiqueta: 'Pausado' },
   { id: 'completado', etiqueta: 'Completado' },
+  { id: 'completo-parcial', etiqueta: 'Completo parcial' },
   { id: 'anulado', etiqueta: 'Anulado' },
 ];
 const IDS_ESTADO = new Set(ESTADOS_PRODUCCION.map((estado) => estado.id));
@@ -378,6 +380,19 @@ async function listasDelProducto(nombre) {
   }));
 }
 
+async function materialesArmados(orden) {
+  const listas = await listasDelProducto(orden.producto);
+  const elegida = Number(orden.listaElegidaId) || null;
+  let lista = listas.find((item) => item.id === elegida) || null;
+  if (!lista && listas.length === 1) lista = listas[0];
+  const extras = lista
+    ? (orden.lineasExtra || []).filter((linea) => Number(linea.listaId) === Number(lista.id))
+    : [];
+  const lineas = lista ? totalDeOrden([...(lista.lineas || []), ...extras], orden.cantidad) : [];
+  const producto = await productoDeOrden(orden.producto);
+  return { lineas, producto };
+}
+
 async function mostrarOrden(res, orden, extra) {
   const cortes = await Corte.find({ orden: orden._id }).sort({ numero: 1 }).lean();
   const documentos = await Documento.find({ orden: orden._id }).sort({ numero: 1 }).lean();
@@ -392,12 +407,26 @@ async function mostrarOrden(res, orden, extra) {
   const historial = historialProduccion(orden);
   await aplicarPerfilEnHistorial(historial);
   const personalHoras = await personalDeOrden(orden._id);
+  const productoLocal = await productoDeOrden(orden.producto);
   let listasProducto = [];
   let listasError = '';
+  let materialesOdoo = [];
+  let materialesOdooError = '';
   try {
     listasProducto = await listasDelProducto(orden.producto);
   } catch (err) {
     listasError = 'No se pudieron leer las listas de materiales.';
+  }
+  try {
+    materialesOdoo = await materialesDeOrden(orden.odooId);
+    const idsOdoo = [...new Set(materialesOdoo.map((linea) => Number(linea.productoId)).filter(Boolean))];
+    if (idsOdoo.length) {
+      const productos = await ProductoStock.find({ odooId: { $in: idsOdoo } }).select('odooId codigo').lean();
+      const codigos = new Map(productos.map((producto) => [producto.odooId, producto.codigo || '']));
+      materialesOdoo.forEach((linea) => { linea.codigo = codigos.get(linea.productoId) || ''; });
+    }
+  } catch (err) {
+    materialesOdooError = 'No se pudieron leer los materiales cargados en Odoo.';
   }
   const elegida = Number(orden.listaElegidaId) || null;
   let listaVista = listasProducto.find((lista) => lista.id === elegida) || null;
@@ -452,6 +481,9 @@ async function mostrarOrden(res, orden, extra) {
     listasError,
     lineasExtra,
     totalLista,
+    productoOrdenId: productoLocal ? productoLocal.odooId : null,
+    materialesOdoo,
+    materialesOdooError,
   });
 }
 
@@ -1283,17 +1315,29 @@ router.post('/produccion/tercerizacion', requireProduccionNav, asyncRoute(async 
   return res.redirect('/produccion/tercerizacion');
 }));
 
-router.post('/produccion/actualizar', requireProduccionNav, asyncRoute(async (req, res) => {
+router.post('/produccion/actualizar', requireAlgunaSeccion(['actualizar', 'ingenieria', 'compras']), asyncRoute(async (req, res) => {
+  const desde = String(req.body.desde || '');
+  const sector = desde === 'ingenieria' || desde === 'compras' ? desde : '';
+  const permitido = sector
+    ? veSeccion(req.session.user, sector)
+    : veSeccion(req.session.user, 'actualizar');
+  if (!permitido) {
+    return res.status(403).render('error', {
+      title: 'Acceso denegado',
+      mensaje: 'Esta sección no está habilitada para tu rol.',
+    });
+  }
+  const volver = sector ? `/produccion/ordenes?desde=${sector}` : '/produccion/ordenes';
   try {
     const resumen = await sincronizarOrdenes();
     avisar(req, 'ok', resumen.mensaje);
-    return res.redirect('/produccion/ordenes');
+    return res.redirect(volver);
   } catch (err) {
     const mensaje = err.status
       ? err.message
       : 'No se pudieron actualizar las órdenes de manufactura.';
     avisar(req, 'error', mensaje);
-    return res.redirect('/produccion');
+    return res.redirect(sector ? volver : '/produccion');
   }
 }));
 
@@ -1343,7 +1387,7 @@ function permisosSector(user, sector) {
     editarFechas: produccion,
     editarEstado: produccion,
     ocultar: produccion,
-    editarMateriales: produccion,
+    editarMateriales: produccion || ingenieria,
     agregarCortes: produccion || ingenieria,
     agregarDocumentos: produccion || ingenieria,
     editarCortes: produccion || ingenieria,
@@ -1667,6 +1711,31 @@ router.post('/produccion/ordenes/:id/estado', requireAlgunaSeccion(['manufactura
     avisar(req, 'error', 'Elegí un estado de producción.');
     return res.redirect(urlOrden(req.params.id, sectorDe(req)));
   }
+  const orden = await OrdenManufactura.findById(req.params.id);
+  if (!orden) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  if (estado === 'completado' || estado === 'completo-parcial') {
+    try {
+      const { lineas, producto } = await materialesArmados(orden);
+      if (!producto) {
+        avisar(req, 'error', 'No encontré el producto de la orden para sumar la cantidad.');
+        return res.redirect(urlOrden(req.params.id, sectorDe(req)));
+      }
+      const cierre = armarCierre(estado, orden, lineas, req.body);
+      await crearOrdenDeposito({
+        orden,
+        producto,
+        cantidad: cierre.cantidad,
+        parcial: cierre.parcial,
+        lineas: cierre.lineas,
+        autor: req.session.user,
+      });
+    } catch (err) {
+      avisar(req, 'error', err.status ? String(err.message || '').replace(/\s+/g, ' ').trim().slice(0, 400) : 'No se pudo cerrar la orden.');
+      return res.redirect(urlOrden(req.params.id, sectorDe(req)));
+    }
+  }
   const autor = req.session.user || {};
   const resultado = await OrdenManufactura.updateOne(
     { _id: req.params.id },
@@ -1685,7 +1754,9 @@ router.post('/produccion/ordenes/:id/estado', requireAlgunaSeccion(['manufactura
   if (!resultado.matchedCount) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
-  avisar(req, 'ok', 'Se agregó el estado de producción.');
+  avisar(req, 'ok', estado === 'completado' || estado === 'completo-parcial'
+    ? 'Se agregó el estado y se generó la orden de producción a depósito.'
+    : 'Se agregó el estado de producción.');
   return res.redirect(urlOrden(req.params.id, sectorDe(req)));
 }));
 
@@ -2032,7 +2103,7 @@ router.post('/produccion/ordenes/:id/lista', requireAlgunaSeccion(['manufactura'
   if (!orden) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   }
-  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción puede modificar la lista de materiales.');
+  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción o Ingeniería puede modificar la lista de materiales.');
   if (rechazo) return rechazo;
   const volver = urlOrden(orden._id, sectorDe(req));
   const listaId = Number(req.body.listaId) || null;
@@ -2055,7 +2126,7 @@ router.post('/produccion/ordenes/:id/lista', requireAlgunaSeccion(['manufactura'
 }));
 
 router.post('/produccion/ordenes/:id/lista/lineas', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
-  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción puede modificar la lista de materiales.');
+  const rechazo = exigirSector(req, res, 'editarMateriales', 'Solo Producción o Ingeniería puede modificar la lista de materiales.');
   if (rechazo) return rechazo;
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(404).json({ error: 'La orden no existe.' });

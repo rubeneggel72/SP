@@ -12,6 +12,8 @@ const lineaSchema = new mongoose.Schema(
 const listaSchema = new mongoose.Schema(
   {
     bomId: { type: Number, required: true, unique: true },
+    numero: { type: Number, unique: true, sparse: true },
+    nombre: { type: String, default: '' },
     productoId: { type: Number, required: true },
     orden: { type: Number, default: 0 },
     lineas: { type: [lineaSchema], default: [] },

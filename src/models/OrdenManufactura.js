@@ -61,6 +61,8 @@ const ordenSchema = new mongoose.Schema(
     equipo: { type: Boolean, default: false },
     cantidad: { type: Number, default: 0 },
     producto: { type: String, default: '' },
+    productoId: { type: Number, default: null },
+    productoManual: { type: Boolean, default: false },
     listaMateriales: { type: String, default: '' },
     bomId: { type: Number, default: null },
     responsable: { type: String, default: '' },

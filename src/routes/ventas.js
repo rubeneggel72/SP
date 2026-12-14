@@ -3,7 +3,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { requireAlgunaSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { clip } = require('../lib/format');
+const { clip, formatDia, formatCantidad } = require('../lib/format');
 const { anotar, listar } = require('../lib/actividadCotizacion');
 const { leerChatter, publicarChatter } = require('../lib/chatter');
 const { terminosBusqueda, fold } = require('../lib/texto');
@@ -17,12 +17,16 @@ const {
   buscarClientes,
   buscarProductos,
 } = require('../lib/ventas');
-const { resumenMovimientos } = require('../lib/stock');
+const { resumenMovimientos, fabricacionAbierta } = require('../lib/stock');
 const ProductoStock = require('../models/ProductoStock');
+const ProductoGenerico = require('../models/ProductoGenerico');
+const DespieceGenerico = require('../models/DespieceGenerico');
+const OrdenManufactura = require('../models/OrdenManufactura');
 const OrdenVenta = require('../models/OrdenVenta');
 const CompraForzada = require('../models/CompraForzada');
 const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
 const { comprasPorProducto } = require('../lib/materialesCompra');
+const { veSeccion } = require('../lib/navVisibilidad');
 const { generarPdfCotizacion } = require('../lib/pdfCotizacion');
 
 function idVenta(valor) {
@@ -57,8 +61,9 @@ const ORDEN = {
   titulo: (venta) => venta.titulo,
   total: (venta) => venta.total,
   estado: (venta) => venta.estadoEtiqueta,
+  equipo: (venta) => (venta.equipo ? 1 : 0),
 };
-const NUMERICAS = new Set(['fecha', 'entrega', 'total']);
+const NUMERICAS = new Set(['fecha', 'entrega', 'total', 'equipo']);
 
 function comparar(col, dir) {
   const valor = ORDEN[col] || ORDEN.numero;
@@ -76,6 +81,77 @@ function comparar(col, dir) {
       : String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
     return dir === 'desc' ? -cmp : cmp;
   };
+}
+
+const ESTADOS_MO = {
+  'sin-comenzar': 'Sin comenzar',
+  comenzado: 'En proceso',
+  pausado: 'Pausado',
+  completado: 'Completado',
+  'completo-parcial': 'Completo parcial',
+  anulado: 'Anulado',
+};
+
+function ultimoEstadoMo(orden) {
+  const lista = (orden && orden.estadosProduccion) || [];
+  return lista.slice().sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0))[0] || null;
+}
+
+async function despiecesDeVenta(ventaId, lineas) {
+  const ids = lineas.map((linea) => Number(linea.id)).filter(Boolean);
+  const mapa = new Map();
+  if (!ids.length) return mapa;
+  const docs = await DespieceGenerico.find({ ventaId, lineaId: { $in: ids } }).lean();
+  const moIds = [...new Set(docs.flatMap((doc) => (doc.lineas || []).map((linea) => Number(linea.ordenOdooId))).filter(Boolean))];
+  const ordenes = moIds.length
+    ? await OrdenManufactura.find({ odooId: { $in: moIds } })
+      .select('odooId referencia fechaEstimadaInicio fechaEstimada estadosProduccion')
+      .lean()
+    : [];
+  const porMo = new Map(ordenes.map((orden) => [orden.odooId, orden]));
+  docs.forEach((doc) => {
+    mapa.set(Number(doc.lineaId), (doc.lineas || []).map((linea) => {
+      const orden = linea.ordenOdooId ? porMo.get(Number(linea.ordenOdooId)) : null;
+      const estado = ultimoEstadoMo(orden);
+      return {
+        cantidadTexto: formatCantidad(linea.cantidad),
+        nombre: linea.nombre || '',
+        productoId: linea.productoId,
+        descripcion: linea.descripcion || '',
+        autorNombre: linea.autorNombre || '',
+        autorAvatar: linea.autorAvatar || '',
+        ordenOdooId: orden ? orden.odooId : null,
+        ordenMongoId: orden ? String(orden._id) : '',
+        referencia: orden ? orden.referencia || '' : '',
+        inicioTexto: orden && orden.fechaEstimadaInicio ? formatDia(orden.fechaEstimadaInicio) : '',
+        finTexto: orden && orden.fechaEstimada ? formatDia(orden.fechaEstimada) : '',
+        estadoEtiqueta: estado ? (ESTADOS_MO[estado.estado] || estado.estado) : '',
+        estadoClase: estado ? estado.estado : '',
+      };
+    }));
+  });
+  return mapa;
+}
+
+function sectorPedido(user, desde) {
+  if (desde === 'ingenieria' && veSeccion(user, 'ingenieria')) return 'ingenieria';
+  if (desde === 'compras' && veSeccion(user, 'compras')) return 'compras';
+  if (desde === 'produccion' && (veSeccion(user, 'produccion') || veSeccion(user, 'manufactura'))) return 'produccion';
+  return '';
+}
+
+function accesoVentas(req, res) {
+  const pedido = String((req.query && req.query.desde) || '');
+  const sector = sectorPedido(req.session.user, pedido);
+  if (pedido && !sector) {
+    res.status(403).render('error', { title: 'Acceso denegado', mensaje: 'Esta sección no está habilitada para tu rol.' });
+    return null;
+  }
+  if (!sector && !veSeccion(req.session.user, 'ventas') && !veSeccion(req.session.user, 'ordenesVenta')) {
+    res.status(403).render('error', { title: 'Acceso denegado', mensaje: 'Esta sección no está habilitada para tu rol.' });
+    return null;
+  }
+  return sector;
 }
 
 const router = express.Router();
@@ -151,7 +227,9 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
   }
 }));
 
-router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura']), asyncRoute(async (req, res) => {
+  const sector = accesoVentas(req, res);
+  if (sector == null) return;
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -170,7 +248,7 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRou
     }
   }
   const terminos = terminosBusqueda(q).map((termino) => fold(termino));
-  let lista = ventas.filter((venta) => terminos.every((termino) => venta.texto.includes(termino)));
+  let lista = ventas.filter((venta) => (!sector || !venta.esCotizacion) && terminos.every((termino) => venta.texto.includes(termino)));
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -178,19 +256,23 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRou
   lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
   const hrefColumna = (clave) => {
     const params = new URLSearchParams();
+    if (sector) params.set('desde', sector);
     if (q) params.set('q', q);
     params.set('col', clave);
     params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
     return `/ventas?${params}`;
   };
   const extra = {};
+  if (sector) extra.desde = sector;
   if (col) {
     extra.col = col;
     extra.dir = dir;
   }
   res.render('ventas-odoo', {
-    title: 'Ventas',
-    seccion: 'ventas',
+    title: sector ? 'Órdenes de venta' : 'Ventas',
+    seccion: sector || 'ventas',
+    desde: sector,
+    verPrecios: !sector,
     ventas: lista,
     q,
     col,
@@ -315,7 +397,9 @@ router.get('/ventas/:id/pdf', requireAlgunaSeccion(['ventas', 'ordenesVenta']), 
   }
 }));
 
-router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura']), asyncRoute(async (req, res) => {
+  const sector = accesoVentas(req, res);
+  if (sector == null) return;
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
   let orden;
@@ -328,7 +412,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
     });
   }
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
-  if (orden.estado === 'sale') {
+  if (!sector && orden.estado === 'sale') {
     try {
       const resultado = await volcarForzadas(id);
       const frase = fraseVolcado(resultado);
@@ -341,7 +425,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
       res.locals.flash = { tipo: 'error', mensaje: `${previo}No se pudo cargar el ítem en Compras KM: ${error.message}` };
     }
   }
-  if (orden.estado === 'cancel') {
+  if (!sector && orden.estado === 'cancel') {
     try {
       const resultado = await retirarVenta(id);
       if (resultado.quitadas) {
@@ -359,15 +443,37 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
   const ids = [...new Set(orden.lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
   const [movimientos, locales, compras] = await Promise.all([
     resumenMovimientos(ids),
-    ProductoStock.find({ odooId: { $in: ids } }).select('odooId minReposicion importacion').lean(),
+    ProductoStock.find({ odooId: { $in: ids } }).select('odooId codigo nombre minReposicion existencia importacion fap stk rv opdf').lean(),
     comprasPorProducto(ids),
   ]);
   const localesPorId = new Map(locales.map((producto) => [producto.odooId, producto]));
+  const fabricacion = await fabricacionAbierta(ids.map((productoId) => {
+    const local = localesPorId.get(productoId);
+    const linea = orden.lineas.find((item) => Number(item.productoId) === productoId);
+    return {
+      odooId: productoId,
+      codigo: local && local.codigo || '',
+      nombre: (local && local.nombre) || (linea && linea.producto) || '',
+    };
+  }));
   const forzadas = await CompraForzada.find({ ventaId: id }).sort({ createdAt: -1 }).select('lineaId urgente volcada').lean();
   const porLinea = new Map();
   forzadas.forEach((forzada) => {
     if (!porLinea.has(forzada.lineaId)) porLinea.set(forzada.lineaId, forzada);
   });
+  const [copia, genericos, despieces] = await Promise.all([
+    OrdenVenta.findOne({ odooId: id }).select('equipo marcasLinea').lean(),
+    ProductoGenerico.find({}).select('productoId nombre').lean(),
+    despiecesDeVenta(id, orden.lineas.filter((linea) => !linea.tipo)),
+  ]);
+  const idsGenericos = new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean));
+  const nombresGenericos = new Set(genericos.map((item) => fold(item.nombre)).filter(Boolean));
+  const esGenerico = (linea) => {
+    if (!linea || linea.tipo) return false;
+    return idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(linea.producto));
+  };
+  orden.equipo = Boolean(copia && copia.equipo);
+  const marcas = new Map(((copia && copia.marcasLinea) || []).map((marca) => [Number(marca.lineaId), marca]));
   orden.lineas.forEach((linea) => {
     const mov = movimientos.get(Number(linea.productoId)) || { vendidas: 0, ventas: [] };
     linea.comprometidas = mov.vendidas;
@@ -379,13 +485,49 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyn
     linea.aprobadaSinRecibir = linea.ocsAprobadas.reduce((suma, oc) => suma + oc.cantidad, 0);
     const local = localesPorId.get(Number(linea.productoId));
     linea.minReposicion = !local || local.minReposicion == null ? null : local.minReposicion;
+    linea.existencia = local ? Number(local.existencia) || 0 : null;
+    const abierta = fabricacion.get(idProducto);
+    linea.enFabricacion = idProducto ? (abierta ? abierta.total : 0) : null;
+    linea.ofs = abierta ? abierta.ordenes : [];
     linea.importacion = Boolean(local && local.importacion);
+    linea.verFap = Boolean(local && local.fap !== false);
+    linea.verStk = Boolean(local && local.stk !== false);
+    linea.verRv = Boolean(local && local.rv !== false);
+    const opdf = local && (local.opdf === 'stk' || local.opdf === 'rv') ? local.opdf : 'fap';
+    const guardada = marcas.get(Number(linea.id));
+    const marcasLinea = guardada
+      ? { fap: Boolean(guardada.fap), stk: Boolean(guardada.stk), rv: Boolean(guardada.rv) }
+      : { fap: opdf === 'fap', stk: opdf === 'stk', rv: opdf === 'rv' };
+    const visibles = ['fap', 'stk', 'rv'].filter((marca) => marcasLinea[marca] && (
+      (marca === 'fap' && linea.verFap) || (marca === 'stk' && linea.verStk) || (marca === 'rv' && linea.verRv)
+    ));
+    const elegida = (visibles.includes(opdf) ? opdf : visibles[0])
+      || (linea.verFap && opdf === 'fap' ? 'fap' : '')
+      || (linea.verStk && opdf === 'stk' ? 'stk' : '')
+      || (linea.verRv && opdf === 'rv' ? 'rv' : '')
+      || (linea.verFap ? 'fap' : linea.verStk ? 'stk' : linea.verRv ? 'rv' : '');
+    linea.marcaFap = elegida === 'fap';
+    linea.marcaStk = elegida === 'stk';
+    linea.marcaRv = elegida === 'rv';
+    linea.generico = esGenerico(linea);
+    linea.despiece = linea.generico ? (despieces.get(Number(linea.id)) || []) : [];
     linea.forzada = linea.importacion ? (porLinea.get(linea.id) || null) : null;
   });
+  if (sector) {
+    orden.consulta = true;
+    orden.editable = false;
+    orden.puedeConfirmar = false;
+    orden.puedeCancelar = false;
+    orden.puedeBorrador = false;
+    orden.puedeAgregar = false;
+  }
   res.render('venta', {
     title: orden.numero || 'Venta',
-    seccion: 'ventas',
+    seccion: sector || 'ventas',
     orden,
+    verPrecios: !sector,
+    editarDespiece: sector === 'ingenieria',
+    volver: sector ? `/ventas?desde=${sector}` : '/ventas',
   });
 }));
 

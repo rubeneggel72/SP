@@ -2,11 +2,13 @@
 <div class="encabezado">
   <div>
     <h1><%= orden.numero %></h1>
-    <p class="ayuda"><% if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %>. Aprobar la convierte en orden de venta.<% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
+    <p class="ayuda"><% if (orden.consulta) { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %>. Aprobar la convierte en orden de venta.<% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
   </div>
   <div class="acciones-top">
-    <a class="boton" href="/ventas">Volver</a>
+    <a class="boton" href="<%= volver %>">Volver</a>
+    <% if (!orden.consulta) { %>
     <button class="boton" type="button" id="btn-actividad" aria-expanded="false" aria-controls="panel-actividad">Actividad</button>
+    <% } %>
   </div>
 </div>
 <div class="barra-compra">
@@ -17,7 +19,9 @@
         <button class="primario" type="submit">Aprobar</button>
       </form>
     <% } %>
+    <% if (!orden.consulta) { %>
     <a class="boton" href="/ventas/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <% } %>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/ventas/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar?')">
         <input type="hidden" name="accion" value="cancelar">
@@ -42,7 +46,7 @@
     <label class="ancho">Empresa
       <span class="empresa-desplegable">
         <input type="hidden" name="empresa" value="<%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
-        <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.estado === 'cancel' ? 'disabled' : '' %>>
+        <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
           <span class="logo-empresa <%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
             <% if (orden.empresa === 'ec2') { %>
               <img src="/logo-ecu.png?v=2" alt="">
@@ -78,14 +82,14 @@
       <% } %>
     </label>
     <label>Título
-      <input type="text" name="titulo" maxlength="200" value="<%= orden.titulo %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+      <input type="text" name="titulo" maxlength="200" value="<%= orden.titulo %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
     </label>
     <label>Referencia del cliente
-      <input type="text" name="referencia" maxlength="120" value="<%= orden.referencia %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+      <input type="text" name="referencia" maxlength="120" value="<%= orden.referencia %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
     </label>
     <label>Vendedor
       <% if (orden.vendedores.length) { %>
-        <select name="vendedor" <%= orden.estado === 'cancel' ? 'disabled' : '' %>>
+        <select name="vendedor" <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
           <option value="">—</option>
           <% orden.vendedores.forEach(function (usuario) { %>
             <option value="<%= usuario.id %>" <%= usuario.id === orden.vendedorId ? 'selected' : '' %>><%= usuario.nombre %></option>
@@ -105,56 +109,73 @@
       </label>
     <% } %>
     <label>Entrega
-      <input type="date" name="entrega" value="<%= orden.entregaDia %>" <%= orden.estado === 'cancel' ? 'readonly' : '' %>>
+      <input type="date" name="entrega" value="<%= orden.entregaDia %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
+    </label>
+    <label class="check">Equipo
+      <input type="checkbox" name="equipo" value="1" <%= orden.equipo ? 'checked' : '' %> <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
     </label>
     <label>Moneda
       <input type="text" value="<%= orden.moneda || '—' %>" readonly>
     </label>
+    <% if (verPrecios) { %>
     <label>Total
       <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>
     </label>
+    <% } %>
   </div>
   <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="tabla-wrap compra-lineas">
     <table class="datos lineas-venta">
       <colgroup>
-        <col style="width:12%">
-        <col style="width:14%">
-        <col style="width:6%">
-        <col style="width:7%">
-        <col style="width:7%">
-        <col style="width:8%">
-        <col style="width:9%">
-        <col style="width:6%">
-        <col style="width:7%">
-        <col style="width:6%">
-        <col style="width:8%">
         <col style="width:10%">
+        <col style="width:12%">
+        <col style="width:5%">
+        <col style="width:5%">
+        <col style="width:5%">
+        <col style="width:6%">
+        <col style="width:6%">
+        <col style="width:5%">
+        <col style="width:5%">
+        <% if (verPrecios) { %>
+        <col style="width:6%">
+        <col style="width:5%">
+        <col style="width:7%">
+        <% } %>
+        <col style="width:4%">
+        <col style="width:4%">
+        <col style="width:4%">
+        <col style="width:11%">
       </colgroup>
       <thead>
         <tr>
           <th>Producto</th>
           <th>Descripción</th>
-          <th class="num">Cantidad</th>
-          <th class="num">Cant. mín. p/ reposición</th>
-          <th class="num">Comprometidas</th>
-          <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
-          <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
-          <th class="num">Facturada</th>
-          <th class="num">Precio</th>
-          <th class="num" title="Porcentaje de descuento que se aplica al precio al imprimir">Descuento</th>
-          <th class="num">Subtotal</th>
+          <th class="num" title="Cantidad">Cant</th>
+          <th class="num" title="Existencia">exist.</th>
+          <th class="num" title="Comprometidas">Compr</th>
+          <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprob</th>
+          <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">OC Aprob.</th>
+          <th class="num" title="Cantidad en órdenes de manufactura que no están completadas">OFabr</th>
+          <th class="num" title="Cantidad mínima para reposición">C.Min</th>
+          <% if (verPrecios) { %>
+          <th class="num">Precio USD</th>
+          <th class="num" title="Porcentaje de descuento que se aplica al precio al imprimir">Descuento %</th>
+          <th class="num">Subtotal USD</th>
+          <% } %>
+          <th class="marca-venta" title="Fabricación a pedido">FAB</th>
+          <th class="marca-venta" title="Stock">STK</th>
+          <th class="marca-venta" title="Reventa">RV</th>
           <th class="col-forzar"></th>
         </tr>
       </thead>
       <tbody>
         <% if (!orden.lineas.length) { %>
-          <tr><td colspan="12" class="vacio">Esta venta no tiene líneas.</td></tr>
+          <tr><td colspan="<%= verPrecios ? 16 : 13 %>" class="vacio">Esta venta no tiene líneas.</td></tr>
         <% } %>
         <% orden.lineas.forEach(function (linea) { %>
           <% if (linea.tipo) { %>
             <tr>
-              <td colspan="12">
+              <td colspan="<%= verPrecios ? 16 : 13 %>">
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
@@ -174,15 +195,16 @@
               </td>
               <td><input type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %>></td>
-              <td class="num"><%= linea.minReposicion == null ? '—' : formatCantidad(linea.minReposicion) %></td>
+              <td class="num"><%= linea.generico || linea.existencia == null ? '—' : formatCantidad(linea.existencia) %></td>
               <td class="num">
-                <% if (linea.ventas && linea.ventas.length) { %>
+                <% if (linea.generico) { %>—<% } else if (linea.ventas && linea.ventas.length) { %>
                   <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= linea.producto %>" data-filas="<%= JSON.stringify(linea.ventas) %>"><%= formatCantidad(linea.comprometidas) %></button>
                 <% } else { %>
                   <%= formatCantidad(linea.comprometidas || 0) %>
                 <% } %>
               </td>
               <td class="num">
+                <% if (linea.generico) { %>—<% } else { %>
                 <div class="componente-cant">
                   <%= formatCantidad(linea.sinAprobar || 0) %>
                   <% if (linea.ocsSinAprobar && linea.ocsSinAprobar.length) { %>
@@ -193,8 +215,10 @@
                     </span>
                   <% } %>
                 </div>
+                <% } %>
               </td>
               <td class="num">
+                <% if (linea.generico) { %>—<% } else { %>
                 <div class="componente-cant">
                   <%= formatCantidad(linea.aprobadaSinRecibir || 0) %>
                   <% if (linea.ocsAprobadas && linea.ocsAprobadas.length) { %>
@@ -205,11 +229,44 @@
                     </span>
                   <% } %>
                 </div>
+                <% } %>
               </td>
-              <td class="num"><%= formatCantidad(linea.facturada) %></td>
+              <td class="num">
+                <% if (linea.generico) { %>
+                  <button type="button" class="ojo-despiece" aria-expanded="false" aria-label="Ver productos de <%= linea.producto %>" title="Ver productos">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5c5.5 0 9.6 4.2 10.8 6.1a1.7 1.7 0 0 1 0 1.8C21.6 14.8 17.5 19 12 19S2.4 14.8 1.2 12.9a1.7 1.7 0 0 1 0-1.8C2.4 9.2 6.5 5 12 5zm0 2C7.8 7 4.5 10.2 3.3 12 4.5 13.8 7.8 17 12 17s7.5-3.2 8.7-5C19.5 10.2 16.2 7 12 7zm0 2.2A2.8 2.8 0 1 1 12 15a2.8 2.8 0 0 1 0-5.6z"/></svg>
+                  </button>
+                <% } else { %>
+                <div class="componente-cant">
+                  <%= linea.enFabricacion == null ? '—' : formatCantidad(linea.enFabricacion) %>
+                  <% if (linea.ofs && linea.ofs.length) { %>
+                    <span class="oc-tip">
+                      <% linea.ofs.forEach(function (of) { %>
+                        <span><b><%= of.numero %></b><%= formatCantidad(of.cantidad) %></span>
+                      <% }) %>
+                    </span>
+                  <% } %>
+                </div>
+                <% } %>
+              </td>
+              <td class="num"><%= linea.generico || linea.minReposicion == null ? '—' : formatCantidad(linea.minReposicion) %></td>
+              <% if (verPrecios) { %>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="descuento" value="<%= linea.descuentoTexto %>" placeholder="0" aria-label="Descuento" title="Porcentaje" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num"><%= formatPrecio(linea.subtotal) %></td>
+              <% } %>
+              <td class="marca-venta">
+                <input type="hidden" class="marca-valor" data-marca="fap" name="marcaFap-<%= linea.id %>" value="<%= linea.marcaFap ? '1' : '0' %>">
+                <% if (linea.verFap) { %><input type="checkbox" class="marca-linea" data-marca="fap" aria-label="Fabricación a pedido" <%= linea.marcaFap ? 'checked' : '' %> <%= orden.editable ? '' : 'disabled' %>><% } %>
+              </td>
+              <td class="marca-venta">
+                <input type="hidden" class="marca-valor" data-marca="stk" name="marcaStk-<%= linea.id %>" value="<%= linea.marcaStk ? '1' : '0' %>">
+                <% if (linea.verStk) { %><input type="checkbox" class="marca-linea" data-marca="stk" aria-label="Stock" <%= linea.marcaStk ? 'checked' : '' %> <%= orden.editable ? '' : 'disabled' %>><% } %>
+              </td>
+              <td class="marca-venta">
+                <input type="hidden" class="marca-valor" data-marca="rv" name="marcaRv-<%= linea.id %>" value="<%= linea.marcaRv ? '1' : '0' %>">
+                <% if (linea.verRv) { %><input type="checkbox" class="marca-linea" data-marca="rv" aria-label="Reventa" <%= linea.marcaRv ? 'checked' : '' %> <%= orden.editable ? '' : 'disabled' %>><% } %>
+              </td>
               <td class="col-forzar" <% if (linea.productoId) { %>data-linea="<%= linea.id %>" data-producto="<%= linea.productoId %>" data-nombre="<%= linea.producto %>" data-cantidad="<%= linea.cantidadTexto %>"<% } %>>
                 <% if (linea.importacion && linea.forzada) { %>
                   <span class="bien forzado-texto">Forzado (<%= linea.forzada.urgente ? 'urgente' : 'normal' %>)</span>
@@ -219,6 +276,80 @@
                 <% } %>
               </td>
             </tr>
+            <% if (linea.generico) { %>
+              <tr class="fila-despiece" hidden>
+                <td colspan="<%= verPrecios ? 16 : 13 %>">
+                  <% if (editarDespiece) { %>
+                    <label class="busca agregar-parte">Agregar producto
+                      <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
+                      <input type="hidden" value="">
+                    </label>
+                  <% } %>
+                  <table class="datos despiece-venta">
+                    <thead>
+                      <tr>
+                        <th>Cantidad</th>
+                        <th>Producto</th>
+                        <th>Descripción</th>
+                        <th aria-label="Quién lo cargó"></th>
+                        <th>Nº orden de fabricación</th>
+                        <th>F.E.Inicio</th>
+                        <th>F.E.Fin</th>
+                        <th>Estado</th>
+                        <% if (editarDespiece) { %><th></th><% } %>
+                      </tr>
+                    </thead>
+                    <tbody class="cuerpo-despiece" data-venta="<%= orden.id %>" data-linea="<%= linea.id %>" data-editar="<%= editarDespiece ? '1' : '0' %>">
+                      <% if (!linea.despiece.length) { %>
+                        <tr class="sin-partes"><td colspan="<%= editarDespiece ? 9 : 8 %>" class="vacio">Todavía no hay productos.</td></tr>
+                      <% } %>
+                      <% linea.despiece.forEach(function (parte) { %>
+                        <tr data-id="<%= parte.productoId %>">
+                          <td>
+                            <% if (editarDespiece) { %>
+                              <input class="linea-num despiece-cant" type="text" inputmode="decimal" value="<%= parte.cantidadTexto %>" aria-label="Cantidad" required>
+                            <% } else { %><%= parte.cantidadTexto %><% } %>
+                          </td>
+                          <td>
+                            <span><%= parte.nombre %> <%= parte.productoId %></span>
+                            <% if (editarDespiece) { %><input type="hidden" class="despiece-id" value="<%= parte.productoId %>"><% } %>
+                          </td>
+                          <td>
+                            <% if (editarDespiece) { %>
+                              <input class="despiece-desc" type="text" maxlength="240" value="<%= parte.descripcion %>" aria-label="Descripción">
+                            <% } else { %><%= parte.descripcion || '—' %><% } %>
+                          </td>
+                          <td class="centro">
+                            <% if (parte.autorAvatar) { %>
+                              <img class="avatar" src="<%= parte.autorAvatar %>" alt="" title="<%= parte.autorNombre %>">
+                            <% } else if (parte.autorNombre) { %>
+                              <span class="avatar avatar-vacio" title="<%= parte.autorNombre %>"><%= parte.autorNombre.charAt(0).toUpperCase() %></span>
+                            <% } else { %>—<% } %>
+                          </td>
+                          <td>
+                            <% if (parte.ordenMongoId && (seccion === 'ingenieria' || seccion === 'compras' || seccion === 'produccion')) { %>
+                              <a href="/produccion/ordenes/<%= parte.ordenMongoId %><%= seccion === 'produccion' ? '' : '?desde=' + seccion %>"><%= parte.referencia || '—' %></a>
+                            <% } else { %><%= parte.referencia || '—' %><% } %>
+                          </td>
+                          <td><%= parte.inicioTexto || '—' %></td>
+                          <td><%= parte.finTexto || '—' %></td>
+                          <td><% if (parte.estadoEtiqueta) { %><span class="estado-prod <%= parte.estadoClase %>"><%= parte.estadoEtiqueta %></span><% } else { %>—<% } %></td>
+                          <% if (editarDespiece) { %>
+                            <td>
+                              <button type="button" class="boton borrar quitar-parte" <%= parte.ordenOdooId ? 'disabled' : '' %> title="<%= parte.ordenOdooId ? 'Primero hay que borrar la orden de manufactura.' : 'Quitar' %>">Quitar</button>
+                            </td>
+                          <% } %>
+                        </tr>
+                      <% }) %>
+                    </tbody>
+                  </table>
+                  <% if (editarDespiece) { %>
+                    <p class="despiece-aviso" role="status"></p>
+                    <button type="button" class="primario guardar-despiece">Guardar</button>
+                  <% } %>
+                </td>
+              </tr>
+            <% } %>
           <% } %>
         <% }) %>
         <% if (orden.puedeAgregar) { %>
@@ -235,8 +366,12 @@
             <td></td>
             <td></td>
             <td></td>
+            <td></td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoDescuento" placeholder="0" aria-label="Descuento del producto nuevo"></td>
+            <td></td>
+            <td></td>
+            <td></td>
             <td></td>
             <td></td>
           </tr>
@@ -244,11 +379,11 @@
       </tbody>
     </table>
   </div>
-  <% if (orden.estado !== 'cancel') { %>
+  <% if (!orden.consulta && orden.estado !== 'cancel') { %>
     <button class="primario" type="submit">Guardar</button>
   <% } %>
 </form>
-<aside id="panel-actividad" class="actividad-panel" data-base="/ventas/<%= orden.id %>/actividad" hidden>
+<aside <% if (!orden.consulta) { %>id="panel-actividad"<% } %> class="actividad-panel" data-base="/ventas/<%= orden.id %>/actividad" hidden>
   <div class="actividad-cabeza">
     <h2>Actividad</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
@@ -282,7 +417,156 @@
     <button type="button" class="boton" id="cerrar-entregas">Cerrar</button>
   </div>
 </dialog>
+<% if (editarDespiece) { %><script src="/js/stock.js?v=2"></script><% } %>
 <script>
+document.querySelectorAll('.ojo-despiece').forEach((boton) => {
+  boton.addEventListener('click', () => {
+    const fila = boton.closest('tr');
+    const detalle = fila && fila.nextElementSibling;
+    if (!detalle || !detalle.classList.contains('fila-despiece')) return;
+    const abrir = detalle.hidden;
+    detalle.hidden = !abrir;
+    boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+  });
+});
+document.querySelectorAll('.marca-linea').forEach((input) => {
+  input.addEventListener('change', () => {
+    if (input.disabled) return;
+    const fila = input.closest('tr');
+    if (!fila) return;
+    if (!input.checked) {
+      input.checked = true;
+      return;
+    }
+    fila.querySelectorAll('.marca-valor').forEach((oculto) => {
+      oculto.value = oculto.dataset.marca === input.dataset.marca ? '1' : '0';
+    });
+    fila.querySelectorAll('.marca-linea').forEach((otro) => {
+      otro.checked = otro === input;
+    });
+  });
+});
+document.querySelectorAll('.cuerpo-despiece').forEach((cuerpo) => {
+  cuerpo.addEventListener('click', (event) => {
+    const boton = event.target.closest('.quitar-parte');
+    if (!boton || boton.disabled) return;
+    const fila = boton.closest('tr');
+    if (fila) fila.remove();
+    if (!cuerpo.querySelector('tr[data-id]')) {
+      const vacia = document.createElement('tr');
+      vacia.className = 'sin-partes';
+      const td = document.createElement('td');
+      td.colSpan = 9;
+      td.className = 'vacio';
+      td.textContent = 'Todavía no hay productos.';
+      vacia.appendChild(td);
+      cuerpo.appendChild(vacia);
+    }
+  });
+});
+function filaParte(producto) {
+  const id = String(producto.id || '');
+  const tr = document.createElement('tr');
+  tr.dataset.id = id;
+  const tdCant = document.createElement('td');
+  const cant = document.createElement('input');
+  cant.className = 'linea-num despiece-cant';
+  cant.type = 'text';
+  cant.inputMode = 'decimal';
+  cant.value = '1';
+  cant.required = true;
+  cant.setAttribute('aria-label', 'Cantidad');
+  tdCant.appendChild(cant);
+  const tdProd = document.createElement('td');
+  const nombre = document.createElement('span');
+  nombre.textContent = (producto.nombre || '—') + ' ' + id;
+  const oculto = document.createElement('input');
+  oculto.type = 'hidden';
+  oculto.className = 'despiece-id';
+  oculto.value = id;
+  tdProd.append(nombre, oculto);
+  const tdDesc = document.createElement('td');
+  const desc = document.createElement('input');
+  desc.className = 'despiece-desc';
+  desc.type = 'text';
+  desc.maxLength = 240;
+  desc.setAttribute('aria-label', 'Descripción');
+  tdDesc.appendChild(desc);
+  const vacios = ['—', '—', '—', '—', '—'].map((texto) => {
+    const td = document.createElement('td');
+    td.textContent = texto;
+    return td;
+  });
+  vacios[0].className = 'centro';
+  const tdQuitar = document.createElement('td');
+  const quitar = document.createElement('button');
+  quitar.type = 'button';
+  quitar.className = 'boton borrar quitar-parte';
+  quitar.textContent = 'Quitar';
+  tdQuitar.appendChild(quitar);
+  tr.append(tdCant, tdProd, tdDesc, vacios[0], vacios[1], vacios[2], vacios[3], vacios[4], tdQuitar);
+  return tr;
+}
+document.querySelectorAll('.agregar-parte input[data-sugerencias]').forEach((busca) => {
+  busca.addEventListener('sugerencia', (event) => {
+    const producto = event.detail || {};
+    const id = String(producto.id || '');
+    const panel = busca.closest('td');
+    const cuerpo = panel && panel.querySelector('.cuerpo-despiece');
+    busca.value = '';
+    const oculto = busca.parentElement.querySelector('input[type="hidden"]');
+    if (oculto) oculto.value = '';
+    if (!id || !cuerpo) return;
+    const existente = cuerpo.querySelector('tr[data-id="' + CSS.escape(id) + '"] .despiece-cant');
+    if (existente) {
+      existente.focus();
+      return;
+    }
+    const vacia = cuerpo.querySelector('.sin-partes');
+    if (vacia) vacia.remove();
+    const fila = filaParte(producto);
+    cuerpo.appendChild(fila);
+    const cant = fila.querySelector('.despiece-cant');
+    if (cant) cant.focus();
+  });
+});
+document.querySelectorAll('.guardar-despiece').forEach((boton) => {
+  boton.addEventListener('click', async () => {
+    const panel = boton.closest('td');
+    const cuerpo = panel.querySelector('.cuerpo-despiece');
+    const aviso = panel.querySelector('.despiece-aviso');
+    const datos = new FormData();
+    cuerpo.querySelectorAll('tr[data-id]').forEach((fila) => {
+      const id = fila.querySelector('.despiece-id');
+      if (!id || !id.value) return;
+      datos.append('productoId', id.value);
+      datos.append('cantidad', (fila.querySelector('.despiece-cant') || {}).value || '');
+      datos.append('descripcion', (fila.querySelector('.despiece-desc') || {}).value || '');
+    });
+    boton.disabled = true;
+    aviso.textContent = '';
+    aviso.classList.remove('error');
+    try {
+      const respuesta = await fetch('/ingenieria/productos-genericos/' + cuerpo.dataset.venta + '/' + cuerpo.dataset.linea, {
+        method: 'POST',
+        headers: { Accept: 'application/json' },
+        body: datos,
+      });
+      const json = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        aviso.classList.add('error');
+        aviso.textContent = json.error || 'No se pudieron guardar los productos.';
+        boton.disabled = false;
+        return;
+      }
+      window.location.reload();
+    } catch (error) {
+      aviso.classList.add('error');
+      aviso.textContent = 'No se pudieron guardar los productos.';
+      boton.disabled = false;
+    }
+  });
+});
 (function () {
   const dialogo = document.getElementById('popup-entregas');
   const cuerpo = document.getElementById('popup-entregas-cuerpo');

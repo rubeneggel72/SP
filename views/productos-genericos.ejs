@@ -1,0 +1,51 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Productos genéricos</h1>
+    <p class="ayuda"><%= productos.length %> <%= productos.length === 1 ? 'producto' : 'productos' %>.</p>
+  </div>
+</div>
+
+<section class="panel carga">
+  <h2>Agregar</h2>
+  <form class="agregar-generico" method="post" action="/administrador/productos-genericos">
+    <label class="busca">Producto
+      <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Producto" data-sugerencias="/administrador/productos-genericos/buscar" data-extra="codigo">
+      <input type="hidden" name="productoId">
+    </label>
+    <button class="primario" type="submit">Agregar</button>
+  </form>
+</section>
+
+<section class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Nombre</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!productos.length) { %>
+          <tr><td colspan="2" class="vacio">Todavía no hay productos genéricos.</td></tr>
+        <% } %>
+        <% productos.forEach(function (producto, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= producto.productoId %></td>
+            <td>
+              <div class="fila-generico">
+                <span><%= producto.nombre || '—' %></span>
+                <form method="post" action="/administrador/productos-genericos/<%= producto.productoId %>/borrar" onsubmit="return confirm('¿Quitar este producto?')">
+                  <button class="boton borrar" type="submit">Quitar</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script src="/js/stock.js?v=2"></script>
+<%- include('partials/footer') %>

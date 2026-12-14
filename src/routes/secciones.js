@@ -1,5 +1,17 @@
 const express = require('express');
 const { requireSeccion } = require('../middleware/auth');
+const { asyncRoute } = require('../lib/asyncRoute');
+const { avisar } = require('../lib/flash');
+const { pageNum, paginar } = require('../lib/paginacion');
+const { fold, terminosBusqueda } = require('../lib/texto');
+const { formatDia, formatCantidad } = require('../lib/format');
+const OrdenVenta = require('../models/OrdenVenta');
+const ProductoGenerico = require('../models/ProductoGenerico');
+const ProductoStock = require('../models/ProductoStock');
+const DespieceGenerico = require('../models/DespieceGenerico');
+const OrdenManufactura = require('../models/OrdenManufactura');
+const { asegurarGenericosIniciales } = require('./admin');
+const { crearOrdenFabricacion } = require('../lib/manufactura');
 
 const SECCIONES = [
   { ruta: '/expedicion', title: 'Expedición', seccion: 'expedicion' },
@@ -8,6 +20,326 @@ const SECCIONES = [
 ];
 
 const router = express.Router();
+const PAGE_SIZE = 20;
+const ESTADOS_MO = {
+  'sin-comenzar': 'Sin comenzar',
+  comenzado: 'En proceso',
+  pausado: 'Pausado',
+  completado: 'Completado',
+  'completo-parcial': 'Completo parcial',
+  anulado: 'Anulado',
+};
+const COLUMNAS = {
+  numero: (fila) => fila.numero,
+  cliente: (fila) => fila.cliente,
+  fecha: (fila) => fila.fechaMs || 0,
+  producto: (fila) => fila.producto,
+  descripcion: (fila) => fila.descripcion,
+};
+
+function compararFilas(col, dir) {
+  const leer = COLUMNAS[col] || COLUMNAS.fecha;
+  const signo = dir === 'asc' ? 1 : -1;
+  return (a, b) => {
+    const va = leer(a);
+    const vb = leer(b);
+    const vacioA = va == null || va === '';
+    const vacioB = vb == null || vb === '';
+    if (vacioA && vacioB) return 0;
+    if (vacioA) return 1;
+    if (vacioB) return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * signo;
+    return String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true }) * signo;
+  };
+}
+
+router.get('/ingenieria/productos-genericos', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const col = Object.prototype.hasOwnProperty.call(COLUMNAS, req.query.col) ? req.query.col : '';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  await asegurarGenericosIniciales();
+  const genericos = await ProductoGenerico.find({}).select('productoId nombre').lean();
+  const ids = new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean));
+  const nombres = new Map(genericos.map((item) => [fold(item.nombre), item.nombre]));
+  let filas = [];
+  if (ids.size || nombres.size) {
+    const ordenes = await OrdenVenta.find({
+      estado: 'sale',
+      $or: [
+        { 'lineas.productoId': { $in: [...ids] } },
+        { 'lineas.producto': { $in: genericos.map((item) => item.nombre).filter(Boolean) } },
+      ],
+    }).select('odooId numero cliente fecha lineas.id lineas.productoId lineas.producto lineas.detalle lineas.tipo').lean();
+    ordenes.forEach((orden) => {
+      const fechaMs = orden.fecha ? new Date(orden.fecha).getTime() : 0;
+      (orden.lineas || []).forEach((linea) => {
+        if (linea.tipo) return;
+        const id = Number(linea.productoId);
+        const lineaId = Number(linea.id);
+        const nombreLinea = fold(linea.producto);
+        if (!lineaId || (!ids.has(id) && !nombres.has(nombreLinea))) return;
+        filas.push({
+          ventaId: orden.odooId,
+          lineaId,
+          numero: orden.numero || '',
+          cliente: orden.cliente || '',
+          fecha: orden.fecha || null,
+          fechaTexto: formatDia(orden.fecha),
+          fechaMs: Number.isNaN(fechaMs) ? 0 : fechaMs,
+          producto: linea.producto || nombres.get(nombreLinea) || '',
+          descripcion: linea.detalle || '',
+        });
+      });
+    });
+  }
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  if (terminos.length) {
+    filas = filas.filter((fila) => {
+      const texto = fold([fila.numero, fila.cliente, fila.fechaTexto, fila.producto, fila.descripcion].join(' '));
+      return terminos.every((termino) => texto.includes(termino));
+    });
+  }
+  filas.sort(compararFilas(col || 'fecha', col ? dir : 'desc'));
+  const total = filas.length;
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const paginaFilas = filas.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
+    return `/ingenieria/productos-genericos?${params}`;
+  };
+  const limpiar = new URLSearchParams();
+  if (col) {
+    limpiar.set('col', col);
+    limpiar.set('dir', dir);
+  }
+  const extra = {};
+  if (col) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  res.render('ingenieria-genericos', {
+    title: 'Productos genéricos',
+    seccion: 'ingenieria',
+    filas: paginaFilas,
+    q,
+    col,
+    dir: col ? dir : 'desc',
+    total,
+    pagina,
+    paginas,
+    hrefColumna,
+    hrefLimpiar: limpiar.toString() ? `/ingenieria/productos-genericos?${limpiar}` : '/ingenieria/productos-genericos',
+    paginacion: paginar(pagina, paginas, q, extra),
+    claseCuerpo: 'lista-fit',
+  });
+}));
+
+function leerCantidad(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return null;
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
+  if (!Number.isFinite(n) || n <= 0 || n > 1e6) return null;
+  return Math.round(n * 1000) / 1000;
+}
+
+async function genericosPorId() {
+  await asegurarGenericosIniciales();
+  const genericos = await ProductoGenerico.find({}).select('productoId nombre').lean();
+  return {
+    ids: new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean)),
+    nombres: new Map(genericos.map((item) => [fold(item.nombre), item.nombre])),
+  };
+}
+
+function esLineaGenerica(linea, ids, nombres) {
+  if (!linea || linea.tipo) return false;
+  const id = Number(linea.productoId);
+  return ids.has(id) || nombres.has(fold(linea.producto));
+}
+
+function ultimoEstado(orden) {
+  const lista = (orden && orden.estadosProduccion) || [];
+  return lista.slice().sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0))[0] || null;
+}
+
+async function presentarLineas(lineas) {
+  const ids = [...new Set(lineas.map((linea) => Number(linea.ordenOdooId)).filter(Boolean))];
+  const ordenes = ids.length
+    ? await OrdenManufactura.find({ odooId: { $in: ids } })
+      .select('odooId referencia fechaEstimadaInicio fechaEstimada estadosProduccion')
+      .lean()
+    : [];
+  const porId = new Map(ordenes.map((orden) => [orden.odooId, orden]));
+  return lineas.map((linea) => {
+    const orden = linea.ordenOdooId ? porId.get(Number(linea.ordenOdooId)) : null;
+    const estado = ultimoEstado(orden);
+    return {
+      productoId: linea.productoId,
+      nombre: linea.nombre || '',
+      cantidad: linea.cantidad,
+      cantidadTexto: formatCantidad(linea.cantidad),
+      descripcion: linea.descripcion || '',
+      autorNombre: linea.autorNombre || '',
+      autorAvatar: linea.autorAvatar || '',
+      ordenOdooId: orden ? orden.odooId : null,
+      ordenMongoId: orden ? String(orden._id) : '',
+      referencia: orden ? orden.referencia || '' : '',
+      inicioTexto: orden && orden.fechaEstimadaInicio ? formatDia(orden.fechaEstimadaInicio) : '',
+      finTexto: orden && orden.fechaEstimada ? formatDia(orden.fechaEstimada) : '',
+      estadoEtiqueta: estado ? (ESTADOS_MO[estado.estado] || estado.estado) : '',
+      estadoClase: estado ? estado.estado : '',
+    };
+  });
+}
+
+async function itemGenerico(ventaId, lineaId) {
+  const orden = await OrdenVenta.findOne({ odooId: ventaId, estado: 'sale' })
+    .select('odooId numero cliente titulo fecha entrega equipo lineas')
+    .lean();
+  if (!orden) return null;
+  const { ids, nombres } = await genericosPorId();
+  const linea = (orden.lineas || []).find((item) => Number(item.id) === lineaId && esLineaGenerica(item, ids, nombres));
+  if (!linea) return null;
+  const despiece = await DespieceGenerico.findOne({ ventaId, lineaId }).lean();
+  return {
+    ventaId: orden.odooId,
+    lineaId,
+    numero: orden.numero || '',
+    cliente: orden.cliente || '',
+    titulo: orden.titulo || '',
+    fecha: orden.fecha || null,
+    entrega: orden.entrega || null,
+    equipo: Boolean(orden.equipo),
+    fechaTexto: formatDia(orden.fecha),
+    producto: linea.producto || '',
+    descripcion: linea.detalle || '',
+    lineas: await presentarLineas(despiece && despiece.lineas || []),
+    guardadas: despiece && despiece.lineas || [],
+  };
+}
+
+async function guardarDespiece(item, body, usuario) {
+  const ids = [].concat(body.productoId || []);
+  const cantidades = [].concat(body.cantidad || []);
+  const descripciones = [].concat(body.descripcion || []);
+  const pedidas = [];
+  const vistos = new Set();
+  for (let i = 0; i < ids.length; i += 1) {
+    const productoId = Number(ids[i]);
+    if (!productoId) continue;
+    if (vistos.has(productoId)) throw new Error('Un producto está repetido en la lista.');
+    vistos.add(productoId);
+    const cantidad = leerCantidad(cantidades[i]);
+    if (cantidad == null) throw new Error('Indicá la cantidad de cada producto.');
+    pedidas.push({
+      productoId,
+      cantidad,
+      descripcion: String(descripciones[i] || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+    });
+  }
+  const productos = pedidas.length
+    ? await ProductoStock.find({
+      odooId: { $in: pedidas.map((linea) => linea.productoId) },
+      activo: { $ne: false },
+    }).select('odooId nombre').lean()
+    : [];
+  const porProducto = new Map(productos.map((producto) => [producto.odooId, producto]));
+  const anteriores = new Map((item.guardadas || []).map((linea) => [Number(linea.productoId), linea]));
+  const vivas = new Set(item.lineas.filter((linea) => linea.ordenOdooId).map((linea) => Number(linea.productoId)));
+  const pedidasIds = new Set(pedidas.map((linea) => linea.productoId));
+  for (const id of vivas) {
+    if (!pedidasIds.has(id)) throw new Error('No se puede quitar un producto que ya tiene orden de manufactura. Primero hay que borrar esa orden.');
+  }
+  const persistir = (lineas) => DespieceGenerico.updateOne(
+    { ventaId: item.ventaId, lineaId: item.lineaId },
+    { $set: { ventaId: item.ventaId, lineaId: item.lineaId, lineas } },
+    { upsert: true }
+  );
+  const resultado = [];
+  try {
+    for (const pedida of pedidas) {
+      const producto = porProducto.get(pedida.productoId);
+      if (!producto) throw new Error('Ese producto no está en el catálogo.');
+      const previa = anteriores.get(pedida.productoId);
+      const viva = vivas.has(pedida.productoId);
+      const linea = {
+        productoId: pedida.productoId,
+        nombre: producto.nombre,
+        cantidad: pedida.cantidad,
+        descripcion: pedida.descripcion,
+        autorId: previa && previa.autorId ? previa.autorId : (usuario && usuario.id) || null,
+        autorNombre: previa && previa.autorNombre ? previa.autorNombre : (usuario && usuario.nombre) || '',
+        autorAvatar: previa && previa.autorAvatar ? previa.autorAvatar : (usuario && usuario.avatar) || '',
+        ordenOdooId: viva ? previa.ordenOdooId : null,
+      };
+      if (!viva) {
+        const textoProducto = pedida.descripcion ? `${producto.nombre}-${pedida.descripcion}` : producto.nombre;
+        const creada = await crearOrdenFabricacion({
+          productoId: pedida.productoId,
+          cantidad: pedida.cantidad,
+          origen: item.numero,
+          equipo: item.equipo,
+          productoTexto: textoProducto,
+          cliente: item.cliente,
+          titulo: item.titulo,
+          fechaVenta: item.fecha,
+          fechaEntrega: item.entrega,
+        });
+        linea.ordenOdooId = creada.odooId;
+      }
+      resultado.push(linea);
+    }
+    await persistir(resultado);
+  } catch (err) {
+    const hechas = new Set(resultado.map((linea) => linea.productoId));
+    const resto = (item.guardadas || []).filter((linea) => !hechas.has(Number(linea.productoId)));
+    if (resultado.length || resto.length) await persistir(resultado.concat(resto));
+    throw err;
+  }
+}
+
+router.get('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.ventaId);
+  const lineaId = Number(req.params.lineaId);
+  const item = ventaId && lineaId ? await itemGenerico(ventaId, lineaId) : null;
+  if (!item) {
+    avisar(req, 'error', 'Ese ítem genérico no está en una orden de venta aprobada.');
+    return res.redirect('/ingenieria/productos-genericos');
+  }
+  return res.render('ingenieria-generico', {
+    title: item.numero || 'Producto genérico',
+    seccion: 'ingenieria',
+    item,
+  });
+}));
+
+router.post('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.ventaId);
+  const lineaId = Number(req.params.lineaId);
+  const volver = `/ingenieria/productos-genericos/${ventaId}/${lineaId}`;
+  const item = ventaId && lineaId ? await itemGenerico(ventaId, lineaId) : null;
+  if (!item) {
+    avisar(req, 'error', 'Ese ítem genérico no está en una orden de venta aprobada.');
+    return res.redirect('/ingenieria/productos-genericos');
+  }
+  try {
+    await guardarDespiece(item, req.body || {}, req.session.user);
+    avisar(req, 'ok', 'Se guardaron los productos y sus órdenes de manufactura.');
+    if ((req.get('Accept') || '').includes('application/json')) return res.json({ ok: true });
+  } catch (err) {
+    const mensaje = err.message || 'No se pudieron guardar los productos.';
+    if ((req.get('Accept') || '').includes('application/json')) return res.status(400).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+  }
+  return res.redirect(volver);
+}));
 
 router.get('/ingenieria', requireSeccion('ingenieria'), (req, res) => {
   res.render('seccion', { title: 'Ingeniería', seccion: 'ingenieria' });
