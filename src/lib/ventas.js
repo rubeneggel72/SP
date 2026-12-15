@@ -672,6 +672,28 @@ async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioText
   await ejecutar(uid, 'sale.order.line', 'create', [[valores]]);
 }
 
+function marcaDeLinea({ verFap, verStk, verRv, opdf, guardada }) {
+  const op = opdf === 'stk' || opdf === 'rv' ? opdf : 'fap';
+  const pedida = guardada
+    ? { fap: Boolean(guardada.fap), stk: Boolean(guardada.stk), rv: Boolean(guardada.rv) }
+    : { fap: op === 'fap', stk: op === 'stk', rv: op === 'rv' };
+  const ver = { fap: Boolean(verFap), stk: Boolean(verStk), rv: Boolean(verRv) };
+  const visibles = ['fap', 'stk', 'rv'].filter((marca) => pedida[marca] && ver[marca]);
+  const elegida = (visibles.includes(op) ? op : visibles[0])
+    || (ver.fap && op === 'fap' ? 'fap' : '')
+    || (ver.stk && op === 'stk' ? 'stk' : '')
+    || (ver.rv && op === 'rv' ? 'rv' : '')
+    || (ver.fap ? 'fap' : ver.stk ? 'stk' : ver.rv ? 'rv' : '');
+  return {
+    verFap: ver.fap,
+    verStk: ver.stk,
+    verRv: ver.rv,
+    marcaFap: elegida === 'fap',
+    marcaStk: elegida === 'stk',
+    marcaRv: elegida === 'rv',
+  };
+}
+
 async function guardarMarcasLinea(id, body) {
   const orden = await OrdenVenta.findOne({ odooId: id }).select('lineas marcasLinea').lean();
   if (!orden) return;
@@ -846,4 +868,5 @@ module.exports = {
   accionOrden,
   buscarClientes,
   buscarProductos,
+  marcaDeLinea,
 };

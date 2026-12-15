@@ -16,6 +16,7 @@ const {
   accionOrden,
   buscarClientes,
   buscarProductos,
+  marcaDeLinea,
 } = require('../lib/ventas');
 const { resumenMovimientos, fabricacionAbierta } = require('../lib/stock');
 const ProductoStock = require('../models/ProductoStock');
@@ -490,26 +491,21 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     linea.enFabricacion = idProducto ? (abierta ? abierta.total : 0) : null;
     linea.ofs = abierta ? abierta.ordenes : [];
     linea.importacion = Boolean(local && local.importacion);
-    linea.verFap = Boolean(local && local.fap !== false);
-    linea.verStk = Boolean(local && local.stk !== false);
-    linea.verRv = Boolean(local && local.rv !== false);
-    const opdf = local && (local.opdf === 'stk' || local.opdf === 'rv') ? local.opdf : 'fap';
-    const guardada = marcas.get(Number(linea.id));
-    const marcasLinea = guardada
-      ? { fap: Boolean(guardada.fap), stk: Boolean(guardada.stk), rv: Boolean(guardada.rv) }
-      : { fap: opdf === 'fap', stk: opdf === 'stk', rv: opdf === 'rv' };
-    const visibles = ['fap', 'stk', 'rv'].filter((marca) => marcasLinea[marca] && (
-      (marca === 'fap' && linea.verFap) || (marca === 'stk' && linea.verStk) || (marca === 'rv' && linea.verRv)
-    ));
-    const elegida = (visibles.includes(opdf) ? opdf : visibles[0])
-      || (linea.verFap && opdf === 'fap' ? 'fap' : '')
-      || (linea.verStk && opdf === 'stk' ? 'stk' : '')
-      || (linea.verRv && opdf === 'rv' ? 'rv' : '')
-      || (linea.verFap ? 'fap' : linea.verStk ? 'stk' : linea.verRv ? 'rv' : '');
-    linea.marcaFap = elegida === 'fap';
-    linea.marcaStk = elegida === 'stk';
-    linea.marcaRv = elegida === 'rv';
     linea.generico = esGenerico(linea);
+    const opdf = local && (local.opdf === 'stk' || local.opdf === 'rv') ? local.opdf : 'fap';
+    const marca = marcaDeLinea({
+      verFap: linea.generico ? false : Boolean(local && local.fap !== false),
+      verStk: linea.generico ? false : Boolean(local && local.stk !== false),
+      verRv: linea.generico ? false : Boolean(local && local.rv !== false),
+      opdf,
+      guardada: marcas.get(Number(linea.id)),
+    });
+    linea.verFap = marca.verFap;
+    linea.verStk = marca.verStk;
+    linea.verRv = marca.verRv;
+    linea.marcaFap = marca.marcaFap;
+    linea.marcaStk = marca.marcaStk;
+    linea.marcaRv = marca.marcaRv;
     linea.despiece = linea.generico ? (despieces.get(Number(linea.id)) || []) : [];
     linea.forzada = linea.importacion ? (porLinea.get(linea.id) || null) : null;
   });

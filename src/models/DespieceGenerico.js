@@ -10,6 +10,7 @@ const lineaSchema = new mongoose.Schema(
     autorNombre: { type: String, default: '' },
     autorAvatar: { type: String, default: '' },
     ordenOdooId: { type: Number, default: null },
+    marca: { type: String, enum: ['', 'fap', 'stk', 'rv'], default: '' },
   },
   { _id: false }
 );

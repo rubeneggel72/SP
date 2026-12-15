@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1><%= titulo %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'operación' : 'operaciones' %><% if (q) { %> para «<%= q %>»<% } %>. Quedan guardadas en Sputnik y sincronizadas con Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'operación' : 'operaciones' %><% if (q) { %> para «<%= q %>»<% } %>. Quedan guardadas en Sputnik y sincronizadas con Odoo. Doble clic abre la <%= tipo === 'outgoing' ? 'entrega' : 'recepción' %>.</p>
   </div>
   <div class="acciones-top">
     <a class="primario" href="<%= base %>/nueva"><%= tipo === 'outgoing' ? 'Nueva entrega' : 'Nueva recepción' %></a>
@@ -44,7 +44,7 @@
           <tr><td colspan="6" class="vacio">No hay operaciones para mostrar.</td></tr>
         <% } %>
         <% operaciones.forEach(function (operacion, i) { %>
-          <tr class="<%= i % 2 ? 'banda' : '' %>">
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="<%= base %>/<%= operacion.odooId %>" title="Doble clic para abrir">
             <td><a href="<%= base %>/<%= operacion.odooId %>"><%= operacion.numero %></a></td>
             <td><%= operacion.contacto %></td>
             <td><%= operacion.almacen %></td>
@@ -58,4 +58,5 @@
   </div>
   <%- include('partials/paginacion') %>
 </section>
+<script src="/js/lista.js"></script>
 <%- include('partials/footer') %>

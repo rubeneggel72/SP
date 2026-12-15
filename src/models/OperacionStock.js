@@ -2,10 +2,14 @@ const mongoose = require('mongoose');
 
 const lineaSchema = new mongoose.Schema(
   {
+    moveId: { type: Number, default: null },
     productoId: { type: Number, default: null },
     codigo: { type: String, default: '' },
     producto: { type: String, default: '' },
+    pedido: { type: Number, default: 0 },
+    recibida: { type: Number, default: 0 },
     cantidad: { type: Number, default: 0 },
+    unidad: { type: String, default: '' },
   },
   { _id: false }
 );

@@ -137,6 +137,8 @@ html[data-tema="oscuro"] .mark { background: transparent; }
 .anido::after { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: 12px; }
 .anido > .submenu { top: -6px; left: calc(100% + 6px); margin-top: 0; }
 .anido:hover > .submenu, .anido:focus-within > .submenu { display: grid; }
+.anido:hover > .sin-destino, .anido:focus-within > .sin-destino,
+.submenu .sin-destino.activo { background: var(--header); color: var(--ink); }
 .submenu form { margin: 0; }
 .top nav .submenu a, .top nav .submenu button {
   display: block;
@@ -592,11 +594,17 @@ input:focus, select:focus, textarea:focus {
 .usos-producto { margin-top: 16px; }
 .fila-generico { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fila-generico form { margin: 0; }
-.despiece-generico .agregar-generico-busca { max-width: 520px; margin: 8px 8px 0; }
+.despiece-generico .agregar-generico-busca {
+  max-width: 520px;
+  margin: 8px 8px 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--borde-tabla);
+}
 .despiece-generico .linea-num { width: 88px; text-align: right; }
 .despiece-generico .linea-desc { width: 100%; min-width: 140px; }
 .despiece-generico .despiece-guardar { margin: 12px 8px 4px; }
-.despiece-generico table { min-width: 1180px; }
+.despiece-generico table { min-width: 1340px; }
+.despiece-generico td.col-marca input:disabled { opacity: 1; }
 .despiece-generico td.centro, .despiece-generico th.centro { text-align: center; }
 .luz-equipo {
   display: inline-block;
@@ -1407,6 +1415,21 @@ button.x:hover { color: #6d1f1f; }
   color: var(--muted);
 }
 .datos-orden dd { margin: 4px 0 0; }
+form.eliminar-orden { margin-top: 16px; }
+form.agregar-material-odoo {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 10px 12px;
+}
+form.agregar-material-odoo .busca { flex: 1; min-width: 220px; margin: 0; }
+form.agregar-material-odoo .cant-material { width: 110px; margin: 0; }
+form.agregar-material-odoo .cant-material input { width: 100%; text-align: right; }
+.materiales-odoo form.cant-material-odoo { margin: 0; }
+.materiales-odoo input.linea-num { width: 88px; text-align: right; }
+form.recepcion-cantidades input.linea-num { width: 110px; text-align: right; }
+.materiales-odoo input.linea-num:disabled { opacity: 0.7; }
 .tabla-panel > .datos-orden { margin: 12px 10px 8px; }
 .tabla-panel h2 { margin: 12px 10px 0; }
 .estado-form {
@@ -2513,6 +2536,7 @@ html[data-tema="oscuro"] .bienvenida-rol { background: #fff; }
   cursor: pointer;
 }
 .bienvenida-sub .sin-destino { cursor: default; }
+.bienvenida-sub a.anidado { padding-left: 14px; }
 .bienvenida-bloque > a:hover,
 .bienvenida-sub a:hover,
 .bienvenida-sub button:hover { color: var(--logo); }

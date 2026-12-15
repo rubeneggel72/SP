@@ -114,6 +114,24 @@ function elegirTipo(tipos, codigo, nombrePreferido) {
   return preferido || delCodigo[0] || null;
 }
 
+function lineaDeMove(move) {
+  const producto = texto(move.product_id);
+  const codigo = producto.match(/^\[([^\]]+)\]/)?.[1] || '';
+  const pedido = Math.round((Number(move.product_uom_qty) || 0) * 1000) / 1000;
+  const procesada = Math.round((Number(move.quantity) || 0) * 1000) / 1000;
+  const recibida = move.state === 'done' ? procesada : 0;
+  return {
+    moveId: Number(move.id) || null,
+    productoId: idDe(move.product_id),
+    codigo,
+    producto: codigo ? producto.replace(/^\[[^\]]+\]\s*/, '') : producto,
+    pedido,
+    recibida,
+    cantidad: move.state === 'done' ? recibida : pedido,
+    unidad: texto(move.product_uom) || '',
+  };
+}
+
 async function sincronizarStock() {
   const uid = await sesion();
   const almacenes = await leerTodo(uid, 'stock.warehouse', [], ['name', 'code']);
@@ -210,7 +228,7 @@ async function sincronizarStock() {
             activo: producto.active !== false,
             texto: fold([codigo, nombre, categoria, barcode].join(' ')),
           },
-          $setOnInsert: { fap: opdfInicial(nombre) !== 'stk', stk: true, rv: true, opdf: opdfInicial(nombre) },
+          $setOnInsert: { fap: false, stk: true, rv: true, opdf: opdfInicial(nombre) },
         },
         upsert: true,
       },
@@ -225,19 +243,12 @@ async function sincronizarStock() {
   for (let i = 0; i < idsOperacion.length; i += 200) {
     const lote = idsOperacion.slice(i, i + 200);
     const moves = await leerTodo(uid, 'stock.move', [['picking_id', 'in', lote], ['state', '!=', 'cancel']], [
-      'picking_id', 'product_id', 'product_uom_qty', 'quantity',
+      'picking_id', 'product_id', 'product_uom_qty', 'quantity', 'state', 'product_uom',
     ]);
     moves.forEach((move) => {
       const pickingId = idDe(move.picking_id);
       if (!lineasPorPicking.has(pickingId)) lineasPorPicking.set(pickingId, []);
-      const producto = texto(move.product_id);
-      const codigo = producto.match(/^\[([^\]]+)\]/)?.[1] || '';
-      lineasPorPicking.get(pickingId).push({
-        productoId: idDe(move.product_id),
-        codigo,
-        producto: codigo ? producto.replace(/^\[[^\]]+\]\s*/, '') : producto,
-        cantidad: Number(move.quantity) || Number(move.product_uom_qty) || 0,
-      });
+      lineasPorPicking.get(pickingId).push(lineaDeMove(move));
     });
   }
 
@@ -314,7 +325,7 @@ async function buscarProductos(q) {
   return ProductoStock.find(filtro)
     .sort({ codigo: 1, nombre: 1 })
     .limit(12)
-    .select('odooId codigo nombre unidad unidadId existencia')
+    .select('odooId codigo nombre unidad unidadId existencia fap stk rv opdf')
     .lean();
 }
 
@@ -451,6 +462,288 @@ async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas }) {
   }
 
   return { id: pickingId, numero, aviso };
+}
+
+async function cerrarAsistente(uid, resultado) {
+  let actual = resultado;
+  for (let i = 0; i < 3; i += 1) {
+    if (!actual || typeof actual !== 'object' || !actual.res_model || !actual.res_id) return actual;
+    const modelo = actual.res_model;
+    if (modelo !== 'stock.backorder.confirmation' && modelo !== 'stock.immediate.transfer') return actual;
+    actual = await ejecutar(uid, modelo, 'process', [[actual.res_id]], { context: IDIOMA });
+  }
+  return actual;
+}
+
+async function guardarRecepcionLocal(uid, pickingId) {
+  const [picking] = await ejecutar(uid, 'stock.picking', 'read', [[pickingId]], {
+    fields: ['name', 'partner_id', 'picking_type_id', 'picking_type_code', 'state', 'origin', 'scheduled_date', 'date_done'],
+    context: IDIOMA,
+  });
+  if (!picking) return null;
+  const codigo = texto(picking.picking_type_code);
+  if (codigo !== 'incoming' && codigo !== 'outgoing') return null;
+  const moves = await leerTodo(uid, 'stock.move', [['picking_id', '=', pickingId], ['state', '!=', 'cancel']], [
+    'product_id', 'product_uom_qty', 'quantity', 'state', 'product_uom',
+  ]);
+  const previa = await OperacionStock.findOne({ odooId: pickingId }).select('almacenId almacen').lean();
+  let almacenId = previa ? previa.almacenId : null;
+  let almacen = previa ? previa.almacen : '';
+  if (!almacenId) {
+    const tipoId = idDe(picking.picking_type_id);
+    if (tipoId) {
+      const [tipo] = await ejecutar(uid, 'stock.picking.type', 'read', [[tipoId]], {
+        fields: ['warehouse_id'],
+        context: IDIOMA,
+      });
+      almacenId = idDe(tipo && tipo.warehouse_id);
+      if (almacenId) {
+        const deposito = await Almacen.findOne({ odooId: almacenId }).select('codigo nombre').lean();
+        almacen = deposito ? (deposito.codigo || deposito.nombre || '') : '';
+      }
+    }
+  }
+  const numero = texto(picking.name);
+  const contacto = texto(picking.partner_id);
+  const origen = texto(picking.origin);
+  const doc = {
+    tipo: codigo,
+    numero,
+    contacto,
+    contactoId: idDe(picking.partner_id),
+    almacenId,
+    almacen,
+    origen,
+    estado: texto(picking.state),
+    fecha: texto(picking.date_done) || texto(picking.scheduled_date),
+    lineas: moves.map(lineaDeMove),
+    activo: true,
+    texto: fold([numero, contacto, origen, almacen].join(' ')),
+  };
+  await OperacionStock.updateOne({ odooId: pickingId }, { $set: doc }, { upsert: true });
+  return OperacionStock.findOne({ odooId: pickingId }).lean();
+}
+
+async function actualizarExistencia(productoIds) {
+  const ids = [...new Set((productoIds || []).map((id) => Number(id)).filter(Boolean))];
+  if (!ids.length) return;
+  const uid = await sesion();
+  const quants = await leerTodo(uid, 'stock.quant', [
+    ['product_id', 'in', ids],
+    ['location_id.usage', '=', 'internal'],
+  ], ['product_id', 'location_id', 'quantity']);
+  const ubicacionesId = [...new Set(quants.map((quant) => idDe(quant.location_id)).filter(Boolean))];
+  const ubicaciones = ubicacionesId.length
+    ? await leerTodo(uid, 'stock.location', [['id', 'in', ubicacionesId]], ['warehouse_id'])
+    : [];
+  const almacenDeUbicacion = new Map();
+  ubicaciones.forEach((ubicacion) => {
+    const almacenId = idDe(ubicacion.warehouse_id);
+    if (almacenId) almacenDeUbicacion.set(ubicacion.id, almacenId);
+  });
+  const almacenesLocal = await Almacen.find({}).select('odooId codigo nombre').lean();
+  const porAlmacen = new Map(almacenesLocal.map((almacen) => [almacen.odooId, almacen]));
+  const basesPorProducto = new Map(ids.map((id) => [id, new Map()]));
+  quants.forEach((quant) => {
+    const productoId = idDe(quant.product_id);
+    const almacenId = almacenDeUbicacion.get(idDe(quant.location_id));
+    if (!productoId || !almacenId || !basesPorProducto.has(productoId)) return;
+    const bases = basesPorProducto.get(productoId);
+    bases.set(almacenId, (bases.get(almacenId) || 0) + (Number(quant.quantity) || 0));
+  });
+  const ops = [...basesPorProducto.entries()].map(([productoId, basesMap]) => {
+    const bases = [...basesMap.entries()].map(([almacenId, cantidadBase]) => ({
+      almacenId,
+      almacen: (porAlmacen.get(almacenId) || {}).codigo || (porAlmacen.get(almacenId) || {}).nombre || '',
+      cantidad: cantidadBase,
+    }));
+    const existencia = bases.reduce((suma, base) => suma + base.cantidad, 0);
+    return {
+      updateOne: {
+        filter: { odooId: productoId },
+        update: { $set: { bases, existencia } },
+      },
+    };
+  });
+  if (ops.length) await guardarLote(ProductoStock, ops);
+}
+
+async function reflejarRecepcion(pickingId) {
+  const uid = await sesion();
+  const ids = [Number(pickingId)].filter(Boolean);
+  for (const campo of ['backorder_id', 'return_id']) {
+    try {
+      const relacionados = await ejecutar(uid, 'stock.picking', 'search_read', [[[campo, '=', ids[0]]]], {
+        fields: ['id'],
+        context: IDIOMA,
+      });
+      (relacionados || []).forEach((fila) => ids.push(Number(fila.id)));
+    } catch (err) { /* el campo puede no estar en esta versión de Odoo */ }
+  }
+  const docs = [];
+  for (const id of [...new Set(ids)]) {
+    const doc = await guardarRecepcionLocal(uid, id);
+    if (doc) docs.push(doc);
+  }
+  const productos = docs.flatMap((doc) => (doc.lineas || []).map((linea) => linea.productoId));
+  await actualizarExistencia(productos);
+  return docs.find((doc) => doc.odooId === ids[0]) || null;
+}
+
+function pedidasDe(body) {
+  const ids = [].concat((body && body.moveId) || []);
+  const cantidades = [].concat((body && body.cantidad) || []);
+  const pedidas = {};
+  ids.forEach((id, i) => {
+    const moveId = Number(id);
+    if (!moveId) return;
+    const qty = numeroLista(cantidades[i]);
+    if (qty == null) throw new Error('La cantidad no es válida.');
+    pedidas[moveId] = qty;
+  });
+  if (!Object.keys(pedidas).length) throw new Error('Esta operación no tiene líneas para modificar.');
+  return pedidas;
+}
+
+function textosOperacion(codigo) {
+  const entrega = codigo === 'outgoing';
+  return {
+    falta: entrega ? 'La entrega no existe.' : 'La recepción no existe.',
+    cerrada: entrega ? 'Esta entrega ya no se puede aceptar.' : 'Esta recepción ya no se puede aceptar.',
+    cantidad: entrega ? 'Indicá la cantidad entregada.' : 'Indicá la cantidad recibida.',
+    tope: entrega ? 'La cantidad entregada no puede superar lo pedido.' : 'La cantidad recibida no puede superar lo pedido.',
+    hecha: entrega ? 'Solo se puede devolver una entrega hecha.' : 'Solo se puede devolver una recepción hecha.',
+    devuelve: entrega ? 'No se puede devolver más de lo entregado.' : 'No se puede devolver más de lo recibido.',
+  };
+}
+
+async function aceptarOperacion(pickingId, body, codigo) {
+  const textos = textosOperacion(codigo);
+  const pedidas = pedidasDe(body);
+  const id = Number(pickingId);
+  if (!id) throw new Error(textos.falta);
+  const uid = await sesion();
+  const [picking] = await ejecutar(uid, 'stock.picking', 'read', [[id]], {
+    fields: ['state', 'picking_type_code'],
+    context: IDIOMA,
+  });
+  if (!picking || picking.picking_type_code !== codigo) throw new Error(textos.falta);
+  if (picking.state === 'done' || picking.state === 'cancel') throw new Error(textos.cerrada);
+  if (picking.state === 'draft') {
+    await ejecutar(uid, 'stock.picking', 'action_confirm', [[id]], { context: IDIOMA });
+  }
+  const moves = await leerTodo(uid, 'stock.move', [['picking_id', '=', id], ['state', '!=', 'cancel']], [
+    'product_uom_qty', 'state',
+  ]);
+  let alguna = false;
+  for (const move of moves) {
+    if (!Object.prototype.hasOwnProperty.call(pedidas, move.id)) continue;
+    const qty = pedidas[move.id];
+    const tope = Number(move.product_uom_qty) || 0;
+    if (qty == null || qty < 0) throw new Error(textos.cantidad);
+    if (qty - tope > 0.0001) throw new Error(textos.tope);
+    if (qty > 0.0001) alguna = true;
+    await ejecutar(uid, 'stock.move', 'write', [[move.id], {
+      quantity: qty,
+      picked: qty > 0.0001,
+    }], { context: IDIOMA });
+  }
+  if (!alguna) throw new Error(textos.cantidad);
+  const resultado = await ejecutar(uid, 'stock.picking', 'button_validate', [[id]], { context: IDIOMA });
+  await cerrarAsistente(uid, resultado);
+  return reflejarRecepcion(id);
+}
+
+async function devolverOperacion(pickingId, body, codigo) {
+  const textos = textosOperacion(codigo);
+  const pedidas = pedidasDe(body);
+  const id = Number(pickingId);
+  if (!id) throw new Error(textos.falta);
+  const uid = await sesion();
+  const [picking] = await ejecutar(uid, 'stock.picking', 'read', [[id]], {
+    fields: ['state', 'picking_type_code'],
+    context: IDIOMA,
+  });
+  if (!picking || picking.picking_type_code !== codigo) throw new Error(textos.falta);
+  if (picking.state !== 'done') throw new Error(textos.hecha);
+  const moves = await leerTodo(uid, 'stock.move', [['picking_id', '=', id], ['state', '=', 'done']], [
+    'product_id', 'quantity',
+  ]);
+  const lineas = [];
+  for (const move of moves) {
+    if (!Object.prototype.hasOwnProperty.call(pedidas, move.id)) continue;
+    const qty = pedidas[move.id];
+    const tope = Number(move.quantity) || 0;
+    if (qty == null || qty < 0) throw new Error('Indicá la cantidad a devolver.');
+    if (qty - tope > 0.0001) throw new Error(textos.devuelve);
+    if (qty <= 0.0001) continue;
+    lineas.push([0, 0, {
+      product_id: idDe(move.product_id),
+      move_id: move.id,
+      quantity: qty,
+    }]);
+  }
+  if (!lineas.length) throw new Error('Indicá la cantidad a devolver.');
+  const contexto = { ...IDIOMA, active_id: id, active_ids: [id], active_model: 'stock.picking' };
+  const wizardId = idCreado(await ejecutar(uid, 'stock.return.picking', 'create', [{
+    picking_id: id,
+    product_return_moves: lineas,
+  }], { context: contexto }));
+  if (!wizardId) throw new Error('No se pudo armar la devolución.');
+  let accion;
+  try {
+    accion = await ejecutar(uid, 'stock.return.picking', 'action_create_returns', [[wizardId]], { context: contexto });
+  } catch (err) {
+    accion = await ejecutar(uid, 'stock.return.picking', 'create_returns', [[wizardId]], { context: contexto });
+  }
+  const nuevoId = Number(accion && accion.res_id) || null;
+  if (nuevoId) {
+    const [nuevo] = await ejecutar(uid, 'stock.picking', 'read', [[nuevoId]], { fields: ['state'], context: IDIOMA });
+    if (nuevo && nuevo.state !== 'done' && nuevo.state !== 'cancel') {
+      const validado = await ejecutar(uid, 'stock.picking', 'button_validate', [[nuevoId]], { context: IDIOMA });
+      await cerrarAsistente(uid, validado);
+    }
+  }
+  return reflejarRecepcion(id);
+}
+
+function aceptarRecepcion(pickingId, body) {
+  return aceptarOperacion(pickingId, body, 'incoming');
+}
+
+function devolverRecepcion(pickingId, body) {
+  return devolverOperacion(pickingId, body, 'incoming');
+}
+
+function aceptarEntrega(pickingId, body) {
+  return aceptarOperacion(pickingId, body, 'outgoing');
+}
+
+function devolverEntrega(pickingId, body) {
+  return devolverOperacion(pickingId, body, 'outgoing');
+}
+
+async function prepararOperacion(pickingId, tipo) {
+  const id = Number(pickingId);
+  if (!id) return null;
+  try {
+    const doc = await reflejarRecepcion(id);
+    if (doc && doc.tipo !== tipo) return null;
+    return doc;
+  } catch (err) {
+    const local = await OperacionStock.findOne({ odooId: id, tipo, activo: { $ne: false } }).lean();
+    if (!local) throw err;
+    local.odooError = err.message || 'No se pudieron leer las cantidades en Odoo.';
+    return local;
+  }
+}
+
+function prepararRecepcion(pickingId) {
+  return prepararOperacion(pickingId, 'incoming');
+}
+
+function prepararEntrega(pickingId) {
+  return prepararOperacion(pickingId, 'outgoing');
 }
 
 function datosProducto(body) {
@@ -597,7 +890,7 @@ async function reflejarProducto(ficha) {
         activo: true,
         texto: fold([ficha.codigo, ficha.nombre, ficha.categoria, ficha.barcode].join(' ')),
       },
-      $setOnInsert: { existencia: 0, bases: [], fap: opdfInicial(ficha.nombre) !== 'stk', stk: true, rv: true, opdf: opdfInicial(ficha.nombre) },
+      $setOnInsert: { existencia: 0, bases: [], fap: false, stk: true, rv: true, opdf: opdfInicial(ficha.nombre) },
     },
     { upsert: true }
   );
@@ -1224,6 +1517,12 @@ module.exports = {
   buscarProductos,
   buscarContactos,
   crearOperacion,
+  prepararRecepcion,
+  aceptarRecepcion,
+  devolverRecepcion,
+  prepararEntrega,
+  aceptarEntrega,
+  devolverEntrega,
   opcionesProducto,
   leerFichaProducto,
   guardarProducto,

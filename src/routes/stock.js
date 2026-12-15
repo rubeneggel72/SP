@@ -1,5 +1,6 @@
 const express = require('express');
 const { requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
+const { veSeccion } = require('../lib/navVisibilidad');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
@@ -12,6 +13,12 @@ const {
   buscarProductos,
   buscarContactos,
   crearOperacion,
+  prepararRecepcion,
+  aceptarRecepcion,
+  devolverRecepcion,
+  prepararEntrega,
+  aceptarEntrega,
+  devolverEntrega,
   opcionesProducto,
   leerFichaProducto,
   guardarProducto,
@@ -33,6 +40,7 @@ const { formatPrecio } = require('../lib/format');
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
+const verExpedicion = requireAlgunaSeccion(['expedicion', 'stock']);
 const verProducto = requireAlgunaSeccion(['stock', 'compras', 'ingenieria', 'manufactura', 'produccion', 'ventas', 'ordenesVenta', 'preeditor', 'crm']);
 const POR_PAGINA = 40;
 
@@ -67,7 +75,7 @@ async function listarOperaciones(req, res, tipo) {
   const titulo = tipo === 'outgoing' ? 'Entregas' : 'Recepciones';
   res.render(tipo === 'outgoing' ? 'stock-operaciones' : 'stock-operaciones', {
     title: titulo,
-    seccion: 'stock',
+    seccion: tipo === 'outgoing' ? 'expedicion' : 'stock',
     titulo,
     tipo,
     operaciones,
@@ -104,6 +112,10 @@ router.get('/stock/productos/buscar', verProducto, asyncRoute(async (req, res) =
     nombre: producto.nombre,
     unidad: producto.unidad,
     unidadId: producto.unidadId,
+    fap: producto.fap !== false,
+    stk: producto.stk !== false,
+    rv: producto.rv !== false,
+    opdf: producto.opdf === 'stk' || producto.opdf === 'rv' ? producto.opdf : 'fap',
   })));
 }));
 
@@ -300,11 +312,11 @@ router.post('/stock/recepciones', verStock, asyncRoute(async (req, res) => {
   res.redirect('/stock/recepciones');
 }));
 
-router.get('/stock/entregas/nueva', verStock, asyncRoute(async (req, res) => {
+router.get('/stock/entregas/nueva', verExpedicion, asyncRoute(async (req, res) => {
   await asegurarStock();
   res.render('stock-nueva', {
     title: 'Nueva entrega',
-    seccion: 'stock',
+    seccion: 'expedicion',
     titulo: 'Nueva entrega',
     tipo: 'outgoing',
     accion: '/stock/entregas',
@@ -313,7 +325,7 @@ router.get('/stock/entregas/nueva', verStock, asyncRoute(async (req, res) => {
   });
 }));
 
-router.post('/stock/entregas', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/entregas', verExpedicion, asyncRoute(async (req, res) => {
   try {
     const resultado = await crearOperacion({
       tipo: 'outgoing',
@@ -332,19 +344,78 @@ router.post('/stock/entregas', verStock, asyncRoute(async (req, res) => {
   res.redirect('/stock/entregas');
 }));
 
-router.get('/stock/recepciones', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'incoming')));
-router.get('/stock/entregas', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'outgoing')));
+router.post('/stock/recepciones/:id/aceptar', verStock, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await aceptarRecepcion(id, req.body || {});
+    avisar(req, 'ok', 'Se aceptó la recepción.');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+  }
+  res.redirect(`/stock/recepciones/${id}`);
+}));
 
-router.get('/stock/:tipo/:id', verStock, asyncRoute(async (req, res) => {
+router.post('/stock/recepciones/:id/devolver', verStock, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await devolverRecepcion(id, req.body || {});
+    avisar(req, 'ok', 'Se devolvió la mercadería.');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+  }
+  res.redirect(`/stock/recepciones/${id}`);
+}));
+
+router.post('/stock/entregas/:id/aceptar', verExpedicion, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await aceptarEntrega(id, req.body || {});
+    avisar(req, 'ok', 'Se aceptó la entrega.');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+  }
+  res.redirect(`/stock/entregas/${id}`);
+}));
+
+router.post('/stock/entregas/:id/devolver', verExpedicion, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    await devolverEntrega(id, req.body || {});
+    avisar(req, 'ok', 'Se devolvió la mercadería.');
+  } catch (err) {
+    avisar(req, 'error', mensaje(err));
+  }
+  res.redirect(`/stock/entregas/${id}`);
+}));
+
+router.get('/stock/recepciones', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'incoming')));
+router.get('/stock/entregas', verExpedicion, asyncRoute((req, res) => listarOperaciones(req, res, 'outgoing')));
+
+router.get('/stock/:tipo/:id', requireAlgunaSeccion(['stock', 'expedicion']), asyncRoute(async (req, res) => {
   const tipo = req.params.tipo === 'entregas' ? 'outgoing' : req.params.tipo === 'recepciones' ? 'incoming' : '';
   if (!tipo) return res.redirect('/stock/productos');
-  const operacion = await OperacionStock.findOne({ odooId: Number(req.params.id), tipo, activo: { $ne: false } }).lean();
+  if (tipo === 'incoming' && !veSeccion(req.session.user, 'stock')) {
+    return res.status(403).render('error', { title: 'Acceso denegado', mensaje: 'Esta sección no está habilitada para tu rol.' });
+  }
+  let operacion = null;
+  try {
+    operacion = await (tipo === 'outgoing' ? prepararEntrega : prepararRecepcion)(Number(req.params.id));
+  } catch (err) {
+    operacion = null;
+  }
+  if (!operacion) {
+    operacion = await OperacionStock.findOne({ odooId: Number(req.params.id), tipo, activo: { $ne: false } }).lean();
+  }
   if (!operacion) return res.redirect(tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones');
+  const abierta = operacion.estado !== 'done' && operacion.estado !== 'cancel';
+  const conLineas = (operacion.lineas || []).some((linea) => linea && linea.moveId);
   res.render('stock-operacion', {
     title: operacion.numero || 'Operación',
-    seccion: 'stock',
+    seccion: tipo === 'outgoing' ? 'expedicion' : 'stock',
     operacion,
     volver: tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones',
+    puedeAceptar: abierta && conLineas,
+    puedeDevolver: operacion.estado === 'done' && conLineas,
     dia,
     cantidad,
     etiquetaEstado,

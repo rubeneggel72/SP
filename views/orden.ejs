@@ -55,6 +55,12 @@
     </div>
     <div><dt>Fecha de creación</dt><dd><%= orden.fechaCreacion ? formatFecha(orden.fechaCreacion) : '—' %></dd></div>
   </dl>
+  <% if (permisos.borrarOrden) { %>
+  <form class="eliminar-orden" method="post" action="/produccion/ordenes/<%= orden._id %>/borrar" onsubmit="return confirm('¿Está seguro de eliminar esta orden de fabricación?')">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+    <button class="boton borrar" type="submit">Eliminar</button>
+  </form>
+  <% } %>
 </section>
 
 <section class="panel tabla-panel materiales-odoo">
@@ -62,6 +68,19 @@
     <h2>Lista de Materiales de la orden</h2>
   </div>
   <p class="ayuda lista-origen">Componentes cargados en Odoo, también los que figuran como consumidos.</p>
+  <% if (permisos.editarMateriales) { %>
+  <form class="agregar-material-odoo" method="post" action="/produccion/ordenes/<%= orden._id %>/materiales">
+    <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+    <label class="busca">Agregar producto
+      <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/produccion/ordenes/productos" data-extra="codigo">
+      <input type="hidden" name="productoId" value="">
+    </label>
+    <label class="cant-material">Cantidad
+      <input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="1" aria-label="Cantidad">
+    </label>
+    <button class="primario" type="submit">Agregar</button>
+  </form>
+  <% } %>
   <% if (materialesOdooError) { %>
     <p class="ayuda lista-origen"><%= materialesOdooError %></p>
   <% } else { %>
@@ -74,11 +93,12 @@
           <th class="num">Consumida</th>
           <th>Unidad</th>
           <th>Estado</th>
+          <% if (permisos.editarMateriales) { %><th></th><% } %>
         </tr>
       </thead>
       <tbody>
         <% if (!materialesOdoo.length) { %>
-          <tr><td colspan="5" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
+          <tr><td colspan="<%= permisos.editarMateriales ? 6 : 5 %>" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
         <% } %>
         <% materialesOdoo.forEach(function (linea, i) { %>
           <tr class="<%= i % 2 ? 'banda' : '' %>">
@@ -86,10 +106,34 @@
               <strong><%= linea.nombre || '—' %></strong>
               <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
             </td>
-            <td class="num"><%= formatCantidad(linea.cantidad) %></td>
+            <td class="num">
+              <% const cantCampo = String(Math.round((Number(linea.cantidad) || 0) * 1000) / 1000).replace('.', ','); %>
+              <% if (permisos.editarMateriales && linea.id && linea.estado !== 'done') { %>
+              <form class="cant-material-odoo" method="post" action="/produccion/ordenes/<%= orden._id %>/materiales/cantidad" data-previa="<%= cantCampo %>" onsubmit="if (this.cantidad.value.trim() === this.dataset.previa || this.dataset.enviando) return false; this.dataset.enviando = '1';">
+                <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+                <input type="hidden" name="moveId" value="<%= linea.id %>">
+                <input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= cantCampo %>" aria-label="Cantidad" onchange="this.form.requestSubmit()">
+              </form>
+              <% } else if (permisos.editarMateriales && linea.estado === 'done') { %>
+              <input class="linea-num" type="text" value="<%= cantCampo %>" aria-label="Cantidad" title="No se puede cambiar la cantidad de un material consumido." disabled>
+              <% } else { %>
+              <%= formatCantidad(linea.cantidad) %>
+              <% } %>
+            </td>
             <td class="num"><%= formatCantidad(linea.consumida) %></td>
             <td><%= linea.unidad || 'Cantidad' %></td>
             <td><span class="estado-prod <%= linea.estadoClase %>"><%= linea.estadoEtiqueta %></span></td>
+            <% if (permisos.editarMateriales) { %>
+            <td class="col-accion">
+              <% if (linea.id && linea.estado !== 'done' && !(linea.consumida > 0)) { %>
+              <form method="post" action="/produccion/ordenes/<%= orden._id %>/materiales/quitar" onsubmit="return confirm('¿Está seguro de quitar este material?')">
+                <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+                <input type="hidden" name="moveId" value="<%= linea.id %>">
+                <button class="x" type="submit" title="Quitar" aria-label="Quitar">×</button>
+              </form>
+              <% } %>
+            </td>
+            <% } %>
           </tr>
         <% }) %>
       </tbody>

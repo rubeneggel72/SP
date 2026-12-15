@@ -32,6 +32,7 @@
 
 <section class="panel tabla-panel despiece-generico">
   <div class="panel-titulo"><h2>Productos</h2></div>
+  <p class="ayuda">La orden de fabricación se crea al guardar, y solo si FAP está marcado. Hasta que no guardás, no se genera.</p>
   <form method="post" action="/ingenieria/productos-genericos/<%= item.ventaId %>/<%= item.lineaId %>">
     <label class="busca agregar-generico-busca">Agregar producto
       <input type="text" id="busca-despiece" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
@@ -48,6 +49,9 @@
           <col style="width:110px">
           <col style="width:110px">
           <col style="width:130px">
+          <col style="width:52px">
+          <col style="width:52px">
+          <col style="width:52px">
           <col style="width:90px">
         </colgroup>
         <thead>
@@ -60,19 +64,23 @@
             <th>F.E.Inicio</th>
             <th>F.E.Fin</th>
             <th>Estado</th>
+            <th class="col-marca" title="Fabricación a pedido">FAP</th>
+            <th class="col-marca" title="Stock">STK</th>
+            <th class="col-marca" title="Reventa">RV</th>
             <th></th>
           </tr>
         </thead>
         <tbody id="despiece-lineas">
           <% if (!item.lineas.length) { %>
-            <tr class="sin-productos"><td colspan="9" class="vacio">Todavía no hay productos.</td></tr>
+            <tr class="sin-productos"><td colspan="12" class="vacio">Todavía no hay productos.</td></tr>
           <% } %>
           <% item.lineas.forEach(function (linea) { %>
-            <tr data-id="<%= linea.productoId %>">
+            <tr data-id="<%= linea.productoId %>" data-guardada="1">
               <td><input class="linea-num" type="text" name="cantidad" inputmode="decimal" value="<%= linea.cantidadTexto %>" aria-label="Cantidad" required></td>
               <td>
                 <span><%= linea.nombre %> <%= linea.productoId %></span>
                 <input type="hidden" name="productoId" value="<%= linea.productoId %>">
+                <input type="hidden" name="marca" value="<%= linea.marcaFap ? 'fap' : linea.marcaStk ? 'stk' : linea.marcaRv ? 'rv' : '' %>">
               </td>
               <td><input class="linea-desc" type="text" name="descripcion" value="<%= linea.descripcion %>" maxlength="240" aria-label="Descripción"></td>
               <td class="centro">
@@ -90,6 +98,9 @@
               <td><%= linea.inicioTexto || '—' %></td>
               <td><%= linea.finTexto || '—' %></td>
               <td><% if (linea.estadoEtiqueta) { %><span class="estado-prod <%= linea.estadoClase %>"><%= linea.estadoEtiqueta %></span><% } else { %>—<% } %></td>
+              <td class="col-marca"><% if (linea.verFap) { %><input class="marca-linea" type="checkbox" data-marca="fap" aria-label="Fabricación a pedido" <%= linea.marcaFap ? 'checked' : '' %>><% } %></td>
+              <td class="col-marca"><% if (linea.verStk) { %><input class="marca-linea" type="checkbox" data-marca="stk" aria-label="Stock" <%= linea.marcaStk ? 'checked' : '' %>><% } %></td>
+              <td class="col-marca"><% if (linea.verRv) { %><input class="marca-linea" type="checkbox" data-marca="rv" aria-label="Reventa" <%= linea.marcaRv ? 'checked' : '' %>><% } %></td>
               <td>
                 <button class="boton borrar" type="button" <%= linea.ordenOdooId ? 'disabled' : '' %> title="<%= linea.ordenOdooId ? 'Primero hay que borrar la orden de manufactura.' : 'Quitar' %>">Quitar</button>
               </td>
@@ -100,11 +111,28 @@
     </div>
     <div class="acciones-top despiece-guardar">
       <button class="primario" type="submit">Guardar</button>
+      <p class="ayuda" id="estado-marca" role="status"></p>
     </div>
   </form>
 </section>
 <script src="/js/stock.js?v=2"></script>
 <script>
+  function marcaDeProducto(producto) {
+    const ver = {
+      fap: true,
+      stk: producto.stk !== false,
+      rv: producto.rv !== false,
+    };
+    return {
+      verFap: ver.fap,
+      verStk: ver.stk,
+      verRv: ver.rv,
+      marcaFap: false,
+      marcaStk: false,
+      marcaRv: false,
+    };
+  }
+
   const tbody = document.getElementById('despiece-lineas');
   const busca = document.getElementById('busca-despiece');
   const buscaId = document.getElementById('busca-despiece-id');
@@ -117,7 +145,7 @@
       const vacia = document.createElement('tr');
       vacia.className = 'sin-productos';
       const td = document.createElement('td');
-      td.colSpan = 9;
+      td.colSpan = 12;
       td.className = 'vacio';
       td.textContent = 'Todavía no hay productos.';
       vacia.appendChild(td);
@@ -128,6 +156,22 @@
   tbody.addEventListener('click', function (event) {
     const boton = event.target.closest('button.borrar');
     if (boton) quitarFila(boton);
+  });
+
+  tbody.addEventListener('change', function (event) {
+    const input = event.target.closest('.marca-linea');
+    if (!input) return;
+    const fila = input.closest('tr');
+    if (!fila) return;
+    const oculto = fila.querySelector('input[name="marca"]');
+    if (!input.checked) {
+      if (oculto) oculto.value = '';
+      return;
+    }
+    fila.querySelectorAll('.marca-linea').forEach(function (otro) {
+      otro.checked = otro === input;
+    });
+    if (oculto) oculto.value = input.dataset.marca;
   });
 
   function agregarProducto(producto) {
@@ -152,6 +196,7 @@
     cantidad.required = true;
     cantidad.setAttribute('aria-label', 'Cantidad');
     tdCant.appendChild(cantidad);
+    const marcas = marcaDeProducto(producto);
     const tdProd = document.createElement('td');
     const nombre = document.createElement('span');
     nombre.textContent = (producto.nombre || '—') + ' ' + id;
@@ -159,7 +204,11 @@
     oculto.type = 'hidden';
     oculto.name = 'productoId';
     oculto.value = id;
-    tdProd.append(nombre, oculto);
+    const marcaOculta = document.createElement('input');
+    marcaOculta.type = 'hidden';
+    marcaOculta.name = 'marca';
+    marcaOculta.value = marcas.marcaFap ? 'fap' : marcas.marcaStk ? 'stk' : marcas.marcaRv ? 'rv' : '';
+    tdProd.append(nombre, oculto, marcaOculta);
     const tdDesc = document.createElement('td');
     const desc = document.createElement('input');
     desc.className = 'linea-desc';
@@ -173,13 +222,29 @@
       td.textContent = texto;
       return td;
     });
+    const celdasMarca = ['fap', 'stk', 'rv'].map(function (clave) {
+      const td = document.createElement('td');
+      td.className = 'col-marca';
+      const visible = clave === 'fap' ? marcas.verFap : clave === 'stk' ? marcas.verStk : marcas.verRv;
+      const elegido = clave === 'fap' ? marcas.marcaFap : clave === 'stk' ? marcas.marcaStk : marcas.marcaRv;
+      if (visible) {
+        const caja = document.createElement('input');
+        caja.type = 'checkbox';
+        caja.className = 'marca-linea';
+        caja.dataset.marca = clave;
+        caja.checked = elegido;
+        caja.setAttribute('aria-label', clave === 'fap' ? 'Fabricación a pedido' : clave === 'stk' ? 'Stock' : 'Reventa');
+        td.appendChild(caja);
+      }
+      return td;
+    });
     const tdQuitar = document.createElement('td');
     const quitar = document.createElement('button');
     quitar.type = 'button';
     quitar.className = 'boton borrar';
     quitar.textContent = 'Quitar';
     tdQuitar.appendChild(quitar);
-    tr.append(tdCant, tdProd, tdDesc, vacios[0], vacios[1], vacios[2], vacios[3], vacios[4], tdQuitar);
+    tr.append(tdCant, tdProd, tdDesc, vacios[0], vacios[1], vacios[2], vacios[3], vacios[4], celdasMarca[0], celdasMarca[1], celdasMarca[2], tdQuitar);
     tbody.appendChild(tr);
     cantidad.focus();
   }

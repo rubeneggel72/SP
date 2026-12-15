@@ -27,7 +27,7 @@ const productoStockSchema = new mongoose.Schema(
     existencia: { type: Number, default: 0 },
     minReposicion: { type: Number, default: null },
     importacion: { type: Boolean, default: false },
-    fap: { type: Boolean, default: true },
+    fap: { type: Boolean, default: false },
     stk: { type: Boolean, default: true },
     rv: { type: Boolean, default: true },
     opdf: { type: String, enum: ['fap', 'stk', 'rv'], default: 'fap' },

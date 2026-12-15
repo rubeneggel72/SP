@@ -310,6 +310,7 @@ function lineaDeMove(move) {
   const estado = String(move.state || '');
   const etiqueta = ESTADOS_COMPONENTE[estado] || { etiqueta: estado || '—', clase: '' };
   return {
+    id: Number(move.id) || null,
     productoId: idRelacion(move.product_id),
     nombre: texto(move.product_id),
     cantidad: Number(move.product_uom_qty) || 0,
@@ -330,6 +331,96 @@ async function materialesDeOrden(odooId) {
     ['state', '!=', 'cancel'],
   ], ['product_id', 'product_uom_qty', 'quantity', 'state', 'product_uom']);
   return moves.map(lineaDeMove);
+}
+
+async function agregarMaterialOrden(odooId, productoId, cantidad) {
+  const id = Number(odooId);
+  const producto = Number(productoId);
+  const qty = Number(cantidad);
+  if (!id) throw fallo('La orden no está en Odoo.', 400);
+  if (!producto) throw fallo('Elegí un producto.', 400);
+  if (!Number.isFinite(qty) || qty <= 0 || qty > 1e6) throw fallo('Indicá la cantidad del material.', 400);
+  const uid = await sesion();
+  const ordenes = await ejecutar(uid, 'mrp.production', 'read', [[id]], { fields: ['state'] });
+  const orden = ordenes && ordenes[0];
+  if (!orden) throw fallo('La orden no está en Odoo.', 404);
+  if (orden.state === 'done' || orden.state === 'cancel') {
+    throw fallo('No se pueden agregar materiales a una orden terminada o cancelada.', 400);
+  }
+  const productos = await ejecutar(uid, 'product.product', 'read', [[producto]], { fields: ['uom_id'] });
+  const ficha = productos && productos[0];
+  if (!ficha) throw fallo('Ese producto no está en el catálogo.', 400);
+  const comando = {
+    product_id: producto,
+    product_uom_qty: Math.round(qty * 1000) / 1000,
+  };
+  const uom = idRelacion(ficha.uom_id);
+  if (uom) comando.product_uom = uom;
+  try {
+    await ejecutar(uid, 'mrp.production', 'write', [[id], { move_raw_ids: [[0, 0, comando]] }]);
+  } catch (err) {
+    if (!comando.product_uom) throw err;
+    delete comando.product_uom;
+    await ejecutar(uid, 'mrp.production', 'write', [[id], { move_raw_ids: [[0, 0, comando]] }]);
+  }
+}
+
+async function editarCantidadMaterialOrden(odooId, moveId, cantidad) {
+  const id = Number(odooId);
+  const move = Number(moveId);
+  const qty = Math.round(Number(cantidad) * 1000) / 1000;
+  if (!id || !move) throw fallo('Ese material no está en la orden.', 400);
+  if (!Number.isFinite(qty) || qty <= 0 || qty > 1e6) throw fallo('Indicá la cantidad del material.', 400);
+  const uid = await sesion();
+  const ordenes = await ejecutar(uid, 'mrp.production', 'read', [[id]], { fields: ['state'] });
+  const orden = ordenes && ordenes[0];
+  if (!orden) throw fallo('La orden no está en Odoo.', 404);
+  if (orden.state === 'done' || orden.state === 'cancel') {
+    throw fallo('No se pueden cambiar materiales de una orden terminada o cancelada.', 400);
+  }
+  const moves = await ejecutar(uid, 'stock.move', 'read', [[move]], {
+    fields: ['state', 'raw_material_production_id', 'quantity', 'product_uom_qty'],
+  });
+  const fila = moves && moves[0];
+  if (!fila || idRelacion(fila.raw_material_production_id) !== id) {
+    throw fallo('Ese material no está en la orden.', 404);
+  }
+  if (fila.state === 'done') throw fallo('No se puede cambiar la cantidad de un material consumido.', 400);
+  const consumida = Number(fila.quantity) || 0;
+  if (qty + 0.0001 < consumida) throw fallo('La cantidad no puede ser menor que lo ya consumido.', 400);
+  const actual = Math.round((Number(fila.product_uom_qty) || 0) * 1000) / 1000;
+  if (Math.abs(actual - qty) < 0.0001) return;
+  const valores = { product_uom_qty: qty };
+  try {
+    await ejecutar(uid, 'stock.move', 'write', [[move], valores]);
+  } catch (err) {
+    await ejecutar(uid, 'mrp.production', 'write', [[id], { move_raw_ids: [[1, move, valores]] }]);
+  }
+}
+
+async function quitarMaterialOrden(odooId, moveId) {
+  const id = Number(odooId);
+  const move = Number(moveId);
+  if (!id || !move) throw fallo('Ese material no está en la orden.', 400);
+  const uid = await sesion();
+  const moves = await ejecutar(uid, 'stock.move', 'read', [[move]], {
+    fields: ['state', 'raw_material_production_id', 'quantity'],
+  });
+  const fila = moves && moves[0];
+  if (!fila || idRelacion(fila.raw_material_production_id) !== id) {
+    throw fallo('Ese material no está en la orden.', 404);
+  }
+  if (fila.state === 'done' || Number(fila.quantity) > 0.0001) {
+    throw fallo('No se puede quitar un material que ya fue consumido.', 400);
+  }
+  try {
+    await ejecutar(uid, 'mrp.production', 'write', [[id], { move_raw_ids: [[2, move, 0]] }]);
+  } catch (err) {
+    if (fila.state !== 'cancel') {
+      try { await ejecutar(uid, 'stock.move', 'action_cancel', [[move]]); } catch (cancelacion) { /* sigue el unlink */ }
+    }
+    await ejecutar(uid, 'stock.move', 'unlink', [[move]]);
+  }
 }
 
 async function materialesPorOrdenes(odooIds) {
@@ -451,6 +542,34 @@ async function crearOrdenFabricacion({ productoId, cantidad, origen, equipo, pro
   return { odooId: id, referencia: registro.referencia };
 }
 
+async function borrarOrdenFabricacion(odooId) {
+  const id = Number(odooId);
+  if (!id) return;
+  const uid = await sesion();
+  const filas = await ejecutar(uid, 'mrp.production', 'search_read', [[['id', '=', id]]], {
+    fields: ['state'],
+    limit: 1,
+  });
+  if (filas[0]) {
+    const estado = filas[0].state || '';
+    if (estado === 'done') throw fallo('No se puede borrar una orden de fabricación terminada.', 400);
+    const quitar = () => ejecutar(uid, 'mrp.production', 'unlink', [[id]]);
+    if (estado !== 'draft' && estado !== 'cancel') {
+      await ejecutar(uid, 'mrp.production', 'action_cancel', [[id]]);
+      await quitar();
+    } else {
+      try {
+        await quitar();
+      } catch (err) {
+        if (estado === 'cancel') throw err;
+        await ejecutar(uid, 'mrp.production', 'action_cancel', [[id]]);
+        await quitar();
+      }
+    }
+  }
+  await OrdenManufactura.deleteOne({ odooId: id });
+}
+
 module.exports = {
   sincronizarOrdenes,
   textoOrden,
@@ -459,5 +578,9 @@ module.exports = {
   olvidarVentas,
   materialesDeOrden,
   materialesPorOrdenes,
+  agregarMaterialOrden,
+  editarCantidadMaterialOrden,
+  quitarMaterialOrden,
   crearOrdenFabricacion,
+  borrarOrdenFabricacion,
 };

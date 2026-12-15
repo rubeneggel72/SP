@@ -171,15 +171,38 @@ function ultimoEstado(orden) {
 
 async function presentarLineas(lineas) {
   const ids = [...new Set(lineas.map((linea) => Number(linea.ordenOdooId)).filter(Boolean))];
-  const ordenes = ids.length
-    ? await OrdenManufactura.find({ odooId: { $in: ids } })
-      .select('odooId referencia fechaEstimadaInicio fechaEstimada estadosProduccion')
-      .lean()
-    : [];
+  const idsProducto = [...new Set(lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
+  const [ordenes, productos] = await Promise.all([
+    ids.length
+      ? OrdenManufactura.find({ odooId: { $in: ids } })
+        .select('odooId referencia fechaEstimadaInicio fechaEstimada estadosProduccion')
+        .lean()
+      : [],
+    idsProducto.length
+      ? ProductoStock.find({ odooId: { $in: idsProducto } }).select('odooId fap stk rv opdf').lean()
+      : [],
+  ]);
   const porId = new Map(ordenes.map((orden) => [orden.odooId, orden]));
+  const porProducto = new Map(productos.map((producto) => [producto.odooId, producto]));
   return lineas.map((linea) => {
     const orden = linea.ordenOdooId ? porId.get(Number(linea.ordenOdooId)) : null;
     const estado = ultimoEstado(orden);
+    const local = porProducto.get(Number(linea.productoId));
+    const verFap = true;
+    const verStk = !local || local.stk !== false;
+    const verRv = !local || local.rv !== false;
+    const pedida = linea.marca === 'fap' || linea.marca === 'stk' || linea.marca === 'rv' ? linea.marca : '';
+    const elegida = (pedida === 'fap' && verFap) || (pedida === 'stk' && verStk) || (pedida === 'rv' && verRv)
+      ? pedida
+      : '';
+    const marca = {
+      verFap,
+      verStk,
+      verRv,
+      marcaFap: elegida === 'fap',
+      marcaStk: elegida === 'stk',
+      marcaRv: elegida === 'rv',
+    };
     return {
       productoId: linea.productoId,
       nombre: linea.nombre || '',
@@ -195,6 +218,12 @@ async function presentarLineas(lineas) {
       finTexto: orden && orden.fechaEstimada ? formatDia(orden.fechaEstimada) : '',
       estadoEtiqueta: estado ? (ESTADOS_MO[estado.estado] || estado.estado) : '',
       estadoClase: estado ? estado.estado : '',
+      verFap: marca.verFap,
+      verStk: marca.verStk,
+      verRv: marca.verRv,
+      marcaFap: marca.marcaFap,
+      marcaStk: marca.marcaStk,
+      marcaRv: marca.marcaRv,
     };
   });
 }
@@ -229,6 +258,7 @@ async function guardarDespiece(item, body, usuario) {
   const ids = [].concat(body.productoId || []);
   const cantidades = [].concat(body.cantidad || []);
   const descripciones = [].concat(body.descripcion || []);
+  const marcas = [].concat(body.marca || []);
   const pedidas = [];
   const vistos = new Set();
   for (let i = 0; i < ids.length; i += 1) {
@@ -238,17 +268,19 @@ async function guardarDespiece(item, body, usuario) {
     vistos.add(productoId);
     const cantidad = leerCantidad(cantidades[i]);
     if (cantidad == null) throw new Error('Indicá la cantidad de cada producto.');
+    const marcaPedida = ['fap', 'stk', 'rv'].includes(marcas[i]) ? marcas[i] : '';
     pedidas.push({
       productoId,
       cantidad,
       descripcion: String(descripciones[i] || '').replace(/\s+/g, ' ').trim().slice(0, 240),
+      marca: marcaPedida,
     });
   }
   const productos = pedidas.length
     ? await ProductoStock.find({
       odooId: { $in: pedidas.map((linea) => linea.productoId) },
       activo: { $ne: false },
-    }).select('odooId nombre').lean()
+    }).select('odooId nombre fap stk rv').lean()
     : [];
   const porProducto = new Map(productos.map((producto) => [producto.odooId, producto]));
   const anteriores = new Map((item.guardadas || []).map((linea) => [Number(linea.productoId), linea]));
@@ -269,6 +301,14 @@ async function guardarDespiece(item, body, usuario) {
       if (!producto) throw new Error('Ese producto no está en el catálogo.');
       const previa = anteriores.get(pedida.productoId);
       const viva = vivas.has(pedida.productoId);
+      const visible = {
+        fap: true,
+        stk: producto.stk !== false,
+        rv: producto.rv !== false,
+      };
+      const marca = visible[pedida.marca]
+        ? pedida.marca
+        : (previa && visible[previa.marca] ? previa.marca : '');
       const linea = {
         productoId: pedida.productoId,
         nombre: producto.nombre,
@@ -278,8 +318,9 @@ async function guardarDespiece(item, body, usuario) {
         autorNombre: previa && previa.autorNombre ? previa.autorNombre : (usuario && usuario.nombre) || '',
         autorAvatar: previa && previa.autorAvatar ? previa.autorAvatar : (usuario && usuario.avatar) || '',
         ordenOdooId: viva ? previa.ordenOdooId : null,
+        marca,
       };
-      if (!viva) {
+      if (!viva && marca === 'fap') {
         const textoProducto = pedida.descripcion ? `${producto.nombre}-${pedida.descripcion}` : producto.nombre;
         const creada = await crearOrdenFabricacion({
           productoId: pedida.productoId,
@@ -297,6 +338,7 @@ async function guardarDespiece(item, body, usuario) {
       resultado.push(linea);
     }
     await persistir(resultado);
+    return { creadas: resultado.filter((linea) => linea.ordenOdooId && !vivas.has(linea.productoId)).length };
   } catch (err) {
     const hechas = new Set(resultado.map((linea) => linea.productoId));
     const resto = (item.guardadas || []).filter((linea) => !hechas.has(Number(linea.productoId)));
@@ -320,6 +362,64 @@ router.get('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion('
   });
 }));
 
+router.post('/ingenieria/productos-genericos/:ventaId/:lineaId/marca', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.ventaId);
+  const lineaId = Number(req.params.lineaId);
+  const productoId = Number(req.body && req.body.productoId);
+  const marca = ['fap', 'stk', 'rv'].includes(req.body && req.body.marca) ? req.body.marca : '';
+  const json = (req.get('Accept') || '').includes('application/json');
+  const fallo = (mensaje) => (json ? res.status(400).json({ error: mensaje }) : res.redirect(`/ingenieria/productos-genericos/${ventaId}/${lineaId}`));
+  if (!ventaId || !lineaId || !productoId) return fallo('Elegí el producto.');
+  const item = await itemGenerico(ventaId, lineaId);
+  if (!item) return fallo('Ese ítem genérico no está en una orden de venta aprobada.');
+  const previa = (item.guardadas || []).find((linea) => Number(linea.productoId) === productoId);
+  if (!previa) return fallo('Guardá el producto antes de cambiar la marca.');
+  const producto = await ProductoStock.findOne({ odooId: productoId }).select('nombre stk rv').lean();
+  const visible = {
+    fap: true,
+    stk: !producto || producto.stk !== false,
+    rv: !producto || producto.rv !== false,
+  };
+  if (marca && !visible[marca]) return fallo('Ese producto no muestra esa marca.');
+  let creada = null;
+  if (marca === 'fap' && !previa.ordenOdooId) {
+    const nombre = previa.nombre || (producto && producto.nombre) || '';
+    try {
+      creada = await crearOrdenFabricacion({
+        productoId,
+        cantidad: previa.cantidad,
+        origen: item.numero,
+        equipo: item.equipo,
+        productoTexto: previa.descripcion ? `${nombre}-${previa.descripcion}` : nombre,
+        cliente: item.cliente,
+        titulo: item.titulo,
+        fechaVenta: item.fecha,
+        fechaEntrega: item.entrega,
+      });
+    } catch (err) {
+      return fallo(err.message || 'No se pudo crear la orden de fabricación.');
+    }
+  }
+  const campos = { 'lineas.$[linea].marca': marca };
+  if (creada) campos['lineas.$[linea].ordenOdooId'] = creada.odooId;
+  await DespieceGenerico.updateOne(
+    { ventaId, lineaId },
+    { $set: campos },
+    { arrayFilters: [{ 'linea.productoId': productoId }] }
+  );
+  if (json) {
+    if (!creada) return res.json({ ok: true });
+    const local = await OrdenManufactura.findOne({ odooId: creada.odooId }).select('_id referencia').lean();
+    return res.json({
+      ok: true,
+      ordenMongoId: local ? String(local._id) : '',
+      referencia: (local && local.referencia) || creada.referencia || '',
+    });
+  }
+  avisar(req, 'ok', 'Se actualizó la marca.');
+  return res.redirect(`/ingenieria/productos-genericos/${ventaId}/${lineaId}`);
+}));
+
 router.post('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
   const ventaId = Number(req.params.ventaId);
   const lineaId = Number(req.params.lineaId);
@@ -330,8 +430,10 @@ router.post('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion(
     return res.redirect('/ingenieria/productos-genericos');
   }
   try {
-    await guardarDespiece(item, req.body || {}, req.session.user);
-    avisar(req, 'ok', 'Se guardaron los productos y sus órdenes de manufactura.');
+    const resumen = await guardarDespiece(item, req.body || {}, req.session.user);
+    avisar(req, 'ok', resumen.creadas
+      ? 'Se guardaron los productos. La orden de fabricación se creó en las líneas con FAP.'
+      : 'Se guardaron los productos.');
     if ((req.get('Accept') || '').includes('application/json')) return res.json({ ok: true });
   } catch (err) {
     const mensaje = err.message || 'No se pudieron guardar los productos.';

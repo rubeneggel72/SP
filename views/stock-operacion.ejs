@@ -8,6 +8,62 @@
 </div>
 <section class="panel tabla-panel">
   <% if (operacion.origen) { %><p class="ayuda">Origen: <%= operacion.origen %></p><% } %>
+  <% if (operacion.odooError) { %><p class="ayuda"><%= operacion.odooError %></p><% } %>
+  <% const entrega = operacion.tipo === 'outgoing'; %>
+  <% if (puedeAceptar) { %>
+    <p class="ayuda"><%= entrega ? 'Dejá la cantidad pedida para entregar toda la orden, o bajala para entregar un parcial. El resto queda pendiente.' : 'Dejá la cantidad pedida para recibir toda la orden, o bajala para recibir un parcial. El resto queda pendiente.' %></p>
+  <% } else if (puedeDevolver) { %>
+    <p class="ayuda"><%= entrega ? 'La cantidad a devolver no puede superar lo entregado. Bajala si la devolución es parcial.' : 'La cantidad a devolver no puede superar lo recibido. Bajala si la devolución es parcial.' %></p>
+  <% } %>
+  <% if (operacion.tipo === 'incoming' || entrega) { %>
+  <form class="recepcion-cantidades" method="post" action="/stock/<%= entrega ? 'entregas' : 'recepciones' %>/<%= operacion.odooId %>/<%= puedeDevolver ? 'devolver' : 'aceptar' %>"<% if (puedeAceptar) { %> onsubmit="return confirm('¿Aceptar las cantidades indicadas?')"<% } else if (puedeDevolver) { %> onsubmit="return confirm('¿Devolver las cantidades indicadas?')"<% } %>>
+    <div class="tabla-wrap">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Producto</th>
+            <th class="num">Pedido</th>
+            <th class="num"><%= entrega ? 'Entregado' : 'Recibido' %></th>
+            <% if (puedeAceptar) { %><th class="num"><%= entrega ? 'A entregar' : 'A recibir' %></th><% } %>
+            <% if (puedeDevolver) { %><th class="num">A devolver</th><% } %>
+          </tr>
+        </thead>
+        <tbody>
+          <% const columnas = 4 + (puedeAceptar || puedeDevolver ? 1 : 0); %>
+          <% if (!(operacion.lineas || []).length) { %>
+            <tr><td colspan="<%= columnas %>" class="vacio">Esta <%= entrega ? 'entrega' : 'recepción' %> no tiene líneas.</td></tr>
+          <% } %>
+          <% (operacion.lineas || []).forEach(function (linea, i) {
+            const pedido = linea.pedido != null ? linea.pedido : linea.cantidad;
+            const recibida = linea.recibida != null ? linea.recibida : (operacion.estado === 'done' ? linea.cantidad : 0);
+            const campo = String(Math.round((Number(puedeDevolver ? recibida : pedido) || 0) * 1000) / 1000).replace('.', ',');
+          %>
+            <tr class="<%= i % 2 ? 'banda' : '' %>">
+              <td><%= linea.codigo || '—' %></td>
+              <td><%= linea.producto || '—' %><% if (linea.unidad) { %> <small><%= linea.unidad %></small><% } %></td>
+              <td class="num"><%= cantidad(pedido) %></td>
+              <td class="num"><%= cantidad(recibida) %></td>
+              <% if (puedeAceptar || puedeDevolver) { %>
+                <td class="num">
+                  <% if (linea.moveId) { %>
+                    <input type="hidden" name="moveId" value="<%= linea.moveId %>">
+                    <input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= campo %>" aria-label="<%= puedeDevolver ? 'A devolver' : (entrega ? 'A entregar' : 'A recibir') %>">
+                  <% } else { %>—<% } %>
+                </td>
+              <% } %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% if (puedeAceptar) { %>
+      <div class="acciones-top"><button class="primario" type="submit">Aceptar</button></div>
+    <% } else if (puedeDevolver) { %>
+      <div class="acciones-top"><button class="primario" type="submit">Devolver</button></div>
+    <% } %>
+  </form>
+  <% } else { %>
   <div class="tabla-wrap">
     <table class="datos">
       <thead>
@@ -23,13 +79,14 @@
         <% } %>
         <% (operacion.lineas || []).forEach(function (linea, i) { %>
           <tr class="<%= i % 2 ? 'banda' : '' %>">
-            <td><%= linea.codigo %></td>
-            <td><%= linea.producto %></td>
+            <td><%= linea.codigo || '—' %></td>
+            <td><%= linea.producto || '—' %></td>
             <td class="num"><%= cantidad(linea.cantidad) %></td>
           </tr>
         <% }) %>
       </tbody>
     </table>
   </div>
+  <% } %>
 </section>
 <%- include('partials/footer') %>
