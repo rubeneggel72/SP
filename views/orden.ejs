@@ -553,10 +553,24 @@
 <script src="/js/ordenes.js?v=17"></script>
 <script src="/js/stock.js?v=2"></script>
 <script>
+(function () {
+  const form = document.querySelector('form.agregar-material-odoo');
+  if (!form) return;
+  form.addEventListener('submit', function (event) {
+    const oculto = form.querySelector('input[name="productoId"]');
+    if (oculto && oculto.value) return;
+    const activa = form.querySelector('.sugerencias button.activa');
+    if (activa) activa.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    if (!oculto || !oculto.value) event.preventDefault();
+  });
+})();
+</script>
+<script>
+(function () {
   const armado = document.getElementById('lista-orden-armado');
-  if (armado) {
-    const busca = document.getElementById('busca-material-orden');
-    if (!busca) return;
+  if (!armado) return;
+  const busca = document.getElementById('busca-material-orden');
+  if (!busca) return;
     const input = busca.querySelector('input[type="text"]');
     const tbody = document.querySelector('#tabla-lista-orden tbody');
     const totalBody = document.querySelector('#tabla-total-orden tbody');
@@ -776,7 +790,7 @@
         estado.textContent = err.message || 'No se pudieron guardar los materiales.';
       });
     });
-  }
+})();
 </script>
 <% if (puedeEstado) { %>
 <script>
