@@ -545,9 +545,9 @@
     if (datos && Array.isArray(datos.lineas)) datos.lineas.forEach(function (linea) { agregarMaterial(tbody, linea); });
     modoEdicion(!(datos && datos.id));
     const previas = document.querySelectorAll('.lista-material');
-    const pie = document.querySelector('.agregar-lista-pie');
+    const ancla = document.querySelector('.agregar-lista-pie');
     if (previas.length) previas[previas.length - 1].after(seccion);
-    else if (pie) pie.before(seccion);
+    else if (ancla) ancla.before(seccion);
     else document.getElementById('ficha-producto').after(seccion);
     renombrarListas();
     if (enfocar) seccion.scrollIntoView({ block: 'nearest' });
