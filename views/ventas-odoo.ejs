@@ -26,7 +26,7 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
-    <table class="datos orden-vivo ventas">
+    <table class="datos orden-vivo ventas<%= desde === 'expedicion' ? ' con-despacho' : '' %>">
       <colgroup>
         <col style="width:40px">
         <col style="width:44px">
@@ -38,6 +38,7 @@
         <col style="width:70px">
         <% if (verPrecios) { %><col style="width:130px"><% } %>
         <col style="width:150px">
+        <% if (desde === 'expedicion') { %><col style="width:140px"><% } %>
       </colgroup>
       <thead>
         <tr>
@@ -53,11 +54,14 @@
           <th class="num ordenable<%= col === 'total' ? ' activa' : '' %>" data-col="total"><a href="<%= hrefColumna('total') %>">Total<i><%= col === 'total' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
           <% } %>
           <th class="ordenable<%= col === 'estado' ? ' activa' : '' %>" data-col="estado"><a href="<%= hrefColumna('estado') %>">Estado<i><%= col === 'estado' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% if (desde === 'expedicion') { %>
+          <th class="ordenable<%= col === 'despacho' ? ' activa' : '' %>" data-col="despacho"><a href="<%= hrefColumna('despacho') %>">Despacho<i><%= col === 'despacho' ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% } %>
         </tr>
       </thead>
       <tbody>
         <% if (!ventas.length) { %>
-          <tr><td colspan="<%= verPrecios ? 10 : 9 %>" class="vacio"><%= aviso || (q ? 'Ninguna venta coincide con la búsqueda.' : (verPrecios ? 'No hay cotizaciones ni órdenes de venta.' : 'No hay órdenes de venta.')) %></td></tr>
+          <tr><td colspan="<%= (verPrecios ? 10 : 9) + (desde === 'expedicion' ? 1 : 0) %>" class="vacio"><%= aviso || (q ? 'Ninguna venta coincide con la búsqueda.' : (verPrecios ? 'No hay cotizaciones ni órdenes de venta.' : 'No hay órdenes de venta.')) %></td></tr>
         <% } %>
         <% ventas.forEach(function (venta, i) { %>
           <tr class="abre <%= venta.esCotizacion ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= venta.id %><%= desde ? '?desde=' + desde : '' %>" title="Doble clic para abrir" data-vendedor="<%= venta.vendedor %>" data-numero="<%= venta.numero %>" data-cliente="<%= venta.cliente %>" data-titulo="<%= venta.titulo %>" data-fecha="<%= venta.fechaMs || '' %>" data-entrega="<%= venta.entregaMs || '' %>" data-total="<%= venta.total == null ? '' : venta.total %>" data-estado="<%= venta.estadoEtiqueta %>">
@@ -89,6 +93,9 @@
             <td class="num"><%= venta.total == null ? '—' : formatPrecio(venta.total) %><% if (venta.total != null && venta.moneda) { %> <%= venta.moneda %><% } %></td>
             <% } %>
             <td><%= venta.estadoEtiqueta || '—' %></td>
+            <% if (desde === 'expedicion') { %>
+            <td><span class="estado-prod <%= venta.estadoDespacho || 'por-completar' %>"><%= venta.estadoDespachoEtiqueta || 'Por completar' %></span></td>
+            <% } %>
           </tr>
         <% }) %>
       </tbody>

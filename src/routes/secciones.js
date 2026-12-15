@@ -12,9 +12,12 @@ const DespieceGenerico = require('../models/DespieceGenerico');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const { asegurarGenericosIniciales } = require('./admin');
 const { crearOrdenFabricacion } = require('../lib/manufactura');
+const { filasEntrega, conExistencia, entregarExpedicion, devolverExpedicion, anotarExpediciones } = require('../lib/expedicion');
+const Expedicion = require('../models/Expedicion');
+const Remito = require('../models/Remito');
+const { generarPdfRemito } = require('../lib/pdfRemito');
 
 const SECCIONES = [
-  { ruta: '/expedicion', title: 'Expedición', seccion: 'expedicion' },
   { ruta: '/calidad', title: 'Calidad', seccion: 'calidad' },
   { ruta: '/administracion', title: 'Administración', seccion: 'administracion' },
 ];
@@ -442,6 +445,135 @@ router.post('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion(
   }
   return res.redirect(volver);
 }));
+
+router.get('/expedicion', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const filtro = terminos.length
+    ? { $and: terminos.map((termino) => ({ texto: termRegexSeguro(termino) })) }
+    : {};
+  const total = await Expedicion.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const filas = await Expedicion.find(filtro)
+    .sort({ fecha: -1, numero: -1 })
+    .skip((pagina - 1) * PAGE_SIZE)
+    .limit(PAGE_SIZE)
+    .lean();
+  await anotarExpediciones(filas);
+  res.render('expedicion', {
+    title: 'Expedición',
+    seccion: 'expedicion',
+    filas,
+    q,
+    total,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q),
+  });
+}));
+
+router.get('/expedicion/:id', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.id);
+  const fila = Number.isInteger(ventaId) && ventaId > 0
+    ? await Expedicion.findOne({ ventaId }).lean()
+    : null;
+  if (!fila) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa expedición no existe.' });
+  return res.render('expedicion-detalle', {
+    title: fila.numero || 'Expedición',
+    seccion: 'expedicion',
+    fila,
+    productos: await conExistencia(await filasEntrega(fila)),
+  });
+}));
+
+router.post('/expedicion/:id/entregar', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.id);
+  const volver = Number.isInteger(ventaId) && ventaId > 0 ? `/expedicion/${ventaId}` : '/expedicion';
+  try {
+    const resultado = await entregarExpedicion(ventaId, req.body || {});
+    const remito = resultado.numero ? ` Remito ${resultado.numero}.` : '';
+    avisar(req, 'ok', `Se entregó ${formatCantidad(resultado.cantidad)}.${remito}`);
+  } catch (err) {
+    avisar(req, 'error', err.status ? err.message : 'No se pudo registrar la entrega.');
+  }
+  return res.redirect(volver);
+}));
+
+router.post('/expedicion/:id/devolver', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.id);
+  const volver = Number.isInteger(ventaId) && ventaId > 0 ? `/expedicion/${ventaId}` : '/expedicion';
+  try {
+    const cantidad = await devolverExpedicion(ventaId, req.body || {});
+    avisar(req, 'ok', `Se devolvió ${formatCantidad(cantidad)}.`);
+  } catch (err) {
+    avisar(req, 'error', err.status ? err.message : 'No se pudo registrar la devolución.');
+  }
+  return res.redirect(volver);
+}));
+
+router.get('/entregas', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const filtro = terminos.length
+    ? { $and: terminos.map((termino) => ({ texto: termRegexSeguro(termino) })) }
+    : {};
+  const total = await Remito.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const filas = await Remito.find(filtro)
+    .sort({ fecha: -1, numero: -1 })
+    .skip((pagina - 1) * PAGE_SIZE)
+    .limit(PAGE_SIZE)
+    .lean();
+  filas.forEach((fila) => {
+    fila.empresa = fila.empresa === 'ec2' ? 'ec2' : 'ec';
+  });
+  res.render('entregas', {
+    title: 'Entregas',
+    seccion: 'entregas',
+    filas,
+    q,
+    total,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q),
+  });
+}));
+
+function idRemito(valor) {
+  return /^[a-f0-9]{24}$/i.test(String(valor || '')) ? String(valor) : '';
+}
+
+router.get('/entregas/:id/pdf', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  if (!idRemito(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa entrega no existe.' });
+  }
+  const remito = await Remito.findById(req.params.id).lean();
+  if (!remito) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa entrega no existe.' });
+  const pdf = await generarPdfRemito(remito);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${pdf.nombre}"`);
+  return res.send(pdf.buffer);
+}));
+
+router.get('/entregas/:id', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  if (!idRemito(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa entrega no existe.' });
+  }
+  const remito = await Remito.findById(req.params.id).lean();
+  if (!remito) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa entrega no existe.' });
+  remito.empresa = remito.empresa === 'ec2' ? 'ec2' : 'ec';
+  return res.render('entrega', {
+    title: `Remito ${remito.numero}`,
+    seccion: 'entregas',
+    remito,
+  });
+}));
+
+function termRegexSeguro(termino) {
+  return { $regex: String(termino).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') };
+}
 
 router.get('/ingenieria', requireSeccion('ingenieria'), (req, res) => {
   res.render('seccion', { title: 'Ingeniería', seccion: 'ingenieria' });

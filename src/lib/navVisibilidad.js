@@ -28,7 +28,7 @@ const SECCIONES_NAV = [
 ];
 
 const IDS_NAV = new Set(SECCIONES_NAV.map((item) => item.id));
-const PUBLICAS = ['proyectos', 'tableros', 'contactos', 'stock', 'expedicion'];
+const PUBLICAS = ['proyectos', 'tableros', 'contactos', 'stock'];
 const POR_ROL = {
   ventas: ['ventas', 'crm', 'ordenesVenta', 'preeditor'],
   ingenieria: ['ingenieria'],

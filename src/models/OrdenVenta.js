@@ -26,12 +26,25 @@ const ordenVentaSchema = new mongoose.Schema(
     lineas: { type: [mongoose.Schema.Types.Mixed], default: [] },
     empresa: { type: String, default: 'ec' },
     equipo: { type: Boolean, default: false },
+    estadoDespacho: { type: String, enum: ['por-completar', 'parcial', 'completado'], default: 'por-completar' },
+    despachos: {
+      type: [new mongoose.Schema({
+        lineaId: { type: Number, required: true },
+        productoId: { type: Number, default: null },
+        cantidad: { type: Number, default: 0 },
+        entregaId: { type: String, default: '' },
+        entregaOdooId: { type: Number, default: null },
+        numero: { type: String, default: '' },
+      }, { _id: false })],
+      default: [],
+    },
     marcasLinea: {
       type: [new mongoose.Schema({
         lineaId: { type: Number, required: true },
         fap: { type: Boolean, default: false },
         stk: { type: Boolean, default: false },
         rv: { type: Boolean, default: false },
+        ordenOdooId: { type: Number, default: null },
       }, { _id: false })],
       default: [],
     },

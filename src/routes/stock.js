@@ -1,11 +1,11 @@
 const express = require('express');
 const { requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
-const { veSeccion } = require('../lib/navVisibilidad');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const ProductoStock = require('../models/ProductoStock');
 const OperacionStock = require('../models/OperacionStock');
+const OrdenEntrega = require('../models/OrdenEntrega');
 const {
   sincronizarStock,
   asegurarStock,
@@ -40,7 +40,6 @@ const { formatPrecio } = require('../lib/format');
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
-const verExpedicion = requireAlgunaSeccion(['expedicion', 'stock']);
 const verProducto = requireAlgunaSeccion(['stock', 'compras', 'ingenieria', 'manufactura', 'produccion', 'ventas', 'ordenesVenta', 'preeditor', 'crm']);
 const POR_PAGINA = 40;
 
@@ -72,13 +71,17 @@ async function listarOperaciones(req, res, tipo) {
     .skip((pagina - 1) * POR_PAGINA)
     .limit(POR_PAGINA)
     .lean();
-  const titulo = tipo === 'outgoing' ? 'Entregas' : 'Recepciones';
+  const titulo = tipo === 'outgoing' ? 'Entregas Odoo' : 'Recepciones';
+  const propias = tipo === 'outgoing'
+    ? await OrdenEntrega.find({}).sort({ fecha: -1, seq: -1 }).limit(200).lean()
+    : [];
   res.render(tipo === 'outgoing' ? 'stock-operaciones' : 'stock-operaciones', {
     title: titulo,
-    seccion: tipo === 'outgoing' ? 'expedicion' : 'stock',
+    seccion: tipo === 'outgoing' ? 'expedicion-odoo' : 'stock',
     titulo,
     tipo,
     operaciones,
+    propias,
     total,
     q,
     almacenId,
@@ -170,6 +173,7 @@ router.get('/stock/productos', verProducto, asyncRoute(async (req, res) => {
   res.render('stock-productos', {
     title: 'Productos',
     seccion: 'stock',
+    puedeExistencia: req.session.user && req.session.user.nivel === 'administrador',
     productos,
     total,
     q,
@@ -217,9 +221,10 @@ router.post('/stock/productos', verProducto, asyncRoute(async (req, res) => {
 
 router.post('/stock/productos/ajustes', verProducto, asyncRoute(async (req, res) => {
   try {
-    res.json(await guardarAjustesLista(req.body && req.body.cambios));
+    const puedeExistencia = req.session.user && req.session.user.nivel === 'administrador';
+    res.json(await guardarAjustesLista(req.body && req.body.cambios, { puedeExistencia }));
   } catch (err) {
-    res.status(400).json({ error: mensaje(err) });
+    res.status(err.status || 400).json({ error: mensaje(err) });
   }
 }));
 
@@ -312,11 +317,11 @@ router.post('/stock/recepciones', verStock, asyncRoute(async (req, res) => {
   res.redirect('/stock/recepciones');
 }));
 
-router.get('/stock/entregas/nueva', verExpedicion, asyncRoute(async (req, res) => {
+router.get('/stock/entregas/nueva', verStock, asyncRoute(async (req, res) => {
   await asegurarStock();
   res.render('stock-nueva', {
     title: 'Nueva entrega',
-    seccion: 'expedicion',
+    seccion: 'expedicion-odoo',
     titulo: 'Nueva entrega',
     tipo: 'outgoing',
     accion: '/stock/entregas',
@@ -325,7 +330,7 @@ router.get('/stock/entregas/nueva', verExpedicion, asyncRoute(async (req, res) =
   });
 }));
 
-router.post('/stock/entregas', verExpedicion, asyncRoute(async (req, res) => {
+router.post('/stock/entregas', verStock, asyncRoute(async (req, res) => {
   try {
     const resultado = await crearOperacion({
       tipo: 'outgoing',
@@ -366,7 +371,7 @@ router.post('/stock/recepciones/:id/devolver', verStock, asyncRoute(async (req, 
   res.redirect(`/stock/recepciones/${id}`);
 }));
 
-router.post('/stock/entregas/:id/aceptar', verExpedicion, asyncRoute(async (req, res) => {
+router.post('/stock/entregas/:id/aceptar', verStock, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   try {
     await aceptarEntrega(id, req.body || {});
@@ -377,7 +382,7 @@ router.post('/stock/entregas/:id/aceptar', verExpedicion, asyncRoute(async (req,
   res.redirect(`/stock/entregas/${id}`);
 }));
 
-router.post('/stock/entregas/:id/devolver', verExpedicion, asyncRoute(async (req, res) => {
+router.post('/stock/entregas/:id/devolver', verStock, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
   try {
     await devolverEntrega(id, req.body || {});
@@ -389,14 +394,11 @@ router.post('/stock/entregas/:id/devolver', verExpedicion, asyncRoute(async (req
 }));
 
 router.get('/stock/recepciones', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'incoming')));
-router.get('/stock/entregas', verExpedicion, asyncRoute((req, res) => listarOperaciones(req, res, 'outgoing')));
+router.get('/stock/entregas', verStock, asyncRoute((req, res) => listarOperaciones(req, res, 'outgoing')));
 
-router.get('/stock/:tipo/:id', requireAlgunaSeccion(['stock', 'expedicion']), asyncRoute(async (req, res) => {
+router.get('/stock/:tipo/:id', verStock, asyncRoute(async (req, res) => {
   const tipo = req.params.tipo === 'entregas' ? 'outgoing' : req.params.tipo === 'recepciones' ? 'incoming' : '';
   if (!tipo) return res.redirect('/stock/productos');
-  if (tipo === 'incoming' && !veSeccion(req.session.user, 'stock')) {
-    return res.status(403).render('error', { title: 'Acceso denegado', mensaje: 'Esta sección no está habilitada para tu rol.' });
-  }
   let operacion = null;
   try {
     operacion = await (tipo === 'outgoing' ? prepararEntrega : prepararRecepcion)(Number(req.params.id));
@@ -411,7 +413,7 @@ router.get('/stock/:tipo/:id', requireAlgunaSeccion(['stock', 'expedicion']), as
   const conLineas = (operacion.lineas || []).some((linea) => linea && linea.moveId);
   res.render('stock-operacion', {
     title: operacion.numero || 'Operación',
-    seccion: tipo === 'outgoing' ? 'expedicion' : 'stock',
+    seccion: tipo === 'outgoing' ? 'expedicion-odoo' : 'stock',
     operacion,
     volver: tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones',
     puedeAceptar: abierta && conLineas,

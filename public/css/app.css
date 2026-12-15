@@ -95,6 +95,19 @@ h2 { font-size: 1.05rem; }
   background: #3B6DA8;
 }
 html[data-tema="oscuro"] .mark { background: transparent; }
+.top:has(.mark.navidad) { padding-top: 52px; }
+.marca:has(.mark.navidad) { width: 78px; height: 34px; overflow: visible; }
+.mark.navidad,
+html[data-tema="oscuro"] .mark.navidad {
+  position: absolute;
+  width: 160px;
+  height: 106px;
+  max-width: none;
+  left: -45px;
+  bottom: -16px;
+  object-fit: fill;
+  background: transparent;
+}
 .top nav { display: flex; flex: none; flex-wrap: nowrap; align-items: center; gap: 2px; }
 .top nav > .menu > a,
 .top nav > .menu > .sin-destino {
@@ -160,6 +173,7 @@ html[data-tema="oscuro"] .mark { background: transparent; }
   border-radius: 8px;
   cursor: default;
 }
+.top nav .submenu a.sin-destino { cursor: pointer; }
 .bien { color: var(--green); font-weight: 650; }
 .mal { color: var(--danger); font-weight: 650; }
 .who { margin-left: auto; display: flex; align-items: center; flex: none; gap: 8px; white-space: nowrap; }
@@ -581,6 +595,8 @@ input:focus, select:focus, textarea:focus {
   padding: 16px 16px 4px;
 }
 .ficha .ancho { grid-column: 1 / -1; }
+form.ficha .clon-lineas input { width: 100%; }
+form.ficha .clon-lineas .linea-num { text-align: right; }
 #ficha-producto .ficha,
 .panel.ficha-plana > .ficha {
   background: transparent;
@@ -660,6 +676,13 @@ input:focus, select:focus, textarea:focus {
   text-align: right;
 }
 .compra-lineas .sugerencias { width: min(680px, 72vw); right: auto; }
+.compra-lineas table.lineas-venta td.celda-agregar { overflow: visible; }
+.compra-lineas table.lineas-venta td.celda-agregar .sugerencias {
+  position: relative;
+  top: 4px;
+  left: auto;
+  margin-top: 4px;
+}
 .barra-compra {
   display: flex;
   flex-wrap: wrap;
@@ -1208,6 +1231,8 @@ body.lista-fit table.compras td { padding: 8px 6px; }
 body.lista-fit table.compras .estado-prod { padding: 2px 8px; font-size: 0.72rem; }
 body.lista-fit .tabla-wrap:has(table.ventas) { overflow: hidden; }
 body.lista-fit table.ventas { min-width: 1120px; font-size: 13px; }
+body.lista-fit table.ventas.con-despacho { min-width: 1260px; }
+.encabezado h1 .estado-prod { margin-left: 10px; vertical-align: middle; }
 table.ventas .avatar-col { width: 44px; text-align: center; }
 table.ventas .avatar { width: 28px; height: 28px; vertical-align: middle; }
 table.ventas .logo-col,
@@ -1385,6 +1410,7 @@ table.datos tbody tr.corte-marcado td.reclamo { color: #fff; }
 table.datos td.num, table.datos th.num { text-align: right; white-space: nowrap; }
 table.datos a.lista { text-decoration: underline; text-underline-offset: 2px; }
 table.datos td.oc { cursor: pointer; color: var(--green); text-decoration: underline; text-underline-offset: 2px; }
+tr.corte-en-lista a.clip { margin-left: 8px; vertical-align: middle; }
 table.datos a.clip, .datos-orden a.clip {
   display: inline-flex;
   color: var(--ink);
@@ -1432,6 +1458,15 @@ form.recepcion-cantidades input.linea-num { width: 110px; text-align: right; }
 .materiales-odoo input.linea-num:disabled { opacity: 0.7; }
 .tabla-panel > .datos-orden { margin: 12px 10px 8px; }
 .tabla-panel h2 { margin: 12px 10px 0; }
+h2.antes-panel { margin: 22px 4px 14px; }
+p.entrega-aviso { margin: 0 4px 10px; min-height: 0; }
+p.entrega-aviso:empty { display: none; }
+p.entrega-aviso.error { color: var(--danger); }
+table.expedicion-productos td.parte { padding-left: 28px; }
+table.expedicion-productos form.entregar,
+table.expedicion-productos form.devolver { margin: 0; }
+table.expedicion-productos form.entregar .linea-num,
+table.expedicion-productos form.devolver .linea-num { width: 72px; text-align: right; }
 .estado-form {
   display: flex;
   flex-wrap: wrap;
@@ -1578,6 +1613,8 @@ tr.fila-terceros td {
 .estado-prod.comenzado { background: #3B6DA8; }
 .estado-prod.pausado { background: #d97706; }
 .estado-prod.completado { background: #00b140; }
+.estado-prod.parcial { background: #d97706; }
+.estado-prod.por-completar { background: #6b7280; }
 .estado-prod.completo-parcial { background: #0e7490; }
 .estado-prod.anulado { background: #8d2f2f; }
 .estado-tercero {
@@ -2197,7 +2234,18 @@ table.datos th.col-marca,
 table.datos td.col-marca { text-align: center; vertical-align: middle; }
 table.datos td.col-marca input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 table.datos td.col-opdf { text-align: center; vertical-align: middle; }
-table.datos td.col-opdf select { width: 100%; min-width: 58px; padding: 2px 4px; }
+table.datos td.col-opdf select { width: 100%; min-width: 0; max-width: 100%; padding: 2px 4px; }
+body.lista-fit .tabla-wrap:has(table.productos-stock) { overflow: auto; }
+table.productos-stock { min-width: 1680px; }
+table.productos-stock th,
+table.productos-stock td {
+  padding: 6px 5px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+table.productos-stock th { letter-spacing: 0; }
+table.productos-stock th.col-id,
+table.productos-stock td.col-id { text-align: right; white-space: nowrap; }
 #guardar-stock[hidden] { display: none; }
 #guardar-stock-estado:empty { display: none; }
 #guardar-stock-estado.error { color: var(--danger); }
@@ -2536,6 +2584,36 @@ html[data-tema="oscuro"] .bienvenida-rol { background: #fff; }
   cursor: pointer;
 }
 .bienvenida-sub .sin-destino { cursor: default; }
+.bienvenida-sub a.sin-destino { cursor: pointer; }
+.compra-lineas table.lineas-venta.con-despacho { table-layout: auto; }
+.compra-lineas table.lineas-venta th.col-despacho,
+.compra-lineas table.lineas-venta td.col-despacho {
+  width: 1%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+.despacho-acciones {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  max-width: none;
+}
+.compra-lineas table.lineas-venta td.col-despacho .linea-num {
+  width: 64px;
+  max-width: 64px;
+  flex: 0 0 64px;
+  text-align: right;
+}
+.compra-lineas table.lineas-venta td.col-despacho .primario {
+  width: auto;
+  flex: 0 1 auto;
+  margin: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+  white-space: nowrap;
+}
 .bienvenida-sub a.anidado { padding-left: 14px; }
 .bienvenida-bloque > a:hover,
 .bienvenida-sub a:hover,

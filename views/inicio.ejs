@@ -45,19 +45,16 @@
       <a href="/contactos">Contactos</a>
     </div>
     <% } %>
-    <% if (nav.stock || nav.expedicion) { %>
+    <% if (nav.stock) { %>
     <div class="bienvenida-bloque">
       <span class="sin-destino">Stock</span>
       <div class="bienvenida-sub">
-        <% if (nav.stock) { %>
         <a href="/stock/productos">Productos</a>
         <a href="/stock/recepciones">Recepciones</a>
-        <% if (!nav.expedicion) { %><a href="/stock/entregas">Entregas</a><% } %>
-        <% } %>
-        <% if (nav.expedicion) { %>
-        <span class="sin-destino">Expedición</span>
-        <a class="anidado" href="/stock/entregas">Entregas</a>
-        <% } %>
+        <a class="sin-destino" href="/expedicion">Expedición</a>
+        <a class="anidado" href="/entregas">Entregas</a>
+        <a class="sin-destino" href="/ventas?desde=expedicion">Expedición Odoo</a>
+        <a class="anidado" href="/stock/entregas">Entregas Odoo</a>
       </div>
     </div>
     <% } %>

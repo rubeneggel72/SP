@@ -1,0 +1,55 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Entregas</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'entrega' : 'entregas' %><% if (q) { %> para «<%= q %>»<% } %>. Se generan al entregar en Expedición. Doble clic abre el detalle y el remito.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/entregas">
+    <input type="search" name="q" value="<%= q %>" placeholder="remito+orden+cliente" aria-label="Filtrar entregas">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/entregas">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="logo-col" aria-label="Empresa"></th>
+          <th class="ordenable" data-col="numero"><a href="#">Remito<i></i></a></th>
+          <th class="ordenable" data-col="orden"><a href="#">Nº de orden<i></i></a></th>
+          <th class="ordenable" data-col="cliente"><a href="#">Cliente<i></i></a></th>
+          <th class="ordenable" data-col="fecha"><a href="#">Fecha<i></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="5" class="vacio"><%= q ? 'Ninguna entrega coincide con la búsqueda.' : 'Todavía no hay entregas. Se crean al entregar productos en Expedición.' %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/entregas/<%= fila._id %>" title="Doble clic para ver el remito" data-numero="<%= fila.numero %>" data-orden="<%= fila.ventaNumero %>" data-cliente="<%= fila.cliente %>" data-fecha="<%= fila.fecha ? new Date(fila.fecha).getTime() : '' %>">
+            <td class="logo-col">
+              <span class="logo-empresa <%= fila.empresa %>" title="<%= fila.empresa === 'ec2' ? 'ECU' : 'EC' %>">
+                <% if (fila.empresa === 'ec2') { %>
+                  <img src="/logo-ecu.png?v=2" alt="ECU">
+                  <span class="logo-empresa-texto">ECU</span>
+                <% } else { %>
+                  <img src="/logo-ec-oscuro.png" alt="EC">
+                <% } %>
+              </span>
+            </td>
+            <td><a href="/entregas/<%= fila._id %>"><%= fila.numero || '—' %></a></td>
+            <td><%= fila.ventaNumero || '—' %></td>
+            <td><%= fila.cliente || '—' %></td>
+            <td><%= fila.fecha ? formatDia(fila.fecha) : '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<script src="/js/lista.js"></script>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

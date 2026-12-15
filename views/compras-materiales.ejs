@@ -44,16 +44,16 @@
       </colgroup>
       <thead>
         <tr>
-          <th>Nº Origen</th>
-          <th>Orden de manufactura</th>
-          <th class="num col-cant">Cantidad</th>
-          <th class="recorte">Producto</th>
-          <th>Compra: Item req. / cant. req.</th>
-          <th class="num" title="Cantidad en existencia">Existencia</th>
-          <th class="num col-cant" title="Cantidad total por entregar a producción en todas las órdenes de fabricación">Para producción</th>
-          <th class="num col-cant" title="Entregado a esta orden (total del ítem en producción)">En producción</th>
-          <th class="num col-cant" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
-          <th class="num col-cant" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
+          <th class="ordenable" data-col="origen"><a href="#">Nº Origen<i></i></a></th>
+          <th class="ordenable" data-col="orden"><a href="#">Orden de manufactura<i></i></a></th>
+          <th class="num col-cant ordenable" data-col="cantidad"><a href="#">Cantidad<i></i></a></th>
+          <th class="recorte ordenable" data-col="producto"><a href="#">Producto<i></i></a></th>
+          <th class="ordenable" data-col="compra"><a href="#">Compra: Item req. / cant. req.<i></i></a></th>
+          <th class="num ordenable" data-col="existencia" title="Cantidad en existencia"><a href="#">Existencia<i></i></a></th>
+          <th class="num col-cant ordenable" data-col="paraproduccion" title="Cantidad total por entregar a producción en todas las órdenes de fabricación"><a href="#">Para producción<i></i></a></th>
+          <th class="num col-cant ordenable" data-col="enproduccion" title="Entregado a esta orden (total del ítem en producción)"><a href="#">En producción<i></i></a></th>
+          <th class="num col-cant ordenable" data-col="sinaprobar" title="Cantidad en órdenes de compra no aprobadas"><a href="#">OC no aprobada<i></i></a></th>
+          <th class="num col-cant ordenable" data-col="aprobada" title="Cantidad en órdenes de compra aprobadas y no recibidas"><a href="#">Aprobada sin recibir<i></i></a></th>
           <th class="col-entrega-items"></th>
           <th class="entrega-titulo">Entrega a producción</th>
         </tr>
@@ -65,7 +65,9 @@
           </tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/produccion/ordenes/<%= fila.id %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>" title="Doble clic para abrir la orden">
+          <% const primero = (fila.componentes && fila.componentes[0]) || {}; %>
+          <% const productoOrden = fila.productoGenerico || (fila.producto && fila.producto !== '—' ? fila.producto : ''); %>
+          <tr class="<%= fila.desdeVenta ? '' : 'abre' %> <%= i % 2 ? 'banda' : '' %>" <%= fila.desdeVenta ? '' : 'tabindex="0"' %> <% if (!fila.desdeVenta) { %>data-href="/produccion/ordenes/<%= fila.id %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>" title="Doble clic para abrir la orden"<% } %> data-origen="<%= fila.origen || '' %>" data-orden="<%= fila.referencia || '' %>" data-cantidad="<%= Number(fila.cantidad) || 0 %>" data-producto="<%= productoOrden %>" data-compra="<%= (fila.componentes || []).map(function (linea) { return linea.nombre || ''; }).filter(Boolean).join(' ') %>" data-existencia="<%= Number(primero.existencia) || 0 %>" data-paraproduccion="<%= Number(primero.paraProduccion) || 0 %>" data-enproduccion="<%= Number(primero.enProduccion) || 0 %>" data-sinaprobar="<%= Number(primero.sinAprobar) || 0 %>" data-aprobada="<%= Number(primero.aprobadaSinRecibir) || 0 %>">
             <td>
               <div class="origen-pila">
                 <strong><%= fila.origen || '—' %></strong>
@@ -76,14 +78,27 @@
               </div>
             </td>
             <td>
+              <% if (fila.desdeVenta) { %>
+                <span>—</span>
+              <% } else { %>
               <div class="origen-pila">
                 <strong<% if (fila.referencia) { %> title="<%= fila.referencia %>"<% } %>><%= fila.referencia || '—' %></strong>
                 <span>F.E.Inicio <%= fila.fechaEstimadaInicio ? formatDia(fila.fechaEstimadaInicio) : '—' %></span>
                 <span>F.E.Fin <%= fila.fechaEstimada ? formatDia(fila.fechaEstimada) : '—' %></span>
               </div>
+              <% } %>
             </td>
             <td class="num col-cant"><%= formatCantidad(fila.cantidad) %></td>
-            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td>
+              <% if (fila.productoGenerico) { %>
+                <div class="origen-pila">
+                  <strong<% if (fila.productoGenerico) { %> title="<%= fila.productoGenerico %>"<% } %>><%= fila.productoGenerico %></strong>
+                  <% if (fila.descripcionGenerico) { %><span title="<%= fila.descripcionGenerico %>"><%= fila.descripcionGenerico %></span><% } %>
+                </div>
+              <% } else { %>
+                <span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span>
+              <% } %>
+            </td>
             <td>
               <% fila.componentes.forEach(function (linea) { %>
                 <div class="componente-total">
@@ -151,7 +166,7 @@
             </td>
             <td class="entrega-lineas col-entrega-items">
               <% fila.componentes.forEach(function (linea) { %>
-                <% if (puedeOperar && linea.productoId) { %>
+                <% if (puedeOperar && !fila.desdeVenta && linea.productoId) { %>
                   <span class="entrega-item">
                     <input class="elige-entrega-item" type="checkbox" data-orden="<%= fila.id %>" data-producto="<%= linea.productoId %>" aria-label="Incluir <%= linea.nombre || 'producto' %> en la entrega">
                     <input class="cant-entrega" type="text" inputmode="decimal" value="<%= formatCantidad(linea.entregaDefecto) %>" aria-label="Cantidad a entregar de <%= linea.nombre || 'producto' %>">
@@ -162,7 +177,7 @@
               <% }) %>
             </td>
             <td class="entrega-celda">
-              <% if (puedeOperar) { %>
+              <% if (puedeOperar && !fila.desdeVenta) { %>
               <input class="elige-entrega" type="checkbox" aria-label="Armar entrega a producción de <%= fila.referencia || fila.origen %>">
               <% } %>
             </td>
@@ -173,6 +188,47 @@
   </div>
 </section>
 <script src="/js/lista.js"></script>
+<script>
+(function () {
+  const tabla = document.querySelector('table.materiales-compra');
+  if (!tabla || !tabla.tBodies[0]) return;
+  const tbody = tabla.tBodies[0];
+  const numericas = new Set(['cantidad', 'existencia', 'paraproduccion', 'enproduccion', 'sinaprobar', 'aprobada']);
+  const comparar = (col, dir) => (a, b) => {
+    const va = a.dataset[col] || '';
+    const vb = b.dataset[col] || '';
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    const cmp = numericas.has(col)
+      ? Number(va) - Number(vb)
+      : va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'desc' ? -cmp : cmp;
+  };
+  tabla.addEventListener('click', (event) => {
+    const link = event.target.closest('th.ordenable a');
+    if (!link || !tabla.contains(link)) return;
+    event.preventDefault();
+    const th = link.closest('th');
+    const col = th.dataset.col;
+    if (!col) return;
+    const flecha = th.querySelector('i');
+    const dir = th.classList.contains('activa') && flecha && flecha.textContent === '↑' ? 'desc' : 'asc';
+    const filas = Array.from(tbody.querySelectorAll('tr')).filter((tr) => !tr.querySelector('.vacio'));
+    filas.sort(comparar(col, dir));
+    filas.forEach((tr, i) => {
+      tr.classList.toggle('banda', i % 2 === 1);
+      tbody.append(tr);
+    });
+    tabla.querySelectorAll('th.ordenable').forEach((otro) => {
+      const activo = otro.dataset.col === col;
+      otro.classList.toggle('activa', activo);
+      const marca = otro.querySelector('i');
+      if (marca) marca.textContent = activo ? (dir === 'desc' ? '↓' : '↑') : '';
+    });
+  });
+})();
+</script>
 <script>
 (function () {
   const wrap = document.querySelector('.tabla-wrap');

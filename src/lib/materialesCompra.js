@@ -1,5 +1,8 @@
 const mongoose = require('mongoose');
 const OrdenManufactura = require('../models/OrdenManufactura');
+const OrdenVenta = require('../models/OrdenVenta');
+const DespieceGenerico = require('../models/DespieceGenerico');
+const ProductoGenerico = require('../models/ProductoGenerico');
 const OrdenCompra = require('../models/OrdenCompra');
 const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
 const OrdenProduccionDeposito = require('../models/OrdenProduccionDeposito');
@@ -8,6 +11,7 @@ const { aplicarEntregasProduccionPendientes } = require('./stock');
 const { materialesPorOrdenes } = require('./manufactura');
 const { notificarTraslado } = require('./notificar');
 const { formatCantidad } = require('./format');
+const { fold } = require('./texto');
 
 function redondearCantidad(valor) {
   return Math.round((Number(valor) || 0) * 1000) / 1000;
@@ -108,6 +112,90 @@ function textoLuz(linea) {
   return `Hay ${hay}, se necesitan ${formatCantidad(linea.necesario || 0)}`;
 }
 
+function esLineaGenerica(linea, ids, nombres) {
+  if (!linea || linea.tipo) return false;
+  return ids.has(Number(linea.productoId)) || nombres.has(fold(linea.producto));
+}
+
+function filaVenta(venta, extra) {
+  return {
+    origen: venta.numero || '',
+    referencia: '',
+    cliente: venta.cliente || '',
+    titulo: venta.titulo || '',
+    fechaVenta: venta.fecha || null,
+    fechaEntrega: venta.entrega || null,
+    fechaEstimadaInicio: null,
+    fechaEstimada: null,
+    desdeVenta: true,
+    ...extra,
+  };
+}
+
+async function filasDesdeVentas() {
+  const [ventas, genericos, despieces] = await Promise.all([
+    OrdenVenta.find({ estado: 'sale', esCotizacion: { $ne: true } })
+      .select('odooId numero cliente titulo fecha entrega lineas marcasLinea')
+      .lean(),
+    ProductoGenerico.find({}).select('productoId nombre').lean(),
+    DespieceGenerico.find({ 'lineas.marca': 'rv' }).select('ventaId lineaId lineas').lean(),
+  ]);
+  const idsGenericos = new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean));
+  const nombresGenericos = new Set(genericos.map((item) => fold(item.nombre)).filter(Boolean));
+  const despieceDe = new Map(despieces.map((doc) => [`${Number(doc.ventaId)}:${Number(doc.lineaId)}`, doc]));
+  const filas = [];
+  ventas.forEach((venta) => {
+    const marcas = new Map((venta.marcasLinea || []).map((marca) => [Number(marca.lineaId), marca]));
+    (venta.lineas || []).forEach((linea) => {
+      if (!linea || linea.tipo || !Number(linea.productoId)) return;
+      if (esLineaGenerica(linea, idsGenericos, nombresGenericos)) {
+        const despiece = despieceDe.get(`${Number(venta.odooId)}:${Number(linea.id)}`);
+        const nombre = String(linea.producto || '').trim();
+        const desc = String(linea.detalle || '').trim();
+        (despiece && despiece.lineas || []).forEach((parte) => {
+          if (parte.marca !== 'rv' || !Number(parte.productoId)) return;
+          const cant = redondearCantidad(parte.cantidad);
+          if (cant <= 0) return;
+          filas.push(filaVenta(venta, {
+            id: `venta-${venta.odooId}-${linea.id}-${parte.productoId}`,
+            cantidad: cant,
+            producto: '—',
+            productoGenerico: nombre,
+            descripcionGenerico: desc && fold(desc) !== fold(nombre) ? desc : '',
+            componentes: [{
+              productoId: Number(parte.productoId),
+              nombre: parte.nombre || '',
+              codigo: '',
+              unidad: '',
+              porUsar: cant,
+            }],
+          }));
+        });
+        return;
+      }
+      const marca = marcas.get(Number(linea.id));
+      if (!marca || !marca.rv) return;
+      const cant = redondearCantidad(linea.cantidad);
+      if (cant <= 0) return;
+      filas.push(filaVenta(venta, {
+        id: `venta-${venta.odooId}-${linea.id}`,
+        cantidad: cant,
+        producto: '—',
+        productoGenerico: '',
+        descripcionGenerico: '',
+        componentes: [{
+          productoId: Number(linea.productoId),
+          nombre: linea.producto || '',
+          codigo: '',
+          unidad: '',
+          porUsar: cant,
+        }],
+      }));
+    });
+  });
+  return filas;
+}
+
 async function listarMaterialesCompra() {
   await aplicarEntregasProduccionPendientes();
   const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
@@ -136,6 +224,7 @@ async function listarMaterialesCompra() {
       componentes,
     });
   });
+  filas.push(...await filasDesdeVentas());
   const idsStock = [...new Set(filas.flatMap((fila) => fila.componentes.map((linea) => Number(linea.productoId)).filter(Boolean)))];
   paraProduccion.forEach((lista) => lista.sort((a, b) => a.numero.localeCompare(b.numero, 'es')));
   const [existencias, compras, entregado] = await Promise.all([
@@ -195,7 +284,7 @@ async function componentesSeleccionados(seleccion) {
     const orden = String(item && item.orden || '');
     const producto = Number(item && item.producto);
     const cantidad = cantidadPedida(item && item.cantidad);
-    if (!/^[a-f0-9]{24}$/i.test(orden) || !producto || !cantidad) return;
+    if (!orden || !producto || !cantidad) return;
     if (!porOrden.has(orden)) porOrden.set(orden, new Map());
     const productos = porOrden.get(orden);
     productos.set(producto, redondearCantidad((productos.get(producto) || 0) + cantidad));
@@ -235,7 +324,7 @@ async function crearEntregasAlmacen(grupos, devolver = false, autor = null) {
   pedidos.forEach((grupo) => {
     const id = String(grupo && grupo.orden || '');
     const fila = porId.get(id);
-    if (!fila) return;
+    if (!fila || fila.desdeVenta) return;
     const elegidos = new Map();
     [].concat(grupo.lineas || []).forEach((linea) => {
       const producto = Number(linea && linea.producto);

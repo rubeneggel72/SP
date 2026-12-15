@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Nueva cotización</h1>
-    <p class="ayuda">Queda como cotización. En el registro, Aprobar la convierte en orden de venta.</p>
+    <p class="ayuda"><% if (datos.clon) { %>Copia de <%= datos.origen || 'la orden' %>. Al crearla queda una cotización nueva, con los mismos datos.<% } else { %>Queda como cotización. En el registro, Aprobar la convierte en orden de venta.<% } %></p>
   </div>
   <a class="boton" href="/ventas">Volver</a>
 </div>
@@ -48,6 +48,62 @@
     <label>Entrega
       <input type="date" name="entrega" value="<%= datos.entrega %>" aria-label="Entrega">
     </label>
+    <% if (datos.clon) { %>
+    <label>Referencia del cliente
+      <input type="text" name="referencia" maxlength="120" value="<%= datos.referencia || '' %>" aria-label="Referencia del cliente">
+    </label>
+    <label>Fecha
+      <input type="date" name="plazo" value="<%= datos.plazo || '' %>" aria-label="Fecha">
+    </label>
+    <label>Vendedor
+      <% if (datos.vendedores && datos.vendedores.length) { %>
+        <select name="vendedor" aria-label="Vendedor">
+          <option value="">—</option>
+          <% datos.vendedores.forEach(function (usuario) { %>
+            <option value="<%= usuario.id %>" <%= String(usuario.id) === String(datos.vendedor) ? 'selected' : '' %>><%= usuario.nombre %></option>
+          <% }) %>
+        </select>
+      <% } else if (datos.vendedor) { %>
+        <input type="hidden" name="vendedor" value="<%= datos.vendedor %>">
+        <input type="text" value="<%= datos.vendedor %>" readonly>
+      <% } else { %>
+        <input type="text" value="—" readonly>
+      <% } %>
+    </label>
+    <label class="check">Equipo
+      <input type="checkbox" name="equipo" value="1" <%= datos.equipo ? 'checked' : '' %> aria-label="Equipo">
+    </label>
+    <% } %>
+    <% if (datos.lineas && datos.lineas.length) { %>
+    <div class="ancho clon-lineas">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Descripción</th>
+            <th class="num">Cantidad</th>
+            <th class="num">Precio</th>
+            <th class="num">Descuento %</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% datos.lineas.forEach(function (linea) { %>
+            <tr>
+              <td>
+                <%= linea.producto || '—' %>
+                <input type="hidden" name="lineaProducto" value="<%= linea.producto %>">
+                <input type="hidden" name="lineaProductoId" value="<%= linea.productoId %>">
+              </td>
+              <td><input type="text" name="lineaDetalle" value="<%= linea.detalle || '' %>" aria-label="Descripción de <%= linea.producto %>"></td>
+              <td><input class="linea-num" type="text" inputmode="decimal" name="lineaCantidad" value="<%= linea.cantidad %>" aria-label="Cantidad de <%= linea.producto %>"></td>
+              <td><input class="linea-num" type="text" inputmode="decimal" name="lineaPrecio" value="<%= linea.precio %>" aria-label="Precio de <%= linea.producto %>"></td>
+              <td><input class="linea-num" type="text" inputmode="decimal" name="lineaDescuento" value="<%= linea.descuento || '' %>" aria-label="Descuento de <%= linea.producto %>"></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+    <% } else { %>
     <label class="ancho busca">Producto
       <input type="text" name="producto" autocomplete="off" value="<%= datos.producto %>" placeholder="Producto o código, opcional" aria-label="Producto" aria-autocomplete="list" data-sugerencias="/ventas/productos" data-extra="codigo">
       <input type="hidden" name="productoId" value="<%= datos.productoId || '' %>">
@@ -61,6 +117,7 @@
     <label>Descuento %
       <input type="text" name="descuento" inputmode="decimal" value="<%= datos.descuento || '' %>" placeholder="0" aria-label="Descuento" title="Porcentaje que se descuenta del precio al imprimir">
     </label>
+    <% } %>
     <div class="ancho">
       <button class="primario" type="submit">Crear cotización</button>
     </div>

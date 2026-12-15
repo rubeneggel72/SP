@@ -14,11 +14,13 @@ const {
   guardarOrden,
   crearCotizacion,
   accionOrden,
+  eliminarOrden,
   buscarClientes,
   buscarProductos,
   marcaDeLinea,
 } = require('../lib/ventas');
-const { resumenMovimientos, fabricacionAbierta } = require('../lib/stock');
+const { resumenMovimientos, fabricacionAbierta, despacharVenta } = require('../lib/stock');
+const OperacionStock = require('../models/OperacionStock');
 const ProductoStock = require('../models/ProductoStock');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const DespieceGenerico = require('../models/DespieceGenerico');
@@ -29,6 +31,7 @@ const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const { veSeccion } = require('../lib/navVisibilidad');
 const { generarPdfCotizacion } = require('../lib/pdfCotizacion');
+const { registrarExpedicion } = require('../lib/expedicion');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -52,6 +55,77 @@ function cantidadForzar(valor) {
   return Math.round(n * 1000) / 1000;
 }
 
+const ESTADOS_DESPACHO = {
+  'por-completar': 'Por completar',
+  parcial: 'Parcial',
+  completado: 'Completado',
+};
+
+function estadoDespachoDe(lineas, despachos, cancelados) {
+  const hechos = new Map();
+  (despachos || []).forEach((item) => {
+    if (cancelados && cancelados.has(Number(item.entregaOdooId))) return;
+    const lineaId = Number(item.lineaId);
+    const cant = Number(item.cantidad) || 0;
+    if (!lineaId || cant <= 0) return;
+    hechos.set(lineaId, Math.round(((hechos.get(lineaId) || 0) + cant) * 1000) / 1000);
+  });
+  const propias = (lineas || []).filter((linea) => !linea.tipo && linea.productoId && Number(linea.cantidad) > 0);
+  if (!propias.length) return 'por-completar';
+  let alguna = false;
+  let todas = true;
+  propias.forEach((linea) => {
+    const total = Math.round((Number(linea.cantidad) || 0) * 1000) / 1000;
+    const hecho = hechos.get(Number(linea.id)) || 0;
+    if (hecho > 0.0001) alguna = true;
+    if (total - hecho > 0.0001) todas = false;
+  });
+  if (todas) return 'completado';
+  if (alguna) return 'parcial';
+  return 'por-completar';
+}
+
+async function guardarEstadoDespacho(odooId, lineas) {
+  const doc = await OrdenVenta.findOne({ odooId: Number(odooId) }).select('lineas despachos estadoDespacho').lean();
+  if (!doc) return 'por-completar';
+  const ids = [...new Set((doc.despachos || []).map((item) => Number(item.entregaOdooId)).filter(Boolean))];
+  const operaciones = ids.length
+    ? await OperacionStock.find({ odooId: { $in: ids } }).select('odooId estado').lean()
+    : [];
+  const cancelados = new Set(operaciones.filter((op) => op.estado === 'cancel').map((op) => op.odooId));
+  const estado = estadoDespachoDe(lineas || doc.lineas, doc.despachos, cancelados);
+  if (doc.estadoDespacho !== estado) {
+    await OrdenVenta.updateOne({ odooId: Number(odooId) }, { $set: { estadoDespacho: estado } });
+  }
+  return estado;
+}
+
+async function marcarEstadoDespacho(lista) {
+  const ids = lista.map((venta) => Number(venta.id)).filter(Boolean);
+  if (!ids.length) return;
+  const docs = await OrdenVenta.find({ odooId: { $in: ids } }).select('odooId lineas despachos estadoDespacho').lean();
+  const porId = new Map(docs.map((doc) => [doc.odooId, doc]));
+  const entregas = [];
+  docs.forEach((doc) => (doc.despachos || []).forEach((item) => {
+    if (item.entregaOdooId) entregas.push(Number(item.entregaOdooId));
+  }));
+  const operaciones = entregas.length
+    ? await OperacionStock.find({ odooId: { $in: [...new Set(entregas)] } }).select('odooId estado').lean()
+    : [];
+  const cancelados = new Set(operaciones.filter((op) => op.estado === 'cancel').map((op) => op.odooId));
+  const writes = [];
+  lista.forEach((venta) => {
+    const doc = porId.get(Number(venta.id));
+    const estado = doc ? estadoDespachoDe(doc.lineas, doc.despachos, cancelados) : 'por-completar';
+    venta.estadoDespacho = estado;
+    venta.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estado];
+    if (doc && doc.estadoDespacho !== estado) {
+      writes.push({ updateOne: { filter: { odooId: doc.odooId }, update: { $set: { estadoDespacho: estado } } } });
+    }
+  });
+  if (writes.length) await OrdenVenta.bulkWrite(writes, { ordered: false });
+}
+
 const PAGE_SIZE = 20;
 const ORDEN = {
   numero: (venta) => venta.numero,
@@ -63,6 +137,7 @@ const ORDEN = {
   total: (venta) => venta.total,
   estado: (venta) => venta.estadoEtiqueta,
   equipo: (venta) => (venta.equipo ? 1 : 0),
+  despacho: (venta) => venta.estadoDespachoEtiqueta || '',
 };
 const NUMERICAS = new Set(['fecha', 'entrega', 'total', 'equipo']);
 
@@ -138,7 +213,38 @@ function sectorPedido(user, desde) {
   if (desde === 'ingenieria' && veSeccion(user, 'ingenieria')) return 'ingenieria';
   if (desde === 'compras' && veSeccion(user, 'compras')) return 'compras';
   if (desde === 'produccion' && (veSeccion(user, 'produccion') || veSeccion(user, 'manufactura'))) return 'produccion';
+  if (desde === 'expedicion' && veSeccion(user, 'stock')) return 'expedicion';
   return '';
+}
+
+function leerCantidadDespacho(valor) {
+  const s = String(valor ?? '').trim();
+  if (!s) return null;
+  let limpio = s.replace(/\s/g, '');
+  if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+  else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+  const n = Number(limpio);
+  if (!Number.isFinite(n) || n <= 0 || n > 1e6) return null;
+  return Math.round(n * 1000) / 1000;
+}
+
+async function despachadoPorLinea(odooId) {
+  const doc = await OrdenVenta.findOne({ odooId }).select('despachos').lean();
+  const lista = (doc && doc.despachos) || [];
+  const ids = [...new Set(lista.map((item) => Number(item.entregaOdooId)).filter(Boolean))];
+  const operaciones = ids.length
+    ? await OperacionStock.find({ odooId: { $in: ids } }).select('odooId estado').lean()
+    : [];
+  const cancelados = new Set(operaciones.filter((op) => op.estado === 'cancel').map((op) => op.odooId));
+  const mapa = new Map();
+  lista.forEach((item) => {
+    if (cancelados.has(Number(item.entregaOdooId))) return;
+    const id = Number(item.lineaId);
+    const cant = Number(item.cantidad) || 0;
+    if (!id || cant <= 0) return;
+    mapa.set(id, Math.round(((mapa.get(id) || 0) + cant) * 1000) / 1000);
+  });
+  return mapa;
 }
 
 function accesoVentas(req, res) {
@@ -189,11 +295,48 @@ router.get('/ventas/productos', requireAlgunaSeccion(['ventas', 'ordenesVenta'])
   }
 }));
 
+function datosNueva(body) {
+  const productos = [].concat(body.lineaProducto || []);
+  const ids = [].concat(body.lineaProductoId || []);
+  const detalles = [].concat(body.lineaDetalle || []);
+  const cantidades = [].concat(body.lineaCantidad || []);
+  const precios = [].concat(body.lineaPrecio || []);
+  const descuentos = [].concat(body.lineaDescuento || []);
+  const lineas = productos.map((producto, i) => ({
+    producto: String(producto || ''),
+    productoId: String(ids[i] || ''),
+    detalle: String(detalles[i] || ''),
+    cantidad: String(cantidades[i] || '1'),
+    precio: String(precios[i] || ''),
+    descuento: String(descuentos[i] || ''),
+  })).filter((linea) => linea.producto.trim());
+  return {
+    empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
+    cliente: String(body.cliente || ''),
+    clienteId: String(body.clienteId || ''),
+    titulo: String(body.titulo || ''),
+    entrega: String(body.entrega || ''),
+    referencia: String(body.referencia || ''),
+    vendedor: String(body.vendedor || ''),
+    vendedores: [],
+    plazo: String(body.plazo || ''),
+    equipo: body.equipo === '1' || body.equipo === 'on',
+    producto: String(body.producto || ''),
+    productoId: String(body.productoId || ''),
+    cantidad: String(body.cantidad || '1'),
+    precio: String(body.precio || ''),
+    descuento: String(body.descuento || ''),
+    lineas,
+    clon: Boolean(lineas.length || body.referencia || body.plazo || body.vendedor),
+    origen: '',
+  };
+}
+
 router.get('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), (req, res) => {
   res.render('venta-nueva', {
     title: 'Nueva cotización',
     seccion: 'ventas',
-    datos: { empresa: 'ec', cliente: '', clienteId: '', titulo: '', entrega: '', producto: '', productoId: '', cantidad: '1', precio: '', descuento: '' },
+    datos: datosNueva({}),
   });
 });
 
@@ -212,23 +355,12 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
     return res.render('venta-nueva', {
       title: 'Nueva cotización',
       seccion: 'ventas',
-      datos: {
-        empresa: String(req.body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
-        cliente: String(req.body.cliente || ''),
-        clienteId: String(req.body.clienteId || ''),
-        titulo: String(req.body.titulo || ''),
-        entrega: String(req.body.entrega || ''),
-        producto: String(req.body.producto || ''),
-        productoId: String(req.body.productoId || ''),
-        cantidad: String(req.body.cantidad || '1'),
-        precio: String(req.body.precio || ''),
-        descuento: String(req.body.descuento || ''),
-      },
+      datos: datosNueva(req.body || {}),
     });
   }
 }));
 
-router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura']), asyncRoute(async (req, res) => {
+router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
   const q = String(req.query.q || '');
@@ -250,11 +382,19 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
   }
   const terminos = terminosBusqueda(q).map((termino) => fold(termino));
   let lista = ventas.filter((venta) => (!sector || !venta.esCotizacion) && terminos.every((termino) => venta.texto.includes(termino)));
+  if (sector === 'expedicion') {
+    lista.forEach((venta) => {
+      const estado = ESTADOS_DESPACHO[venta.estadoDespacho] ? venta.estadoDespacho : 'por-completar';
+      venta.estadoDespacho = estado;
+      venta.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estado];
+    });
+  }
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
   lista.sort(comparar(col || 'numero', col ? dir : 'desc'));
   lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  if (sector === 'expedicion') await marcarEstadoDespacho(lista);
   const hrefColumna = (clave) => {
     const params = new URLSearchParams();
     if (sector) params.set('desde', sector);
@@ -270,8 +410,8 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
     extra.dir = dir;
   }
   res.render('ventas-odoo', {
-    title: sector ? 'Órdenes de venta' : 'Ventas',
-    seccion: sector || 'ventas',
+    title: sector === 'expedicion' ? 'Expedición Odoo' : (sector ? 'Órdenes de venta' : 'Ventas'),
+    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
     desde: sector,
     verPrecios: !sector,
     ventas: lista,
@@ -398,7 +538,112 @@ router.get('/ventas/:id/pdf', requireAlgunaSeccion(['ventas', 'ordenesVenta']), 
   }
 }));
 
-router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura']), asyncRoute(async (req, res) => {
+router.post('/ventas/:id/despachar', requireAlgunaSeccion(['stock']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  const volver = id ? `/ventas/${id}?desde=expedicion` : '/ventas?desde=expedicion';
+  if (!veSeccion(req.session.user, 'stock')) {
+    avisar(req, 'error', 'Solo Stock puede despachar.');
+    return res.redirect(volver);
+  }
+  if (!id) return res.redirect('/ventas?desde=expedicion');
+  let orden;
+  try {
+    orden = await leerOrden(id);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo abrir la orden.'));
+    return res.redirect(volver);
+  }
+  if (!orden) {
+    avisar(req, 'error', 'La venta no existe.');
+    return res.redirect('/ventas?desde=expedicion');
+  }
+  const lineaId = Number(req.body.lineaId);
+  const linea = (orden.lineas || []).find((item) => Number(item.id) === lineaId && !item.tipo);
+  const pedida = leerCantidadDespacho(req.body.cantidad);
+  const ya = (await despachadoPorLinea(id)).get(lineaId) || 0;
+  const total = Math.round((Number(linea && linea.cantidad) || 0) * 1000) / 1000;
+  const pendiente = Math.round((total - ya) * 1000) / 1000;
+  if (!linea || !linea.productoId) {
+    avisar(req, 'error', 'Esa línea no se puede despachar.');
+    return res.redirect(volver);
+  }
+  if (pedida == null) {
+    avisar(req, 'error', 'Indicá cuánto despachás.');
+    return res.redirect(volver);
+  }
+  if (pedida - total > 0.0001 || pedida - pendiente > 0.0001) {
+    avisar(req, 'error', 'No podés despachar más que la cantidad pendiente.');
+    return res.redirect(volver);
+  }
+  if (orden.estado !== 'sale') {
+    avisar(req, 'error', 'Solo se puede despachar una orden de venta.');
+    return res.redirect(volver);
+  }
+  try {
+    const resultado = await despacharVenta({
+      ventaId: id,
+      lineaId,
+      productoId: linea.productoId,
+      producto: linea.producto,
+      cantidad: pedida,
+      clienteId: orden.clienteId,
+      cliente: orden.cliente,
+      numero: orden.numero,
+    });
+    const texto = resultado.numero
+      ? `Se despachó ${formatCantidad(pedida)}. Quedó la entrega ${resultado.numero}.`
+      : `Se despachó ${formatCantidad(pedida)}.`;
+    avisar(req, resultado.aviso ? 'error' : 'ok', resultado.aviso ? `${texto} ${resultado.aviso}` : texto);
+    await guardarEstadoDespacho(id, orden.lineas);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo generar la entrega.'));
+  }
+  return res.redirect(volver);
+}));
+
+router.get('/ventas/:id/clonar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa cotización no existe.' });
+  const orden = await leerOrden(id);
+  if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa cotización no existe.' });
+  const local = await OrdenVenta.findOne({ odooId: id }).select('equipo').lean();
+  const lineas = (orden.lineas || [])
+    .filter((linea) => linea && !linea.tipo && (linea.productoId || String(linea.producto || '').trim()))
+    .map((linea) => ({
+      producto: linea.producto || '',
+      productoId: linea.productoId || '',
+      detalle: linea.detalle && linea.detalle !== linea.producto ? linea.detalle : '',
+      cantidad: linea.cantidadTexto || '1',
+      precio: linea.precioTexto || '',
+      descuento: linea.descuentoTexto || '',
+    }));
+  return res.render('venta-nueva', {
+    title: 'Nueva cotización',
+    seccion: 'ventas',
+    datos: {
+      empresa: orden.empresa === 'ec2' ? 'ec2' : 'ec',
+      cliente: orden.cliente || '',
+      clienteId: orden.clienteId || '',
+      titulo: orden.titulo || '',
+      entrega: orden.entregaDia || '',
+      referencia: orden.referencia || '',
+      vendedor: orden.vendedorId || '',
+      vendedores: orden.vendedores || [],
+      plazo: orden.plazo || '',
+      equipo: Boolean(local && local.equipo),
+      producto: '',
+      productoId: '',
+      cantidad: '1',
+      precio: '',
+      descuento: '',
+      lineas,
+      clon: true,
+      origen: orden.numero || '',
+    },
+  });
+}));
+
+router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
   const id = idVenta(req.params.id);
@@ -515,14 +760,29 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden.puedeConfirmar = false;
     orden.puedeCancelar = false;
     orden.puedeBorrador = false;
+    orden.puedeEliminar = false;
     orden.puedeAgregar = false;
+  }
+  if (sector === 'expedicion') {
+    const despachado = await despachadoPorLinea(id);
+    orden.lineas.forEach((linea) => {
+      const hecho = despachado.get(Number(linea.id)) || 0;
+      const total = Math.round((Number(linea.cantidad) || 0) * 1000) / 1000;
+      linea.despachado = hecho;
+      linea.pendiente = Math.max(0, Math.round((total - hecho) * 1000) / 1000);
+    });
+    const estadoDespacho = await guardarEstadoDespacho(id, orden.lineas);
+    orden.estadoDespacho = estadoDespacho;
+    orden.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estadoDespacho];
   }
   res.render('venta', {
     title: orden.numero || 'Venta',
-    seccion: sector || 'ventas',
+    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
     orden,
     verPrecios: !sector,
+    idsGenericos: [...idsGenericos],
     editarDespiece: sector === 'ingenieria',
+    despachar: sector === 'expedicion',
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
   });
 }));
@@ -531,8 +791,14 @@ router.post('/ventas/:id/guardar', requireAlgunaSeccion(['ventas', 'ordenesVenta
   const id = idVenta(req.params.id);
   if (!id) return res.redirect('/ventas');
   try {
-    await guardarOrden(id, req.body, req.session.user.id);
-    avisar(req, 'ok', 'Se guardó.');
+    const resultado = await guardarOrden(id, req.body, req.session.user.id);
+    const hechas = resultado && resultado.fabricaciones;
+    const extra = hechas === 1
+      ? ' Se creó la orden de manufactura.'
+      : hechas > 1
+        ? ` Se crearon ${hechas} órdenes de manufactura.`
+        : '';
+    avisar(req, 'ok', `Se guardó.${extra}`);
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo guardar.'));
   }
@@ -560,6 +826,11 @@ router.post('/ventas/:id/accion', requireAlgunaSeccion(['ventas', 'ordenesVenta'
     let mensaje = MENSAJES_ACCION[accion] || 'Listo.';
     if (accion === 'confirmar') {
       try {
+        await registrarExpedicion(id);
+      } catch (error) {
+        console.error('No se pudo guardar la expedición.');
+      }
+      try {
         mensaje += fraseVolcado(await volcarForzadas(id, { aprobada: true }));
       } catch (error) {
         avisar(req, 'error', `${mensaje} No se pudo cargar el ítem forzado en Compras KM: ${error.message}`);
@@ -581,6 +852,19 @@ router.post('/ventas/:id/accion', requireAlgunaSeccion(['ventas', 'ordenesVenta'
     avisar(req, 'error', mensajeError(err, 'No se pudo completar la acción.'));
   }
   return res.redirect(`/ventas/${id}`);
+}));
+
+router.post('/ventas/:id/eliminar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.redirect('/ventas');
+  try {
+    await eliminarOrden(id);
+    avisar(req, 'ok', 'Se eliminó.');
+    return res.redirect('/ventas');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo eliminar.'));
+    return res.redirect(`/ventas/${id}`);
+  }
 }));
 
 module.exports = router;

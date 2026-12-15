@@ -1,0 +1,124 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= fila.numero || 'Expedición' %></h1>
+    <p class="ayuda"><%= fila.cliente || 'Sin cliente' %><% if (fila.titulo) { %> · <%= fila.titulo %><% } %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/expedicion">Volver</a>
+  </div>
+</div>
+<section class="panel carga">
+  <div class="ficha">
+    <label>Nº de orden<input type="text" value="<%= fila.numero || '—' %>" readonly></label>
+    <label>Cliente<input type="text" value="<%= fila.cliente || '—' %>" readonly></label>
+    <label>Título<input type="text" value="<%= fila.titulo || '—' %>" readonly></label>
+    <label>Vendedor<input type="text" value="<%= fila.vendedor || '—' %>" readonly></label>
+    <label>Fecha de venta<input type="text" value="<%= fila.fecha ? formatDia(fila.fecha) : '—' %>" readonly></label>
+    <label>Fecha de entrega<input type="text" value="<%= fila.entrega ? formatDia(fila.entrega) : '—' %>" readonly></label>
+  </div>
+</section>
+<h2 class="antes-panel">Productos</h2>
+<p class="ayuda entrega-aviso" id="entrega-aviso" role="status"></p>
+<section class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos expedicion-productos">
+      <thead>
+        <tr>
+          <th>Producto</th>
+          <th>Descripción</th>
+          <th class="num">Existencias</th>
+          <th class="num">Entregar</th>
+          <th class="num">Entregada</th>
+          <th>Entregar</th>
+          <th>Devolver</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!productos.length) { %>
+          <tr><td colspan="7" class="vacio">Esta orden no tiene productos.</td></tr>
+        <% } %>
+        <% productos.forEach(function (linea, i) { %>
+          <tr class="<%= linea.hijo ? 'parte-generico' : '' %> <%= i % 2 ? 'banda' : '' %>">
+            <td class="<%= linea.hijo ? 'parte' : '' %>"><%= linea.producto || '—' %></td>
+            <td><%= linea.detalle && linea.detalle !== linea.producto ? linea.detalle : '—' %></td>
+            <td class="num"><%= linea.existencia == null ? '—' : formatCantidad(linea.existencia) %></td>
+            <td class="num"><%= linea.generico || linea.cantidad == null ? '—' : formatCantidad(linea.cantidad) %></td>
+            <td class="num"><%= linea.generico || linea.entregada == null ? '—' : formatCantidad(linea.entregada) %></td>
+            <td>
+              <% if (!linea.generico && linea.pendiente > 0 && linea.existencia > 0) { %>
+                <form class="despacho-acciones entregar" method="post" action="/expedicion/<%= fila.ventaId %>/entregar">
+                  <input type="hidden" name="lineaId" value="<%= linea.lineaId %>">
+                  <input type="hidden" name="productoId" value="<%= linea.productoId || '' %>">
+                  <input type="hidden" name="hijo" value="<%= linea.hijo ? '1' : '0' %>">
+                  <input class="linea-num" type="text" inputmode="decimal" name="cantidad" data-pendiente="<%= linea.pendiente %>" aria-label="Entregar de <%= linea.producto %>" autocomplete="off">
+                  <button class="primario" type="submit">Entregar</button>
+                </form>
+              <% } else if (!linea.generico && linea.entregada > 0) { %>
+                <span class="ayuda">Completo</span>
+              <% } %>
+            </td>
+            <td>
+              <% if (!linea.generico && linea.entregada > 0) { %>
+                <form class="despacho-acciones devolver" method="post" action="/expedicion/<%= fila.ventaId %>/devolver">
+                  <input type="hidden" name="lineaId" value="<%= linea.lineaId %>">
+                  <input type="hidden" name="productoId" value="<%= linea.productoId || '' %>">
+                  <input type="hidden" name="hijo" value="<%= linea.hijo ? '1' : '0' %>">
+                  <input class="linea-num" type="text" inputmode="decimal" name="cantidad" data-entregada="<%= linea.entregada %>" aria-label="Cantidad a devolver de <%= linea.producto %>" autocomplete="off">
+                  <button class="boton" type="submit">Devolver</button>
+                </form>
+              <% } %>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script>
+document.querySelectorAll('form.entregar').forEach((form) => {
+  form.addEventListener('submit', (event) => {
+    const aviso = document.getElementById('entrega-aviso');
+    const input = form.querySelector('input[name="cantidad"]');
+    const pendiente = Number(input.dataset.pendiente);
+    let texto = String(input.value || '').trim().replace(/\s/g, '');
+    if (texto.includes(',') && texto.includes('.')) texto = texto.replace(/\./g, '').replace(',', '.');
+    else if (texto.includes(',')) texto = texto.replace(',', '.');
+    const cantidad = Number(texto);
+    const invalida = !texto || !Number.isFinite(cantidad) || cantidad <= 0;
+    if (invalida || cantidad - pendiente > 0.0001) {
+      event.preventDefault();
+      aviso.classList.add('error');
+      aviso.textContent = invalida
+        ? 'Indicá la cantidad a entregar.'
+        : 'No podés entregar más que la cantidad pendiente.';
+      return;
+    }
+    aviso.classList.remove('error');
+    aviso.textContent = '';
+  });
+});
+document.querySelectorAll('form.devolver').forEach((form) => {
+  form.addEventListener('submit', (event) => {
+    const aviso = document.getElementById('entrega-aviso');
+    const input = form.querySelector('input[name="cantidad"]');
+    const entregada = Number(input.dataset.entregada);
+    let texto = String(input.value || '').trim().replace(/\s/g, '');
+    if (texto.includes(',') && texto.includes('.')) texto = texto.replace(/\./g, '').replace(',', '.');
+    else if (texto.includes(',')) texto = texto.replace(',', '.');
+    const cantidad = Number(texto);
+    const invalida = !texto || !Number.isFinite(cantidad) || cantidad <= 0;
+    if (invalida || cantidad - entregada > 0.0001) {
+      event.preventDefault();
+      aviso.classList.add('error');
+      aviso.textContent = invalida
+        ? 'Indicá la cantidad a devolver.'
+        : 'No podés devolver más que la cantidad entregada.';
+      return;
+    }
+    aviso.classList.remove('error');
+    aviso.textContent = '';
+  });
+});
+</script>
+<%- include('partials/footer') %>

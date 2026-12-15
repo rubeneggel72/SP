@@ -1,0 +1,61 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Expedición</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Entran al aprobar una orden de venta. Doble clic abre el detalle.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/expedicion">
+    <input type="search" name="q" value="<%= q %>" placeholder="número+cliente+título" aria-label="Filtrar expediciones">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/expedicion">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="logo-col" aria-label="Empresa"></th>
+          <th class="ordenable" data-col="numero"><a href="#">Nº de orden<i></i></a></th>
+          <th class="ordenable" data-col="cliente"><a href="#">Cliente<i></i></a></th>
+          <th class="ordenable" data-col="titulo"><a href="#">Título<i></i></a></th>
+          <th class="ordenable" data-col="fecha"><a href="#">Fecha de venta<i></i></a></th>
+          <th class="ordenable" data-col="entrega"><a href="#">Fecha de entrega<i></i></a></th>
+          <th class="ordenable" data-col="listo"><a href="#">Listo<i></i></a></th>
+          <th class="ordenable" data-col="estado"><a href="#">Estado<i></i></a></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="8" class="vacio"><%= q ? 'Ningún registro coincide con la búsqueda.' : 'Todavía no hay expediciones. Se crean al aprobar una orden de venta.' %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/expedicion/<%= fila.ventaId %>" title="Doble clic para ver los productos" data-numero="<%= fila.numero %>" data-cliente="<%= fila.cliente %>" data-titulo="<%= fila.titulo %>" data-fecha="<%= fila.fecha ? new Date(fila.fecha).getTime() : '' %>" data-entrega="<%= fila.entrega ? new Date(fila.entrega).getTime() : '' %>" data-listo="<%= fila.listoTexto %>" data-estado="<%= fila.estadoEntregaEtiqueta %>">
+            <td class="logo-col">
+              <span class="logo-empresa <%= fila.empresa %>" title="<%= fila.empresa === 'ec2' ? 'ECU' : 'EC' %>">
+                <% if (fila.empresa === 'ec2') { %>
+                  <img src="/logo-ecu.png?v=2" alt="ECU">
+                  <span class="logo-empresa-texto">ECU</span>
+                <% } else { %>
+                  <img src="/logo-ec-oscuro.png" alt="EC">
+                <% } %>
+              </span>
+            </td>
+            <td><a href="/expedicion/<%= fila.ventaId %>"><%= fila.numero || '—' %></a></td>
+            <td><%= fila.cliente || '—' %></td>
+            <td><%= fila.titulo || '—' %></td>
+            <td><%= fila.fecha ? formatDia(fila.fecha) : '—' %></td>
+            <td><%= fila.entrega ? formatDia(fila.entrega) : '—' %></td>
+            <td><%= fila.listoTexto %></td>
+            <td><span class="estado-prod <%= fila.estadoEntrega %>"><%= fila.estadoEntregaEtiqueta %></span></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<script src="/js/lista.js"></script>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

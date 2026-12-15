@@ -7,11 +7,13 @@ const OperacionStock = require('../models/OperacionStock');
 const ListaMaterial = require('../models/ListaMaterial');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const OrdenVenta = require('../models/OrdenVenta');
+const OrdenEntrega = require('../models/OrdenEntrega');
 const OrdenCompra = require('../models/OrdenCompra');
 const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
 const Ajuste = require('../models/Ajuste');
 
 const IDIOMA = { lang: 'es_419' };
+const CONTEXTO_INVENTARIO = { inventory_mode: true, lang: 'es_419' };
 const ESTADOS = {
   draft: 'Borrador',
   waiting: 'En espera de otra operación',
@@ -344,7 +346,7 @@ async function buscarContactos(q, tipo) {
   return filas.map((fila) => ({ id: fila.id, nombre: texto(fila.name) }));
 }
 
-async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas }) {
+async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas, validar = true, ventaId = null }) {
   const almacen = await Almacen.findOne({ odooId: Number(almacenId) }).lean();
   if (!almacen) throw new Error('Elegí un almacén.');
   const esEntrega = tipo === 'outgoing';
@@ -376,6 +378,7 @@ async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas }) {
       procure_method: 'make_to_stock',
       date: ahora,
     };
+    if (Number(linea.lineaVentaId)) move.sale_line_id = Number(linea.lineaVentaId);
     if (companyId) move.company_id = companyId;
     return [0, 0, move];
   });
@@ -389,12 +392,26 @@ async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas }) {
   };
   if (companyId) valores.company_id = companyId;
   if (Number(contactoId)) valores.partner_id = Number(contactoId);
+  if (Number(ventaId)) valores.sale_id = Number(ventaId);
 
-  const creado = await ejecutar(uid, 'stock.picking', 'create', [valores], { context: IDIOMA });
+  let creado;
+  try {
+    creado = await ejecutar(uid, 'stock.picking', 'create', [valores], { context: IDIOMA });
+  } catch (err) {
+    if (!valores.sale_id && !lineas.some((linea) => Number(linea.lineaVentaId))) throw err;
+    delete valores.sale_id;
+    valores.move_ids = valores.move_ids.map((comando) => {
+      const move = { ...comando[2] };
+      delete move.sale_line_id;
+      return [0, 0, move];
+    });
+    creado = await ejecutar(uid, 'stock.picking', 'create', [valores], { context: IDIOMA });
+  }
   const pickingId = idCreado(creado);
   let aviso = '';
   try {
     await ejecutar(uid, 'stock.picking', 'action_confirm', [[pickingId]], { context: IDIOMA });
+    if (validar) {
     const movesCreados = await ejecutar(uid, 'stock.move', 'search_read', [[['picking_id', '=', pickingId]]], {
       fields: ['id', 'product_uom_qty'],
       context: IDIOMA,
@@ -405,6 +422,7 @@ async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas }) {
     const accion = await ejecutar(uid, 'stock.picking', 'button_validate', [[pickingId]], { context: IDIOMA });
     if (accion && accion.res_model && accion.res_id) {
       await ejecutar(uid, accion.res_model, 'process', [[accion.res_id]], { context: IDIOMA });
+    }
     }
   } catch (err) {
     aviso = err.message || 'No se pudo validar en Odoo.';
@@ -772,9 +790,78 @@ function datosProducto(body) {
   };
 }
 
-async function guardarAjustesLista(cambios) {
+async function aplicarInventario(uid, quantId, cantidadNueva) {
+  await ejecutar(uid, 'stock.quant', 'write', [[quantId], { inventory_quantity: cantidadNueva }], { context: CONTEXTO_INVENTARIO });
+  await ejecutar(uid, 'stock.quant', 'action_apply_inventory', [[quantId]], { context: CONTEXTO_INVENTARIO });
+}
+
+async function ubicacionStock(uid) {
+  const almacen = await Almacen.findOne({ recepcionDestinoId: { $ne: null } }).select('recepcionDestinoId').lean();
+  if (almacen && almacen.recepcionDestinoId) return almacen.recepcionDestinoId;
+  const filas = await ejecutar(uid, 'stock.location', 'search_read', [[['usage', '=', 'internal']]], {
+    fields: ['id'],
+    limit: 1,
+    order: 'id asc',
+    context: IDIOMA,
+  });
+  if (!filas.length) throw new Error('No hay una ubicación interna para cargar la existencia.');
+  return filas[0].id;
+}
+
+async function fijarExistencia(productoId, objetivo) {
+  const id = Number(productoId);
+  if (!id) throw new Error('Hay un producto inválido.');
+  const uid = await sesion();
+  const quants = await ejecutar(uid, 'stock.quant', 'search_read', [[
+    ['product_id', '=', id],
+    ['location_id.usage', '=', 'internal'],
+  ]], {
+    fields: ['quantity', 'location_id'],
+    limit: 80,
+    context: IDIOMA,
+  });
+  const lista = (quants || []).map((quant) => ({
+    id: quant.id,
+    quantity: Number(quant.quantity) || 0,
+  }));
+  const actual = Math.round(lista.reduce((suma, quant) => suma + quant.quantity, 0) * 1000) / 1000;
+  if (Math.abs(actual - objetivo) > 0.0001) {
+    if (!lista.length) {
+      const locationId = await ubicacionStock(uid);
+      const creado = await ejecutar(uid, 'stock.quant', 'create', [[{
+        product_id: id,
+        location_id: locationId,
+        inventory_quantity: objetivo,
+      }]], { context: CONTEXTO_INVENTARIO });
+      const quantId = Array.isArray(creado) ? creado[0] : creado;
+      await ejecutar(uid, 'stock.quant', 'action_apply_inventory', [[quantId]], { context: CONTEXTO_INVENTARIO });
+    } else {
+      const ordenados = lista.slice().sort((a, b) => b.quantity - a.quantity);
+      let delta = Math.round((objetivo - actual) * 1000) / 1000;
+      for (let i = 0; i < ordenados.length && Math.abs(delta) > 0.0001; i += 1) {
+        const quant = ordenados[i];
+        const nueva = Math.max(0, Math.round((quant.quantity + delta) * 1000) / 1000);
+        const aplicado = Math.round((nueva - quant.quantity) * 1000) / 1000;
+        if (Math.abs(aplicado) <= 0.0001) continue;
+        await aplicarInventario(uid, quant.id, nueva);
+        quant.quantity = nueva;
+        delta = Math.round((delta - aplicado) * 1000) / 1000;
+      }
+      if (delta > 0.0001) {
+        const quant = ordenados[0];
+        await aplicarInventario(uid, quant.id, Math.round((quant.quantity + delta) * 1000) / 1000);
+      }
+    }
+  }
+  await actualizarExistencia([id]);
+  return objetivo;
+}
+
+async function guardarAjustesLista(cambios, opciones) {
+  const puedeExistencia = Boolean(opciones && opciones.puedeExistencia);
   const lista = [].concat(cambios || []).slice(0, 80);
   const ops = [];
+  const existencias = [];
   for (const cambio of lista) {
     const id = Number(cambio && cambio.id);
     if (!id) throw new Error('Hay un producto inválido.');
@@ -790,12 +877,28 @@ async function guardarAjustesLista(cambios) {
     if (Object.prototype.hasOwnProperty.call(cambio, 'minReposicion')) {
       update.minReposicion = cantidadOpcional(cambio.minReposicion, 'La cantidad mínima para reposición');
     }
+    if (Object.prototype.hasOwnProperty.call(cambio, 'existencia')) {
+      if (!puedeExistencia) {
+        const error = new Error('Solo un administrador puede modificar la existencia.');
+        error.status = 403;
+        throw error;
+      }
+      existencias.push({ id, cantidad: cantidadOpcional(cambio.existencia, 'La existencia') });
+      if (existencias[existencias.length - 1].cantidad == null) throw new Error('La existencia no es válida.');
+    }
     if (!Object.keys(update).length) continue;
     ops.push({ updateOne: { filter: { odooId: id }, update: { $set: update } } });
   }
-  if (!ops.length) return { guardados: 0 };
-  const resultado = await ProductoStock.bulkWrite(ops);
-  return { guardados: resultado.modifiedCount || ops.length };
+  let guardados = 0;
+  if (ops.length) {
+    const resultado = await ProductoStock.bulkWrite(ops);
+    guardados += resultado.modifiedCount || ops.length;
+  }
+  for (const item of existencias) {
+    await fijarExistencia(item.id, item.cantidad);
+    guardados += 1;
+  }
+  return { guardados };
 }
 
 function cantidadOpcional(valor, etiqueta) {
@@ -1507,6 +1610,70 @@ async function fabricacionAbierta(productos) {
   return resultado;
 }
 
+async function siguienteEntrega() {
+  const ultima = await OrdenEntrega.findOne().sort({ seq: -1 }).select('seq').lean();
+  const seq = ((ultima && ultima.seq) || 0) + 1;
+  return { seq, numero: `E${String(seq).padStart(5, '0')}` };
+}
+
+async function despacharVenta({ ventaId, lineaId, productoId, cantidad, clienteId, cliente, numero, producto }) {
+  const venta = await OrdenVenta.findOne({ odooId: Number(ventaId) }).select('estado numero cliente clienteId').lean();
+  if (!venta) {
+    const error = new Error('La venta no existe.');
+    error.status = 404;
+    throw error;
+  }
+  if (venta.estado !== 'sale') {
+    const error = new Error('Solo se puede despachar una orden de venta.');
+    error.status = 400;
+    throw error;
+  }
+  let clave = await siguienteEntrega();
+  let doc;
+  try {
+    doc = await OrdenEntrega.create({
+      seq: clave.seq,
+      numero: clave.numero,
+      ventaId: Number(ventaId),
+      ventaNumero: numero || venta.numero || '',
+      cliente: cliente || venta.cliente || '',
+      clienteId: Number(clienteId) || venta.clienteId || null,
+      lineaId: Number(lineaId),
+      productoId: Number(productoId),
+      producto: producto || '',
+      cantidad: Number(cantidad),
+      fecha: new Date(),
+    });
+  } catch (err) {
+    if (!err || err.code !== 11000) throw err;
+    clave = await siguienteEntrega();
+    doc = await OrdenEntrega.create({
+      seq: clave.seq,
+      numero: clave.numero,
+      ventaId: Number(ventaId),
+      ventaNumero: numero || venta.numero || '',
+      cliente: cliente || venta.cliente || '',
+      clienteId: Number(clienteId) || venta.clienteId || null,
+      lineaId: Number(lineaId),
+      productoId: Number(productoId),
+      producto: producto || '',
+      cantidad: Number(cantidad),
+      fecha: new Date(),
+    });
+  }
+  await OrdenVenta.updateOne(
+    { odooId: Number(ventaId) },
+    { $push: { despachos: {
+      lineaId: Number(lineaId),
+      productoId: Number(productoId),
+      cantidad: Number(cantidad),
+      entregaId: String(doc._id),
+      numero: doc.numero,
+    } } }
+  );
+  return { id: String(doc._id), numero: doc.numero };
+}
+
 module.exports = {
   sincronizarStock,
   aplicarEntregasProduccionPendientes,
@@ -1517,6 +1684,7 @@ module.exports = {
   buscarProductos,
   buscarContactos,
   crearOperacion,
+  despacharVenta,
   prepararRecepcion,
   aceptarRecepcion,
   devolverRecepcion,

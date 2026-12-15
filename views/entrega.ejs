@@ -1,0 +1,48 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Remito <%= remito.numero %></h1>
+    <p class="ayuda"><%= remito.empresa === 'ec2' ? 'ECU' : 'EC' %><% if (remito.ventaNumero) { %> · <%= remito.ventaNumero %><% } %><% if (remito.cliente) { %> · <%= remito.cliente %><% } %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/entregas">Volver</a>
+    <a class="boton" href="/entregas/<%= remito._id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+  </div>
+</div>
+<section class="panel carga">
+  <div class="ficha">
+    <label>Remito<input type="text" value="<%= remito.numero || '—' %>" readonly></label>
+    <label>Empresa<input type="text" value="<%= remito.empresa === 'ec2' ? 'ECU' : 'EC' %>" readonly></label>
+    <label>Nº de orden<input type="text" value="<%= remito.ventaNumero || '—' %>" readonly></label>
+    <label>Cliente<input type="text" value="<%= remito.cliente || '—' %>" readonly></label>
+    <label>Título<input type="text" value="<%= remito.titulo || '—' %>" readonly></label>
+    <label>Fecha<input type="text" value="<%= remito.fecha ? formatDia(remito.fecha) : '—' %>" readonly></label>
+  </div>
+</section>
+<h2 class="antes-panel">Productos entregados</h2>
+<section class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Producto</th>
+          <th>Descripción</th>
+          <th class="num">Cantidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!(remito.productos || []).length) { %>
+          <tr><td colspan="3" class="vacio">Esta entrega no tiene productos.</td></tr>
+        <% } %>
+        <% (remito.productos || []).forEach(function (linea, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><%= linea.producto || '—' %></td>
+            <td><%= linea.detalle && linea.detalle !== linea.producto ? linea.detalle : '—' %></td>
+            <td class="num"><%= formatCantidad(linea.cantidad) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<%- include('partials/footer') %>

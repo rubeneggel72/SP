@@ -14,6 +14,41 @@
   </div>
 </div>
 
+<% if (tipo === 'outgoing') { %>
+<section class="panel tabla-panel">
+  <h2>Entregas cargadas</h2>
+  <p class="ayuda">Se generan al despachar una orden de venta y quedan guardadas en Sputnik.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Número</th>
+          <th>Orden de venta</th>
+          <th>Cliente</th>
+          <th>Producto</th>
+          <th class="num">Cantidad</th>
+          <th>Fecha</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!propias.length) { %>
+          <tr><td colspan="6" class="vacio">Todavía no hay entregas cargadas.</td></tr>
+        <% } %>
+        <% propias.forEach(function (entrega, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= entrega.ventaId %>?desde=expedicion" title="Doble clic para abrir la orden">
+            <td><a href="/ventas/<%= entrega.ventaId %>?desde=expedicion"><%= entrega.numero %></a></td>
+            <td><%= entrega.ventaNumero || '—' %></td>
+            <td><%= entrega.cliente || '—' %></td>
+            <td><%= entrega.producto || '—' %></td>
+            <td class="num"><%= formatCantidad(entrega.cantidad) %></td>
+            <td><%= entrega.fecha ? formatDia(entrega.fecha) : '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<% } %>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="<%= base %>">
     <input type="search" name="q" value="<%= q %>" placeholder="número+contacto" aria-label="Filtrar operaciones">

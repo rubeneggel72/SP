@@ -245,6 +245,8 @@ router.get('/compras/materiales', requireAlgunaSeccion(['compras', 'ingenieria']
         fila.cliente,
         fila.titulo,
         fila.producto,
+        fila.productoGenerico,
+        fila.descripcionGenerico,
         ...fila.componentes.map((linea) => `${linea.nombre} ${linea.codigo}`),
       ].join(' '));
       return terminos.every((termino) => texto.includes(termino));

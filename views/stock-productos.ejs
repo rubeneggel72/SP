@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. Actualizar copia el inventario desde Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto.<% if (puedeExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
   </div>
   <div class="acciones-top">
     <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>
@@ -29,29 +29,31 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
-    <table class="datos">
+    <table class="datos productos-stock">
       <colgroup>
-        <col style="width:4%">
+        <col style="width:4.5%">
         <col style="width:3.5%">
-        <col style="width:3.5%">
-        <col style="width:3.5%">
-        <col style="width:5%">
-        <col style="width:8%">
-        <col style="width:13%">
-        <col style="width:8%">
-        <col style="width:5%">
-        <col style="width:6.5%">
+        <col style="width:3%">
+        <col style="width:3%">
+        <col style="width:3%">
+        <col style="width:5.5%">
         <col style="width:7.5%">
-        <col style="width:6.5%">
+        <col style="width:15.5%">
         <col style="width:8%">
-        <col style="width:8%">
-        <col style="width:5%">
+        <col style="width:4.5%">
+        <col style="width:5.5%">
+        <col style="width:7%">
+        <col style="width:5.5%">
+        <col style="width:7%">
+        <col style="width:7.5%">
+        <col style="width:4.5%">
         <col style="width:5%">
       </colgroup>
       <thead>
         <tr>
-          <th class="col-importacion">Importación</th>
-          <th class="col-marca" title="Fabricación a pedido">FAB</th>
+          <th class="col-id">ID</th>
+          <th class="col-importacion" title="Importación">Imp.</th>
+          <th class="col-marca" title="Fabricación a pedido">FAP</th>
           <th class="col-marca" title="Stock">STK</th>
           <th class="col-marca" title="Reventa">RV</th>
           <th class="col-opdf" title="Opción por defecto">OPDF</th>
@@ -70,17 +72,18 @@
       </thead>
       <tbody>
         <% if (!productos.length) { %>
-          <tr><td colspan="16" class="vacio">No hay productos de stock para mostrar.</td></tr>
+          <tr><td colspan="17" class="vacio">No hay productos de stock para mostrar.</td></tr>
         <% } %>
         <% productos.forEach(function (producto, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %>" title="Doble clic para editar">
+            <td class="col-id"><%= producto.odooId %></td>
             <td class="col-importacion edita-campo" data-campo="importacion" data-valor="<%= producto.importacion ? '1' : '0' %>"><span><%= producto.importacion ? 'Sí' : 'No' %></span></td>
-            <td class="col-marca marca-campo" data-campo="fap" data-valor="<%= producto.fap === false ? '0' : '1' %>"><input type="checkbox" aria-label="Fabricación a pedido" <%= producto.fap === false ? '' : 'checked' %>></td>
+            <td class="col-marca marca-campo" data-campo="fap" data-valor="<%= producto.fap === false ? '0' : '1' %>"><input type="checkbox" aria-label="FAP" <%= producto.fap === false ? '' : 'checked' %>></td>
             <td class="col-marca marca-campo" data-campo="stk" data-valor="<%= producto.stk === false ? '0' : '1' %>"><input type="checkbox" aria-label="Stock" <%= producto.stk === false ? '' : 'checked' %>></td>
             <td class="col-marca marca-campo" data-campo="rv" data-valor="<%= producto.rv === false ? '0' : '1' %>"><input type="checkbox" aria-label="Reventa" <%= producto.rv === false ? '' : 'checked' %>></td>
             <td class="col-opdf opdf-campo" data-campo="opdf" data-valor="<%= producto.opdf === 'stk' || producto.opdf === 'rv' ? producto.opdf : 'fap' %>">
               <select aria-label="OPDF">
-                <option value="fap" <%= producto.opdf === 'stk' || producto.opdf === 'rv' ? '' : 'selected' %>>FAB</option>
+                <option value="fap" <%= producto.opdf === 'stk' || producto.opdf === 'rv' ? '' : 'selected' %>>FAP</option>
                 <option value="stk" <%= producto.opdf === 'stk' ? 'selected' : '' %>>STK</option>
                 <option value="rv" <%= producto.opdf === 'rv' ? 'selected' : '' %>>RV</option>
               </select>
@@ -89,7 +92,7 @@
             <td><%= producto.nombre %></td>
             <td><%= producto.categoria %></td>
             <td><%= producto.unidad %></td>
-            <td class="num"><%= cantidad(producto.existencia) %></td>
+            <td class="num<%= puedeExistencia ? ' edita-campo' : '' %>"<% if (puedeExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (puedeExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
             <td class="num">
               <% if (producto.ventas && producto.ventas.length) { %>
                 <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.ventas) %>"><%= cantidad(producto.vendidas) %></button>
@@ -217,7 +220,7 @@
         input.type = 'text';
         input.inputMode = 'decimal';
         input.value = td.dataset.valor;
-        input.setAttribute('aria-label', 'Cantidad mínima para reposición');
+        input.setAttribute('aria-label', td.dataset.campo === 'existencia' ? 'Existencia' : 'Cantidad mínima para reposición');
         input.addEventListener('input', mostrarGuardar);
         input.addEventListener('keydown', (tecla) => {
           if (tecla.key === 'Enter') tecla.stopPropagation();
@@ -250,13 +253,14 @@
       if (!porId.has(id)) porId.set(id, { id });
       const cambio = porId.get(id);
       if (td.dataset.campo === 'minReposicion') cambio.minReposicion = actual;
+      else if (td.dataset.campo === 'existencia') cambio.existencia = actual;
       else if (td.dataset.campo === 'opdf') cambio.opdf = actual;
       else if (td.dataset.campo === 'importacion' || td.dataset.campo === 'fap' || td.dataset.campo === 'stk' || td.dataset.campo === 'rv') cambio[td.dataset.campo] = actual === '1';
     });
     aviso.classList.remove('error');
     if (invalido) {
       aviso.classList.add('error');
-      aviso.textContent = 'La cantidad mínima para reposición no es válida.';
+      aviso.textContent = 'La cantidad no es válida.';
       return;
     }
     const cambios = [...porId.values()];

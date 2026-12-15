@@ -83,7 +83,7 @@
   <% } %>
   <% if (materialesOdooError) { %>
     <p class="ayuda lista-origen"><%= materialesOdooError %></p>
-  <% } else { %>
+  <% } %>
   <div class="tabla-wrap">
     <table class="datos">
       <thead>
@@ -97,7 +97,7 @@
         </tr>
       </thead>
       <tbody>
-        <% if (!materialesOdoo.length) { %>
+        <% if (!materialesOdoo.length && !cortes.length) { %>
           <tr><td colspan="<%= permisos.editarMateriales ? 6 : 5 %>" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
         <% } %>
         <% materialesOdoo.forEach(function (linea, i) { %>
@@ -136,10 +136,22 @@
             <% } %>
           </tr>
         <% }) %>
+        <% cortes.forEach(function (corte) { %>
+          <tr class="corte-en-lista">
+            <td>
+              <strong><%= corte.nombre || ('Corte ' + corte.numero) %></strong>
+              <% if (corte.link) { %>
+                <a class="clip" href="<%= corte.link %>" target="_blank" rel="noopener noreferrer" title="Abrir el archivo" aria-label="Abrir <%= corte.nombre || 'el corte' %>">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21.44 11.05l-8.49 8.49a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.82-2.83l8.48-8.48"/></svg>
+                </a>
+              <% } %>
+            </td>
+            <td colspan="<%= permisos.editarMateriales ? 5 : 4 %>"></td>
+          </tr>
+        <% }) %>
       </tbody>
     </table>
   </div>
-  <% } %>
 </section>
 
 <section class="panel tabla-panel listas-orden">
