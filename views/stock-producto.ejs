@@ -67,8 +67,88 @@
       <button class="primario" type="submit">Guardar</button>
     </div>
   </form>
+  <% if (producto) { %>
+  <div class="etiquetas-producto">
+    <h2>Etiqueta</h2>
+    <p class="ayuda">Elegí código de barras, código QR, o ninguno. El código sale del campo Código de barras<% if (!producto.barcode) { %>; si está vacío se usa la referencia interna<% } %>.</p>
+    <div class="opciones-etiqueta">
+      <label class="check"><input type="checkbox" id="etiq-barra" value="barra"> Código de barras</label>
+      <label class="check"><input type="checkbox" id="etiq-qr" value="qr"> Código QR</label>
+    </div>
+    <div class="acciones-etiqueta">
+      <button class="boton" type="button" id="etiq-una">Generar etiqueta</button>
+      <button class="boton" type="button" id="etiq-hoja">Generar hojas con etiquetas</button>
+    </div>
+  </div>
+  <% } %>
 </section>
 <% if (producto) { %>
+<dialog class="panel" id="popup-etiquetas">
+  <h2>Hojas de etiquetas</h2>
+  <p class="ayuda">La misma etiqueta se repite en la hoja.</p>
+  <label>Filas
+    <input type="number" id="etiq-filas" min="1" max="20" value="8" inputmode="numeric">
+  </label>
+  <label>Columnas
+    <input type="number" id="etiq-columnas" min="1" max="8" value="3" inputmode="numeric">
+  </label>
+  <p id="etiq-aviso" class="estado" role="status"></p>
+  <div class="acciones-top">
+    <button class="primario" type="button" id="etiq-generar">Generar</button>
+    <button class="boton" type="button" id="etiq-cancelar">Cancelar</button>
+  </div>
+</dialog>
+<script>
+(function () {
+  const barra = document.getElementById('etiq-barra');
+  const qr = document.getElementById('etiq-qr');
+  const una = document.getElementById('etiq-una');
+  const hoja = document.getElementById('etiq-hoja');
+  const dialog = document.getElementById('popup-etiquetas');
+  const filas = document.getElementById('etiq-filas');
+  const columnas = document.getElementById('etiq-columnas');
+  const aviso = document.getElementById('etiq-aviso');
+  const generar = document.getElementById('etiq-generar');
+  const cancelar = document.getElementById('etiq-cancelar');
+  if (!barra || !qr || !una || !hoja || !dialog) return;
+  function exclusivos(activo, otro) {
+    activo.addEventListener('change', () => {
+      if (activo.checked) otro.checked = false;
+    });
+  }
+  exclusivos(barra, qr);
+  exclusivos(qr, barra);
+  function tipo() {
+    if (barra.checked) return 'barra';
+    if (qr.checked) return 'qr';
+    return '';
+  }
+  function abrir(filasN, columnasN) {
+    const params = new URLSearchParams();
+    if (tipo()) params.set('tipo', tipo());
+    if (filasN) params.set('filas', String(filasN));
+    if (columnasN) params.set('columnas', String(columnasN));
+    const consulta = params.toString();
+    window.open('/stock/productos/<%= producto.odooId %>/etiqueta' + (consulta ? '?' + consulta : ''), '_blank', 'noopener');
+  }
+  una.addEventListener('click', () => abrir());
+  hoja.addEventListener('click', () => {
+    aviso.textContent = '';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  });
+  cancelar.addEventListener('click', () => dialog.close());
+  generar.addEventListener('click', () => {
+    const f = Number(filas.value);
+    const c = Number(columnas.value);
+    if (!Number.isInteger(f) || f < 1 || f > 20 || !Number.isInteger(c) || c < 1 || c > 8) {
+      aviso.textContent = 'Las filas van de 1 a 20 y las columnas de 1 a 8.';
+      return;
+    }
+    dialog.close();
+    abrir(f, c);
+  });
+})();
+</script>
 <section class="panel tabla-panel usos-producto">
   <div class="panel-titulo"><h2>Ventas</h2></div>
   <div class="tabla-wrap">

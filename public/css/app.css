@@ -2737,6 +2737,12 @@ body.tablero main { width: min(1480px, calc(100% - 24px)); margin-top: 16px; }
   padding: 48px 16px 24px;
   background: rgba(8, 12, 16, 0.55);
 }
+.etiquetas-producto { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.etiquetas-producto h2 { margin: 0 0 6px; font-size: 1rem; }
+.opciones-etiqueta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }
+.acciones-etiqueta { display: flex; flex-wrap: wrap; gap: 8px; }
+#popup-etiquetas label { display: block; margin: 0 0 10px; }
+#popup-etiquetas input { width: 120px; }
 .tablero-velo[hidden] { display: none; }
 .tablero-detalle {
   width: min(1040px, 100%);

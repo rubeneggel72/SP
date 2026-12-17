@@ -37,6 +37,7 @@ const {
   etiquetaEstado,
 } = require('../lib/stock');
 const { formatPrecio } = require('../lib/format');
+const { etiquetaProducto } = require('../lib/etiquetaProducto');
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
@@ -225,6 +226,38 @@ router.post('/stock/productos/ajustes', verProducto, asyncRoute(async (req, res)
     res.json(await guardarAjustesLista(req.body && req.body.cambios, { puedeExistencia }));
   } catch (err) {
     res.status(err.status || 400).json({ error: mensaje(err) });
+  }
+}));
+
+router.get('/stock/productos/:id/etiqueta', verProducto, asyncRoute(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!id) return res.status(404).type('text').send('El producto no existe.');
+  let producto = await ProductoStock.findOne({ odooId: id }).select('odooId codigo nombre barcode').lean();
+  if (!producto) {
+    try {
+      producto = await leerFichaProducto(id);
+    } catch (err) {
+      producto = null;
+    }
+  }
+  if (!producto) return res.status(404).type('text').send('El producto no existe.');
+  const tipo = req.query.tipo === 'barra' || req.query.tipo === 'qr' ? req.query.tipo : '';
+  const pedidoFilas = req.query.filas != null && req.query.filas !== '';
+  const pedidoColumnas = req.query.columnas != null && req.query.columnas !== '';
+  const filas = pedidoFilas ? Number(req.query.filas) : null;
+  const columnas = pedidoColumnas ? Number(req.query.columnas) : null;
+  if ((pedidoFilas || pedidoColumnas) && (!Number.isInteger(filas) || !Number.isInteger(columnas))) {
+    return res.status(400).type('text').send('Indicá filas y columnas enteras.');
+  }
+  try {
+    const pdf = await etiquetaProducto(producto, { tipo, filas, columnas });
+    const base = String(producto.codigo || id).replace(/[^\w.-]+/g, '_');
+    const nombre = `${filas ? 'etiquetas' : 'etiqueta'}-${base}.pdf`;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nombre}"`);
+    res.send(pdf);
+  } catch (err) {
+    res.status(err.status || 400).type('text').send(mensaje(err));
   }
 }));
 
