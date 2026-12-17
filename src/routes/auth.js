@@ -104,4 +104,11 @@ router.post('/logout', (req, res) => {
   });
 });
 
+function abrirSesion(req, user) {
+  return new Promise((resolve, reject) => {
+    entrar(req, user, reject, resolve);
+  });
+}
+
 module.exports = router;
+module.exports.abrirSesion = abrirSesion;

@@ -2737,6 +2737,15 @@ body.tablero main { width: min(1480px, calc(100% - 24px)); margin-top: 16px; }
   padding: 48px 16px 24px;
   background: rgba(8, 12, 16, 0.55);
 }
+.captura-foto {
+  display: block;
+  width: min(420px, 100%);
+  height: auto;
+  background: #fff;
+  border: 1px solid var(--borde-tabla);
+}
+.acceso-check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
+.acceso-check input { width: 18px; height: 18px; margin: 0; }
 .etiquetas-producto { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 .etiquetas-producto h2 { margin: 0 0 6px; font-size: 1rem; }
 .opciones-etiqueta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }

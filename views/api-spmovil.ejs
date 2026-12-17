@@ -1,0 +1,28 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>API SPmovil</h1>
+    <p class="ayuda">La aplicación del celular entra con los mismos usuarios de Sputnik. Desde acá se prende ese acceso y se guarda la clave de Grok que lee las facturas.</p>
+  </div>
+  <a class="boton" href="/administrador">Volver</a>
+</div>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/administrador/spmovil">
+    <label class="ancho">Acceso
+      <span class="acceso-check"><input type="checkbox" name="activa" value="1" <%= activa ? 'checked' : '' %>> Activo para el celular</span>
+    </label>
+    <label class="ancho">Dirección para el celular
+      <input type="text" value="<%= origen %>" readonly>
+    </label>
+    <label class="ancho">Modelo
+      <input type="text" name="modelo" value="<%= modelo %>" maxlength="40" required autocomplete="off" spellcheck="false">
+    </label>
+    <label class="ancho">Clave de Grok
+      <input type="password" name="clave" maxlength="300" autocomplete="off" spellcheck="false" placeholder="<%= tieneClave ? 'Hay una clave guardada. Pegá otra solo para cambiarla.' : 'Pegá la clave de Grok' %>" <%= tieneClave ? '' : 'required' %>>
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

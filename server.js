@@ -10,6 +10,8 @@ const { formatPrecio, formatFecha, formatDia, formatCantidad } = require('./src/
 const { ROLES, etiquetaNivel } = require('./src/lib/roles');
 const { textoNotificacion } = require('./src/lib/notificar');
 const authRoutes = require('./src/routes/auth');
+const apiRoutes = require('./src/routes/api');
+const capturaRoutes = require('./src/routes/capturas');
 const userRoutes = require('./src/routes/users');
 const productRoutes = require('./src/routes/products');
 const stockRoutes = require('./src/routes/stock');
@@ -31,6 +33,7 @@ const chatRoutes = require('./src/routes/chat');
 const { vigilarComprasKm } = require('./src/lib/comprasKm');
 const sysRoutes = require('./src/routes/sys');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
+const { aplicarConfigSpmovil } = require('./src/lib/claveSpmovil');
 const { cargarNav } = require('./src/lib/navVisibilidad');
 const TiempoProduccion = require('./src/models/TiempoProduccion');
 const ValorHora = require('./src/models/ValorHora');
@@ -77,6 +80,8 @@ app.use(session({
 app.use(attachUser);
 app.use(refrescarPerfil);
 app.use(cargarNotificaciones);
+app.use('/api', apiRoutes);
+app.use(capturaRoutes);
 app.use(authRoutes);
 app.use(userRoutes);
 app.use(productRoutes);
@@ -125,6 +130,7 @@ app.use((err, req, res, next) => {
 connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
+    await aplicarConfigSpmovil();
     await cargarNav();
     try {
       await TiempoProduccion.createCollection();

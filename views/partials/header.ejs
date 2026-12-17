@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=267">
+  <link rel="stylesheet" href="/css/app.css?v=268">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -168,6 +168,9 @@
           <% } %>
         </div>
         <% } %>
+        <div class="menu">
+          <a class="<%= seccion === 'capturas' ? 'activo' : '' %>" href="/capturas">Documentos</a>
+        </div>
       </nav>
       <% } %>
       <div class="who">
@@ -243,6 +246,7 @@
               <a href="/usuarios">Usuarios</a>
               <a href="/administrador/plantilla-cotizacion">Plantilla de cotización</a>
               <a href="/administrador/odoo" target="_blank" rel="noopener noreferrer">Api Odoo</a>
+              <a href="/administrador/spmovil">API SPmovil</a>
               <div class="anido">
                 <a href="/administrador/indice">Índice</a>
                 <div class="submenu">

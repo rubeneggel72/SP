@@ -1,0 +1,54 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Documentos</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'foto' : 'fotos' %>. Entran desde el celular. Cada archivo queda en 1240 × 1754 px, JPEG.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/capturas">
+    <% if (tipo) { %><input type="hidden" name="tipo" value="<%= tipo %>"><% } %>
+    <input type="search" name="q" value="<%= q %>" placeholder="razón social+CUIT+número" aria-label="Filtrar documentos">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q || tipo) { %><a class="boton" href="/capturas">Limpiar</a><% } %>
+  </form>
+  <p class="meta">
+    <a href="/capturas<%= q ? '?q=' + encodeURIComponent(q) : '' %>">Todas</a>
+    · <a href="/capturas?tipo=remito<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Remitos</a>
+    · <a href="/capturas?tipo=factura<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Facturas</a>
+    · <a href="/capturas?tipo=cheque<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Cheques</a>
+  </p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Tipo</th>
+          <th>Razón social</th>
+          <th>CUIT</th>
+          <th>Número</th>
+          <th class="num">Total</th>
+          <th>Quién</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="7" class="vacio"><%= q || tipo ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="<%= i % 2 ? 'banda' : '' %>">
+            <td><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a></td>
+            <td><%= etiquetaTipo(fila.tipo) %></td>
+            <td><%= fila.razonSocial || '—' %></td>
+            <td><%= fila.cuit || '—' %></td>
+            <td><%= fila.numero || '—' %></td>
+            <td class="num"><%= fila.precio == null ? '—' : (formatPrecio(fila.precio) + (fila.moneda ? ' ' + fila.moneda : '')) %></td>
+            <td><%= fila.usuario || '—' %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<%- include('partials/footer') %>

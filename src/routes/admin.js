@@ -4,6 +4,7 @@ const { requireAdmin, requireUser } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { guardarClaveOdoo } = require('../lib/claveOdoo');
+const { leerConfigSpmovil, guardarConfigSpmovil } = require('../lib/claveSpmovil');
 const { parsePrecio, formatPrecio } = require('../lib/format');
 const { INDICES, leerIndices, guardarValores } = require('../lib/manoObra');
 const { cotizacionOficial } = require('../lib/dolar');
@@ -339,6 +340,31 @@ router.get('/administrador/productos-genericos', requireAdmin, asyncRoute(async 
     seccion: 'administrador',
     productos,
   });
+}));
+
+router.get('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) => {
+  const config = await leerConfigSpmovil();
+  res.render('api-spmovil', {
+    title: 'API SPmovil',
+    seccion: 'administrador',
+    origen: `${req.protocol}://${req.get('host')}`,
+    ...config,
+  });
+}));
+
+router.post('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) => {
+  try {
+    await guardarConfigSpmovil({
+      activa: req.body.activa === '1' || req.body.activa === 'on',
+      modelo: req.body.modelo,
+      clave: req.body.clave,
+    });
+  } catch (err) {
+    avisar(req, 'error', err.status ? err.message : 'No se pudo guardar API SPmovil.');
+    return res.redirect('/administrador/spmovil');
+  }
+  avisar(req, 'ok', 'Se guardó API SPmovil.');
+  return res.redirect('/administrador/spmovil');
 }));
 
 router.get('/administrador/odoo', requireAdmin, (req, res) => {

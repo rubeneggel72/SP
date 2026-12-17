@@ -1,0 +1,38 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= etiquetaTipo(doc.tipo) %></h1>
+    <p class="ayuda"><%= doc.createdAt ? formatFecha(doc.createdAt) : '' %><% if (doc.usuario) { %> · <%= doc.usuario %><% } %> · <%= doc.ancho %> × <%= doc.alto %> px · <%= Math.max(1, Math.round(doc.peso / 1024)) %> KB</p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/capturas">Volver</a>
+  </div>
+</div>
+<section class="panel carga">
+  <img class="captura-foto" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
+</section>
+<% if (doc.tipo === 'factura') { %>
+<h2 class="antes-panel">Datos leídos</h2>
+<section class="panel carga">
+  <div class="ficha">
+    <label>Razón social<input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
+    <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
+    <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>
+    <label>Total<input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+  </div>
+  <% if (doc.lectura === 'sin-clave') { %>
+    <p class="ayuda">La foto quedó guardada. Para leer los datos hay que configurar la clave de Grok en el servidor.</p>
+  <% } else if (doc.lectura === 'error') { %>
+    <p class="ayuda"><%= doc.lecturaError || 'No se pudieron leer los datos. La foto quedó guardada.' %></p>
+  <% } %>
+  <% if (contacto) { %>
+    <p class="ayuda">Contacto en Sputnik: <%= contacto.nombre || '—' %><% if (contacto.fiscal) { %> · <%= contacto.fiscal %><% } %></p>
+  <% } %>
+  <% if (ordenes.length) { %>
+    <p class="ayuda">Órdenes de compra que coinciden con la razón social:
+      <% ordenes.forEach(function (orden, i) { %><% if (i) { %>, <% } %><a href="/compras/<%= orden.odooId %>"><%= orden.numero || 'Orden' %></a><% }) %>.
+    </p>
+  <% } %>
+</section>
+<% } %>
+<%- include('partials/footer') %>
