@@ -1,8 +1,9 @@
+<% var editaExistencia = typeof puedeExistencia !== 'undefined' && puedeExistencia; %>
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto.<% if (puedeExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
   </div>
   <div class="acciones-top">
     <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>
@@ -92,7 +93,7 @@
             <td><%= producto.nombre %></td>
             <td><%= producto.categoria %></td>
             <td><%= producto.unidad %></td>
-            <td class="num<%= puedeExistencia ? ' edita-campo' : '' %>"<% if (puedeExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (puedeExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
+            <td class="num<%= editaExistencia ? ' edita-campo' : '' %>"<% if (editaExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (editaExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
             <td class="num">
               <% if (producto.ventas && producto.ventas.length) { %>
                 <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.ventas) %>"><%= cantidad(producto.vendidas) %></button>
