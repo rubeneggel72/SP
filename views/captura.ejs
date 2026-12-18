@@ -11,12 +11,13 @@
     </form>
   </div>
 </div>
-<section class="panel carga">
-  <img class="captura-foto" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
-</section>
+<section class="panel carga<%= doc.tipo === 'factura' ? ' captura-lado' : '' %>">
+  <button type="button" class="captura-abrir" id="abrir-foto" aria-label="Ver la foto más grande">
+    <img class="captura-foto" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
+  </button>
 <% if (doc.tipo === 'factura') { %>
-<h2 class="antes-panel">Datos leídos</h2>
-<section class="panel carga">
+  <div class="captura-datos">
+  <h2>Datos leídos</h2>
   <div class="ficha">
     <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/clase">
       <label>Clasificación
@@ -77,6 +78,34 @@
       <% ordenes.forEach(function (orden, i) { %><% if (i) { %>, <% } %><a href="/compras/<%= orden.odooId %>"><%= orden.numero || 'Orden' %></a><% }) %>.
     </p>
   <% } %>
-</section>
+  </div>
 <% } %>
+</section>
+<dialog class="panel popup-foto" id="popup-foto" hidden>
+  <div class="actividad-cabeza">
+    <h2><%= etiquetaTipo(doc.tipo) %></h2>
+    <button type="button" class="texto" id="cerrar-foto" aria-label="Cerrar">×</button>
+  </div>
+  <img class="captura-grande" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
+</dialog>
+<script>
+  (function () {
+    const abrir = document.getElementById('abrir-foto');
+    const dialogo = document.getElementById('popup-foto');
+    if (!abrir || !dialogo) return;
+    function cerrar() {
+      if (dialogo.open) dialogo.close();
+      dialogo.hidden = true;
+    }
+    abrir.addEventListener('click', () => {
+      dialogo.hidden = false;
+      if (typeof dialogo.showModal === 'function') dialogo.showModal();
+    });
+    dialogo.addEventListener('close', () => { dialogo.hidden = true; });
+    document.getElementById('cerrar-foto').addEventListener('click', cerrar);
+    dialogo.addEventListener('click', (event) => {
+      if (event.target === dialogo) cerrar();
+    });
+  })();
+</script>
 <%- include('partials/footer') %>

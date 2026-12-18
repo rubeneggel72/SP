@@ -111,6 +111,7 @@ function armar(mensaje, tracking) {
 
 function esAvisoCreacion(valor) {
   const t = String(valor || '').toLowerCase();
+  if (t.includes('factura cargada automaticamente')) return true;
   return /cread[ao]/.test(t) && /orden|fabricaci|producci|manufactur/.test(t);
 }
 

@@ -1703,6 +1703,7 @@ select.estado-registro { min-width: 148px; margin: 0; }
 .titulo-con-enlace h2 { margin: 0; }
 .panel-titulo form { margin: 0; }
 .subtitulo-panel { margin: 18px 10px 0; font-size: 1rem; }
+h3.subtitulo-panel + .tabla-wrap { margin-top: 10px; }
 tr.total-horas td { font-weight: 700; }
 tr.separa-resumen td {
   height: 16px;
@@ -1866,6 +1867,26 @@ tr.nota-fila td {
   background: var(--superficie);
   color: var(--ink);
   padding: 10px 12px 14px;
+}
+td.nota-corte {
+  max-width: 220px;
+  white-space: normal;
+  vertical-align: top;
+}
+td.nota-corte .nota-vista {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+}
+td.nota-corte[data-guardar] { cursor: text; }
+td.nota-corte.editando { max-width: 280px; overflow: visible; }
+td.nota-corte textarea {
+  width: 100%;
+  min-width: 180px;
+  min-height: 72px;
+  margin: 0;
 }
 tr.fila-editable td.editando input,
 tr.fila-editable td.editando select,
@@ -2837,12 +2858,58 @@ body.tablero main { width: min(1480px, calc(100% - 24px)); margin-top: 16px; }
   padding: 48px 16px 24px;
   background: rgba(8, 12, 16, 0.55);
 }
-.captura-foto {
+button.captura-abrir {
   display: block;
   width: min(420px, 100%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  line-height: 0;
+  cursor: zoom-in;
+}
+.captura-foto {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: transparent;
+  border: 1px solid var(--borde-tabla);
+}
+.captura-lado {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+}
+.captura-lado .captura-abrir {
+  flex: 0 0 min(460px, 46%);
+  width: min(460px, 46%);
+}
+dialog.panel.popup-foto:not([open]) { display: none !important; }
+dialog.panel.popup-foto[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 94vw);
+  max-width: none;
+  max-height: 94vh;
+  overflow: auto;
+}
+.captura-grande {
+  display: block;
+  width: 100%;
   height: auto;
   background: #fff;
-  border: 1px solid var(--borde-tabla);
+}
+.captura-datos { flex: 1; min-width: 0; }
+.captura-datos h2 { margin: 0 0 12px; font-size: 1.05rem; }
+.captura-lado .ficha {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+@media (max-width: 860px) {
+  .captura-lado { flex-direction: column; }
+  .captura-lado .captura-abrir { flex-basis: auto; width: min(460px, 100%); }
 }
 .acceso-check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
 .acceso-check input { width: 18px; height: 18px; margin: 0; }

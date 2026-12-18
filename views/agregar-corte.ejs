@@ -16,6 +16,9 @@
     <label>Cantidad
       <input type="number" name="cantidad" min="0.001" step="0.001" required value="<%= borrador ? borrador.cantidad : '1' %>">
     </label>
+    <label class="ancho">Nota
+      <textarea name="nota" rows="3" maxlength="4000" placeholder="Una aclaración de este corte"><%= borrador && borrador.nota ? borrador.nota : '' %></textarea>
+    </label>
     <div class="ancho acciones-top">
       <button class="primario" type="submit">Agregar</button>
     </div>

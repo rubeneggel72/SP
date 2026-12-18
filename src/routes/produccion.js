@@ -59,6 +59,7 @@ function borradorCorte(body) {
   return {
     link: String(body.link || ''),
     cantidad: String(body.cantidad ?? '1'),
+    nota: clip(body.nota, 4000),
   };
 }
 
@@ -2372,6 +2373,7 @@ router.post('/produccion/ordenes/:id/cortes', requireAlgunaSeccion(['manufactura
     link,
     nombre,
     cantidad: cantidadCorte(form.cantidad),
+    nota: form.nota,
     autor: req.session.user.id,
   });
   await Corte.updateOne({ _id: creado._id }, {
@@ -2588,6 +2590,29 @@ router.get('/produccion/ordenes/:id/cortes/:corteId', requireAlgunaSeccion(['man
     orden: datos.orden,
     corte: datos.corte,
   });
+}));
+
+router.post('/produccion/ordenes/:id/cortes/:corteId/nota', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  const datos = await cargarCorte(req, res);
+  const json = String(req.get('Accept') || '').includes('application/json');
+  if (!datos) {
+    if (json) return res.status(404).json({ error: 'El corte no existe.' });
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'El corte no existe.' });
+  }
+  const permisos = permisosSector(req.session.user, sectorDe(req));
+  if (!permisos.editarCortes && !permisos.editarDetalleCorte) {
+    const mensaje = 'No podés cambiar la nota de este corte.';
+    if (json) return res.status(403).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+    return res.redirect(urlOrden(datos.orden._id, permisos.sector));
+  }
+  const nota = clip(req.body.nota, 4000);
+  await Corte.updateOne({ _id: datos.corte._id }, {
+    $set: { nota, textoFold: textoCorte({ ...datos.corte, nota }, datos.orden) },
+  });
+  if (json) return res.json({ ok: true, nota });
+  avisar(req, 'ok', 'Se guardó la nota.');
+  return res.redirect(urlOrden(datos.orden._id, permisos.sector));
 }));
 
 router.post('/produccion/ordenes/:id/cortes/:corteId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria', 'cortes']), asyncRoute(async (req, res) => {

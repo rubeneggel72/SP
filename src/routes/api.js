@@ -69,7 +69,7 @@ function veProductos(nav) {
 function sesionDe(user) {
   const nav = navDe(user);
   const activos = [
-    { id: 'captura', titulo: 'Sacar documento', grupo: 'Remitos, facturas y cheques' },
+    { id: 'captura', titulo: 'Subir documentos', grupo: 'Remitos, facturas y cheques' },
   ];
   if (veProductos(nav)) {
     activos.push({ id: 'productos', titulo: 'Productos', grupo: 'Logística' });

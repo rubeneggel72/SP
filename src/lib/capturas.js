@@ -72,19 +72,60 @@ function rutaDe(relativo) {
   return full;
 }
 
+function bordeBlanco(data, width, height, channels) {
+  const filaClara = (y) => {
+    let suma = 0;
+    let oscuros = 0;
+    for (let x = 0; x < width; x += 1) {
+      const valor = data[(y * width + x) * channels];
+      suma += valor;
+      if (valor < 228) oscuros += 1;
+    }
+    return suma / width >= 246 && oscuros <= Math.max(40, Math.round(width * 0.04));
+  };
+  const columnaClara = (x) => {
+    let suma = 0;
+    let oscuros = 0;
+    for (let y = 0; y < height; y += 1) {
+      const valor = data[(y * width + x) * channels];
+      suma += valor;
+      if (valor < 228) oscuros += 1;
+    }
+    return suma / height >= 246 && oscuros <= Math.max(40, Math.round(height * 0.04));
+  };
+  let arriba = 0;
+  let abajo = height - 1;
+  let izquierda = 0;
+  let derecha = width - 1;
+  while (arriba < abajo && filaClara(arriba)) arriba += 1;
+  while (abajo > arriba && filaClara(abajo)) abajo -= 1;
+  while (izquierda < derecha && columnaClara(izquierda)) izquierda += 1;
+  while (derecha > izquierda && columnaClara(derecha)) derecha -= 1;
+  if (arriba === 0 && abajo === height - 1 && izquierda === 0 && derecha === width - 1) return null;
+  if (derecha - izquierda < 40 || abajo - arriba < 40) return null;
+  return { left: izquierda, top: arriba, width: derecha - izquierda + 1, height: abajo - arriba + 1 };
+}
+
 async function normalizar(buffer) {
-  const base = sharp(buffer, { failOn: 'none' }).rotate();
-  const ajustada = await base.resize(ANCHO, ALTO, {
-    fit: 'inside',
-    withoutEnlargement: false,
-    background: BLANCO,
-  }).toBuffer();
-  const salida = await sharp(ajustada)
-    .flatten({ background: BLANCO })
-    .resize(ANCHO, ALTO, { fit: 'contain', background: BLANCO })
+  let base = await sharp(buffer, { failOn: 'none' }).rotate().flatten({ background: BLANCO }).toBuffer();
+  try {
+    const leida = await sharp(base).raw().toBuffer({ resolveWithObject: true });
+    const zona = bordeBlanco(leida.data, leida.info.width, leida.info.height, leida.info.channels);
+    if (zona) base = await sharp(base).extract(zona).toBuffer();
+  } catch (err) {
+    // Si toda la foto es blanca, el recorte no aplica.
+  }
+  const salida = await sharp(base)
+    .resize(ANCHO, ALTO, { fit: 'inside', withoutEnlargement: false })
     .jpeg({ quality: CALIDAD, mozjpeg: true, chromaSubsampling: '4:4:4' })
     .toBuffer();
-  return { buffer: salida, ancho: ANCHO, alto: ALTO, peso: salida.length };
+  const meta = await sharp(salida).metadata();
+  return {
+    buffer: salida,
+    ancho: meta.width || ANCHO,
+    alto: meta.height || ALTO,
+    peso: salida.length,
+  };
 }
 
 function nombreArchivo(tipo) {
