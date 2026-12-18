@@ -2,6 +2,7 @@ const User = require('../models/User');
 const { etiquetaNivel } = require('../lib/roles');
 const { fotoVisible } = require('../lib/foto');
 const { navDe, veSeccion } = require('../lib/navVisibilidad');
+const { leerUso, vacio: usoVacio } = require('../lib/usoGrok');
 
 function tieneRol(user, rol) {
   return !!user && (user.nivel === rol || user.nivel === 'administrador' || user.nivel === 'supervisor');
@@ -28,6 +29,7 @@ function aplicarPermisos(req, res) {
 
 function attachUser(req, res, next) {
   res.locals.currentUser = req.session.user || null;
+  res.locals.usoGrok = null;
   res.locals.seccion = '';
   res.locals.simple = false;
   res.locals.encabezado = '';
@@ -55,6 +57,13 @@ async function refrescarPerfil(req, res, next) {
     }
   } catch (err) {
     console.error('No se pudo leer el perfil.');
+  }
+  if (req.session && req.session.user && req.session.user.nivel === 'administrador') {
+    try {
+      res.locals.usoGrok = await leerUso();
+    } catch (err) {
+      res.locals.usoGrok = usoVacio();
+    }
   }
   return next();
 }

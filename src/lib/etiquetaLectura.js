@@ -9,6 +9,7 @@ const {
 } = require('@zxing/library');
 const ProductoStock = require('../models/ProductoStock');
 const { fold, termRegex } = require('./texto');
+const { sumarUso } = require('./usoGrok');
 const { formatPrecio, formatCantidad } = require('./format');
 const { leerFichaProducto, usosDelProducto } = require('./stock');
 
@@ -196,6 +197,7 @@ async function leerTexto(buffer) {
     const crudo = await res.text();
     let data = null;
     try { data = crudo ? JSON.parse(crudo) : null; } catch (err) { data = null; }
+    await sumarUso(data);
     if (!res.ok) {
       const error = data && data.error;
       const detalle = (error && typeof error === 'object' && (error.message || error.code))

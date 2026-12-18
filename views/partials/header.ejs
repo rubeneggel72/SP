@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=290">
+  <link rel="stylesheet" href="/css/app.css?v=291">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -240,6 +240,14 @@
           <div class="menu cuenta rol-menu">
             <button class="who-rol<%= seccion === 'administrador' || seccion === 'usuarios' || seccion === 'tableros' || seccion === 'sensores' ? ' activo' : '' %>" type="button" aria-haspopup="true" aria-expanded="false"><%= etiquetaNivel(currentUser.nivel) %></button>
             <div class="submenu">
+              <% if (usoGrok) { %>
+                <div class="uso-grok">
+                  <span>Quedan</span>
+                  <strong><%= usoGrok.quedaDolares %></strong>
+                  <small>~<%= usoGrok.quedaTokens %> tokens</small>
+                  <small>Usados <%= usoGrok.dolares %> · <%= usoGrok.tokens %> tokens</small>
+                </div>
+              <% } %>
               <a href="/administrador/tableros">Tableros de Potencia</a>
               <a href="/administrador/sensores">Sensores</a>
               <a href="/administrador/productos-genericos">Productos genéricos</a>

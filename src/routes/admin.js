@@ -5,6 +5,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { guardarClaveOdoo } = require('../lib/claveOdoo');
 const { leerConfigSpmovil, guardarConfigSpmovil } = require('../lib/claveSpmovil');
+const { guardarCargado } = require('../lib/usoGrok');
 const { parsePrecio, formatPrecio } = require('../lib/format');
 const { INDICES, leerIndices, guardarValores } = require('../lib/manoObra');
 const { cotizacionOficial } = require('../lib/dolar');
@@ -359,6 +360,7 @@ router.post('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) 
       modelo: req.body.modelo,
       clave: req.body.clave,
     });
+    await guardarCargado(req.body.cargado);
     avisar(req, 'ok', resultado.tieneClave
       ? 'Se guardó. La clave de Grok quedó cargada.'
       : 'Se guardó el acceso, pero no hay clave de Grok. Pegala y guardá de nuevo.');

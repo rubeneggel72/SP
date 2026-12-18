@@ -17,6 +17,10 @@
     <label class="ancho">Modelo
       <input type="text" name="modelo" value="<%= modelo %>" maxlength="40" required autocomplete="off" spellcheck="false">
     </label>
+    <label class="ancho">Dólares cargados
+      <input type="text" name="cargado" value="<%= usoGrok ? usoGrok.cargado : '5' %>" maxlength="12" required inputmode="decimal" autocomplete="off" spellcheck="false">
+    </label>
+    <p class="ayuda ancho">El total que pusiste en la API. Si cargás más, poné la suma. Con eso se calcula lo que queda en el menú de administrador.</p>
     <label class="ancho">Clave de Grok
       <input type="password" name="clave" maxlength="300" autocomplete="off" spellcheck="false" placeholder="<%= tieneClave ? 'Hay una clave guardada. Pegá otra solo para cambiarla.' : 'Pegá la clave de Grok' %>" <%= tieneClave ? '' : 'required' %>>
     </label>

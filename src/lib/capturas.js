@@ -8,6 +8,7 @@ const { subirFactura, olvidarCompras } = require('./compras');
 const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
+const { sumarUso } = require('./usoGrok');
 
 const RAIZ = path.resolve(__dirname, '../../data/documentos');
 const ANCHO = 1240;
@@ -301,6 +302,7 @@ async function leerFactura(buffer) {
     const crudo = await res.text();
     let data = null;
     try { data = crudo ? JSON.parse(crudo) : null; } catch (err) { data = null; }
+    await sumarUso(data);
     if (!res.ok) {
       const error = data && data.error;
       const detalle = (error && typeof error === 'object' && (error.message || error.code))
