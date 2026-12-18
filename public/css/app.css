@@ -606,6 +606,9 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
 }
 .ficha input[readonly],
 .ficha textarea[readonly] { background: #f4f7f2; color: var(--muted); }
+.clase-doc { display: flex; align-items: flex-end; gap: 10px; }
+.clase-doc label { flex: 1; margin-bottom: 12px; }
+.clase-doc .boton { margin-bottom: 12px; }
 .ficha .campo-id { max-width: 8em; }
 .usos-producto { margin-top: 16px; }
 .fila-generico { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

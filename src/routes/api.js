@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, etiquetaTipo, crearCaptura } = require('../lib/capturas');
+const { tipoDe, claseDe, etiquetaTipo, etiquetaClase, crearCaptura } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { filasRecepcion, anotarRecepciones, recibirRecepcion } = require('../lib/recepcion');
@@ -431,6 +431,8 @@ function capturaDe(doc) {
     id: String(doc._id),
     tipo: doc.tipo,
     tipoEtiqueta: etiquetaTipo(doc.tipo),
+    clase: doc.clase || '',
+    claseEtiqueta: etiquetaClase(doc.clase),
     ancho: doc.ancho,
     alto: doc.alto,
     peso: doc.peso,
@@ -448,15 +450,17 @@ function capturaDe(doc) {
 }
 
 router.get('/documentos', requireUser, asyncRoute(async (req, res) => {
-  const filas = await Captura.find().sort({ createdAt: -1 }).limit(40).lean();
+  const filas = await Captura.find().select('-imagen').sort({ createdAt: -1 }).limit(40).lean();
   res.json({ items: filas.map(capturaDe) });
 }));
 
 router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res) => {
   const tipo = tipoDe(req.body && req.body.tipo);
   if (!tipo) return res.status(400).json({ error: 'Elegí remito, factura o cheque.' });
+  const clase = claseDe(req.body && req.body.clase);
+  if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores o Gastos.' });
   if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
-  const doc = await crearCaptura(tipo, req.file.buffer, req.session.user);
+  const doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);
   res.json(capturaDe(doc));
 }));
 

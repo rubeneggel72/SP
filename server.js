@@ -34,6 +34,7 @@ const { vigilarComprasKm } = require('./src/lib/comprasKm');
 const sysRoutes = require('./src/routes/sys');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
 const { aplicarConfigSpmovil } = require('./src/lib/claveSpmovil');
+const { traerEscaneosViejos } = require('./src/models/Captura');
 const { cargarNav } = require('./src/lib/navVisibilidad');
 const TiempoProduccion = require('./src/models/TiempoProduccion');
 const ValorHora = require('./src/models/ValorHora');
@@ -131,6 +132,7 @@ connectDB(MONGO_URI)
   .then(async () => {
     await aplicarClaveGuardada();
     await aplicarConfigSpmovil();
+    await traerEscaneosViejos();
     await cargarNav();
     try {
       await TiempoProduccion.createCollection();

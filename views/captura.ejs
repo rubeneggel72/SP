@@ -6,6 +6,9 @@
   </div>
   <div class="acciones-top">
     <a class="boton" href="/capturas">Volver</a>
+    <form method="post" action="/capturas/<%= doc._id %>/borrar" onsubmit="return confirm('¿Borrar este documento?')">
+      <button class="boton borrar" type="submit">Borrar</button>
+    </form>
   </div>
 </div>
 <section class="panel carga">
@@ -15,6 +18,17 @@
 <h2 class="antes-panel">Datos leídos</h2>
 <section class="panel carga">
   <div class="ficha">
+    <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/clase">
+      <label>Clasificación
+        <select name="clase">
+          <% if (!doc.clase) { %><option value="" selected>Elegí una</option><% } %>
+          <option value="servicios" <%= doc.clase === 'servicios' ? 'selected' : '' %>>Servicios</option>
+          <option value="proveedores" <%= doc.clase === 'proveedores' ? 'selected' : '' %>>Proveedores</option>
+          <option value="gastos" <%= doc.clase === 'gastos' ? 'selected' : '' %>>Gastos</option>
+        </select>
+      </label>
+      <button class="boton" type="submit">Guardar</button>
+    </form>
     <label>Razón social<input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
     <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
     <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>

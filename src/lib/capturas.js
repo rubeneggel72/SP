@@ -16,6 +16,11 @@ const TIPOS = {
   factura: { carpeta: 'facturas', etiqueta: 'Factura' },
   cheque: { carpeta: 'cheques', etiqueta: 'Cheque' },
 };
+const CLASES = {
+  servicios: 'Servicios',
+  proveedores: 'Proveedores',
+  gastos: 'Gastos',
+};
 const BLANCO = { r: 255, g: 255, b: 255 };
 
 function tipoDe(valor) {
@@ -25,6 +30,15 @@ function tipoDe(valor) {
 
 function etiquetaTipo(tipo) {
   return (TIPOS[tipo] && TIPOS[tipo].etiqueta) || 'Documento';
+}
+
+function claseDe(valor) {
+  const clase = String(valor || '').trim().toLowerCase();
+  return CLASES[clase] ? clase : '';
+}
+
+function etiquetaClase(clase) {
+  return CLASES[clase] || '';
 }
 
 function rutaDe(relativo) {
@@ -245,6 +259,7 @@ async function leerFactura(buffer) {
 function textoBusqueda(doc) {
   return fold([
     etiquetaTipo(doc.tipo),
+    etiquetaClase(doc.clase),
     doc.usuario,
     doc.razonSocial,
     doc.cuit,
@@ -253,13 +268,14 @@ function textoBusqueda(doc) {
   ].filter(Boolean).join(' '));
 }
 
-async function crearCaptura(tipo, buffer, usuario) {
+async function crearCaptura(tipo, buffer, usuario, clase) {
   const imagen = await guardarImagen(tipo, buffer);
   const lectura = tipo === 'factura'
     ? await leerFactura(imagen.buffer)
     : { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', precio: null, moneda: '' };
   const doc = {
     tipo,
+    clase: tipo === 'factura' ? claseDe(clase) : '',
     archivo: imagen.archivo,
     ancho: imagen.ancho,
     alto: imagen.alto,
@@ -269,7 +285,23 @@ async function crearCaptura(tipo, buffer, usuario) {
     ...lectura,
   };
   doc.texto = textoBusqueda(doc);
+  doc.imagen = imagen.buffer;
   return Captura.create(doc);
+}
+
+async function asegurarImagen(doc) {
+  if (!doc) return null;
+  const guardada = doc.imagen && (Buffer.isBuffer(doc.imagen) ? doc.imagen : Buffer.from(doc.imagen));
+  if (guardada && guardada.length) return guardada;
+  let bytes = null;
+  try {
+    bytes = await fs.promises.readFile(rutaDe(doc.archivo));
+  } catch (err) {
+    return null;
+  }
+  if (!bytes || !bytes.length) return null;
+  await Captura.updateOne({ _id: doc._id }, { $set: { imagen: bytes } });
+  return bytes;
 }
 
 async function sugerencias(captura) {
@@ -295,6 +327,30 @@ async function sugerencias(captura) {
   return { ordenes, contacto };
 }
 
+async function cambiarClase(id, clase) {
+  const nueva = claseDe(clase);
+  if (!nueva) return false;
+  const doc = await Captura.findById(id).select('-imagen');
+  if (!doc || doc.tipo !== 'factura') return false;
+  doc.clase = nueva;
+  doc.texto = textoBusqueda(doc);
+  await doc.save();
+  return true;
+}
+
+async function borrarCaptura(id) {
+  const doc = await Captura.findById(id);
+  if (!doc) return false;
+  try {
+    const archivo = rutaDe(doc.archivo);
+    if (fs.existsSync(archivo)) fs.unlinkSync(archivo);
+  } catch (err) {
+    // El registro se borra igual si el archivo ya no está.
+  }
+  await doc.deleteOne();
+  return true;
+}
+
 module.exports = {
   RAIZ,
   ANCHO,
@@ -302,9 +358,14 @@ module.exports = {
   CALIDAD,
   TIPOS,
   tipoDe,
+  claseDe,
   etiquetaTipo,
+  etiquetaClase,
   rutaDe,
   normalizar,
   crearCaptura,
+  asegurarImagen,
   sugerencias,
+  cambiarClase,
+  borrarCaptura,
 };

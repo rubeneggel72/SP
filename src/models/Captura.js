@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const capturaSchema = new mongoose.Schema(
   {
     tipo: { type: String, enum: ['remito', 'factura', 'cheque'], required: true },
+    clase: { type: String, enum: ['', 'servicios', 'proveedores', 'gastos'], default: '' },
     archivo: { type: String, required: true },
     ancho: { type: Number, default: 0 },
     alto: { type: Number, default: 0 },
@@ -17,11 +18,28 @@ const capturaSchema = new mongoose.Schema(
     lectura: { type: String, default: '' },
     lecturaError: { type: String, default: '' },
     texto: { type: String, default: '' },
+    imagen: { type: Buffer, default: null },
   },
-  { collection: 'Capturas', timestamps: true }
+  { collection: 'Escaneos', timestamps: true }
 );
 
 capturaSchema.index({ texto: 1 });
 capturaSchema.index({ tipo: 1, createdAt: -1 });
 
-module.exports = mongoose.model('Captura', capturaSchema);
+const Captura = mongoose.model('Captura', capturaSchema);
+
+async function traerEscaneosViejos() {
+  const db = mongoose.connection.db;
+  if (!db) return;
+  const existe = await db.listCollections({ name: 'Capturas' }).toArray();
+  if (!existe.length) return;
+  const viejos = await db.collection('Capturas').find({}).toArray();
+  for (const doc of viejos) {
+    const ya = await Captura.findById(doc._id).select('_id');
+    if (ya) continue;
+    await Captura.collection.insertOne(doc);
+  }
+}
+
+module.exports = Captura;
+module.exports.traerEscaneosViejos = traerEscaneosViejos;
