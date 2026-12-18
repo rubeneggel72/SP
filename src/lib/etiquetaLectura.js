@@ -156,7 +156,7 @@ async function leerTexto(buffer) {
   const paraLeer = await imagenParaLectura(buffer);
   const pedido = {
     model: modelo,
-    reasoning: { effort: 'low' },
+    reasoning: { effort: /^grok-4\.3(?:-|$)/i.test(modelo) ? 'none' : 'low' },
     max_output_tokens: 800,
     input: [{
       role: 'user',
