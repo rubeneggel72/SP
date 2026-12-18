@@ -2913,7 +2913,18 @@ dialog.panel.popup-foto[open] {
 }
 .acceso-check { display: flex; align-items: center; gap: 8px; font-size: 1rem; }
 .acceso-check input { width: 18px; height: 18px; margin: 0; }
+.producto-codigo-etiqueta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 28px;
+  align-items: start;
+}
+.producto-codigo-etiqueta > label { margin-bottom: 0; }
 .etiquetas-producto { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.producto-codigo-etiqueta .etiquetas-producto { margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 720px) {
+  .producto-codigo-etiqueta { grid-template-columns: 1fr; }
+}
 .etiquetas-producto h2 { margin: 0 0 6px; font-size: 1rem; }
 .opciones-etiqueta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 8px 0; }
 .acciones-etiqueta { display: flex; flex-wrap: wrap; gap: 8px; }

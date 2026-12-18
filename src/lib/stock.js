@@ -69,7 +69,12 @@ function dia(valor) {
 
 function cantidad(valor) {
   const n = Number(valor) || 0;
-  return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  const redondo = Math.round(n * 1000) / 1000;
+  const entero = Math.round(redondo);
+  if (Math.abs(redondo - entero) < 0.0005) {
+    return entero.toLocaleString('es-AR', { maximumFractionDigits: 0 });
+  }
+  return redondo.toLocaleString('es-AR', { maximumFractionDigits: 3 });
 }
 
 function etiquetaEstado(estado) {

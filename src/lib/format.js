@@ -10,7 +10,12 @@ function formatPrecio(n) {
 function formatCantidad(n) {
   const num = Number(n);
   if (!Number.isFinite(num)) return '';
-  return num.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+  const redondo = Math.round(num * 1000) / 1000;
+  const entero = Math.round(redondo);
+  if (Math.abs(redondo - entero) < 0.0005) {
+    return entero.toLocaleString('es-AR', { maximumFractionDigits: 0 });
+  }
+  return redondo.toLocaleString('es-AR', { maximumFractionDigits: 3 });
 }
 
 function formatDia(d) {

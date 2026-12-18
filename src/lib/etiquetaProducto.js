@@ -14,7 +14,7 @@ function texto(valor) {
 }
 
 function valorDe(producto) {
-  return texto(producto.barcode) || texto(producto.codigo) || String(producto.odooId || '');
+  return texto(producto.barcode) || texto(producto.nombre) || texto(producto.codigo) || String(producto.odooId || '');
 }
 
 async function simbolo(tipo, valor) {

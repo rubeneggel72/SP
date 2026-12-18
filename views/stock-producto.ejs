@@ -21,9 +21,11 @@
     <label>Referencia interna
       <input type="text" name="codigo" value="<%= producto ? producto.codigo : '' %>" aria-label="Referencia interna">
     </label>
+    <% if (!producto) { %>
     <label>Código de barras
-      <input type="text" name="barcode" value="<%= producto ? producto.barcode : '' %>" aria-label="Código de barras">
+      <input type="text" name="barcode" value="" aria-label="Código de barras">
     </label>
+    <% } %>
     <label>Categoría
       <select name="categoriaId" aria-label="Categoría">
         <option value="">Sin categoría</option>
@@ -63,24 +65,29 @@
       <input type="checkbox" name="compra" value="1" <%= !producto || producto.compra ? 'checked' : '' %>>
       Se puede comprar
     </label>
+    <% if (producto) { %>
+    <div class="ancho producto-codigo-etiqueta">
+      <label>Código de barras
+        <input type="text" name="barcode" value="<%= String(producto.barcode || '').trim() ? producto.barcode : producto.nombre %>" aria-label="Código de barras">
+      </label>
+      <div class="etiquetas-producto">
+        <h2>Etiqueta</h2>
+        <p class="ayuda">Elegí código de barras, código QR, o ninguno. Sale del campo de al lado. Si el producto no tenía código, ese campo usa el nombre.</p>
+        <div class="opciones-etiqueta">
+          <label class="check"><input type="checkbox" id="etiq-barra" value="barra"> Código de barras</label>
+          <label class="check"><input type="checkbox" id="etiq-qr" value="qr"> Código QR</label>
+        </div>
+        <div class="acciones-etiqueta">
+          <button class="boton" type="button" id="etiq-una">Generar etiqueta</button>
+          <button class="boton" type="button" id="etiq-hoja">Generar hojas con etiquetas</button>
+        </div>
+      </div>
+    </div>
+    <% } %>
     <div class="ancho">
       <button class="primario" type="submit">Guardar</button>
     </div>
   </form>
-  <% if (producto) { %>
-  <div class="etiquetas-producto">
-    <h2>Etiqueta</h2>
-    <p class="ayuda">Elegí código de barras, código QR, o ninguno. El código sale del campo Código de barras<% if (!producto.barcode) { %>; si está vacío se usa la referencia interna<% } %>.</p>
-    <div class="opciones-etiqueta">
-      <label class="check"><input type="checkbox" id="etiq-barra" value="barra"> Código de barras</label>
-      <label class="check"><input type="checkbox" id="etiq-qr" value="qr"> Código QR</label>
-    </div>
-    <div class="acciones-etiqueta">
-      <button class="boton" type="button" id="etiq-una">Generar etiqueta</button>
-      <button class="boton" type="button" id="etiq-hoja">Generar hojas con etiquetas</button>
-    </div>
-  </div>
-  <% } %>
 </section>
 <% if (producto) { %>
 <dialog class="panel" id="popup-etiquetas">
@@ -243,7 +250,10 @@
   function textoCantidad(valor, vacio) {
     const n = Number(valor);
     if (!Number.isFinite(n)) return vacio;
-    return n.toLocaleString('es-AR', { maximumFractionDigits: 3 });
+    const redondo = Math.round(n * 1000) / 1000;
+    const entero = Math.round(redondo);
+    if (Math.abs(redondo - entero) < 0.0005) return String(entero);
+    return redondo.toLocaleString('es-AR', { maximumFractionDigits: 3 });
   }
 
   function filaVacia(tbody) {
