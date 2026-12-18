@@ -87,14 +87,22 @@ function escapar(texto) {
   }[letra]));
 }
 
+function avisoCreacion(item) {
+  if (!item || item.tipo === 'cambio') return false;
+  if (item.sistema) return true;
+  const t = String(item.texto || '').toLowerCase();
+  return /cread[ao]/.test(t) && /orden|fabricaci|producci|manufactur/.test(t);
+}
+
 function entradaActividad(item) {
   const foto = item.avatar
     ? `<img class="avatar" src="${escapar(item.avatar)}" alt="">`
     : `<span class="avatar avatar-vacio">${escapar(item.inicial || '?')}</span>`;
+  const aviso = avisoCreacion(item);
   const cuerpo = item.tipo === 'cambio'
     ? `<ul class="actividad-cambios">${(item.cambios || []).map((linea) => `<li>${escapar(linea)}</li>`).join('')}</ul>`
-    : `<p>${escapar(item.texto)}</p>`;
-  const etiqueta = item.tipo === 'nota' ? '<span class="actividad-etiqueta">Nota interna</span>' : '';
+    : `<p${aviso ? ' class="nota-cuerpo"' : ''}>${escapar(item.texto)}</p>`;
+  const etiqueta = item.tipo === 'nota' && !aviso ? '<span class="actividad-etiqueta">Nota interna</span>' : '';
   return `<article class="actividad-item" data-id="${escapar(item.id)}">
     ${foto}
     <div>
@@ -140,12 +148,25 @@ async function cargarActividad() {
   pintarActividades(data.actividades || []);
 }
 
+function altoNavActividad() {
+  const nav = document.querySelector('header.top');
+  const abajo = nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+  document.documentElement.style.setProperty('--alto-nav', abajo + 'px');
+}
+
+function espacioActividad() {
+  const panel = document.getElementById('panel-actividad');
+  document.body.classList.toggle('con-actividad', Boolean(panel && !panel.hidden));
+  altoNavActividad();
+}
+
 function cerrarActividad() {
   const panel = document.getElementById('panel-actividad');
   const boton = document.getElementById('btn-actividad');
   panel.hidden = true;
   boton.setAttribute('aria-expanded', 'false');
   boton.classList.remove('activo');
+  espacioActividad();
 }
 
 document.getElementById('btn-actividad').addEventListener('click', () => {
@@ -155,6 +176,7 @@ document.getElementById('btn-actividad').addEventListener('click', () => {
   panel.hidden = !abrir;
   boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
   boton.classList.toggle('activo', abrir);
+  espacioActividad();
   if (abrir) {
     cargarActividad();
     document.getElementById('actividad-texto').focus();
@@ -162,6 +184,9 @@ document.getElementById('btn-actividad').addEventListener('click', () => {
 });
 
 document.getElementById('actividad-cerrar').addEventListener('click', cerrarActividad);
+espacioActividad();
+window.addEventListener('scroll', altoNavActividad, { passive: true });
+window.addEventListener('resize', altoNavActividad);
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !document.getElementById('panel-actividad').hidden) cerrarActividad();

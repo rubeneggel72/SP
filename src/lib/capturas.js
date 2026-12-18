@@ -160,6 +160,7 @@ async function leerFactura(buffer) {
   const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
   const pedido = {
     model: modelo,
+    store: false,
     input: [{
       role: 'user',
       content: [
@@ -201,7 +202,7 @@ async function leerFactura(buffer) {
       const detalle = data && (data.error && data.error.message || data.message);
       return {
         lectura: 'error',
-        lecturaError: String(detalle || 'No se pudo leer la factura.').slice(0, 240),
+        lecturaError: String(detalle || `No se pudo leer la factura (${res.status}).`).slice(0, 240),
         razonSocial: '',
         cuit: '',
         numero: '',
@@ -222,7 +223,9 @@ async function leerFactura(buffer) {
   } catch (err) {
     return {
       lectura: 'error',
-      lecturaError: err && err.name === 'AbortError' ? 'La lectura de la factura tardó demasiado.' : 'No se pudo leer la factura.',
+      lecturaError: err && err.name === 'AbortError'
+        ? 'La lectura de la factura tardó demasiado.'
+        : String(`No se pudo conectar con Grok. ${err && err.message || ''}`).replace(/\s+/g, ' ').trim().slice(0, 240),
       razonSocial: '',
       cuit: '',
       numero: '',

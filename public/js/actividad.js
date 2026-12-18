@@ -2,6 +2,7 @@ const panel = document.getElementById('panel-actividad');
 const base = panel && panel.dataset.base;
 if (panel && base) {
   const boton = document.getElementById('btn-actividad');
+  const soloNota = panel.dataset.soloNota === '1';
 
   function escapar(texto) {
     return String(texto ?? '').replace(/[&<>"']/g, (letra) => ({
@@ -17,13 +18,18 @@ if (panel && base) {
     const foto = item.avatar
       ? `<img class="avatar" src="${escapar(item.avatar)}" alt="">`
       : `<span class="avatar avatar-vacio">${escapar(item.inicial || '?')}</span>`;
+    const sistema = Boolean(item.sistema);
     const cuerpo = item.tipo === 'cambio'
       ? `<ul class="actividad-cambios">${(item.cambios || []).map((linea) => `<li>${escapar(linea)}</li>`).join('')}</ul>`
-      : `<p>${escapar(item.texto)}</p>`;
-    const etiqueta = item.tipo === 'nota' ? '<span class="actividad-etiqueta">Nota interna</span>' : '';
+      : `<p${sistema ? ' class="nota-cuerpo"' : ''}>${escapar(item.texto)}</p>`;
+    const etiqueta = !soloNota && item.tipo === 'nota' && !sistema ? '<span class="actividad-etiqueta">Nota interna</span>' : '';
+    const borrar = soloNota && item.propia && !sistema
+      ? '<button type="button" class="nota-borrar" data-borrar>Borrar</button>'
+      : '';
     return `<article class="actividad-item" data-id="${escapar(item.id)}">
       ${foto}
       <div>
+        ${borrar}
         <strong>${escapar(item.nombre)}</strong>
         <span class="actividad-fecha">${escapar(item.fecha)}</span>
         ${etiqueta}
@@ -34,11 +40,14 @@ if (panel && base) {
 
   function pintar(items) {
     const lista = document.getElementById('actividad-lista');
-    if (!items.length) {
-      lista.innerHTML = '<p class="actividad-vacio">Todavía no hay actividad.</p>';
+    const visibles = soloNota ? items.filter((item) => item.tipo === 'nota') : items;
+    if (!visibles.length) {
+      lista.innerHTML = soloNota
+        ? '<p class="actividad-vacio">Todavía no hay notas.</p>'
+        : '<p class="actividad-vacio">Todavía no hay actividad.</p>';
       return;
     }
-    lista.innerHTML = items.map(entrada).join('');
+    lista.innerHTML = visibles.map(entrada).join('');
   }
 
   async function cargar() {
@@ -53,10 +62,22 @@ if (panel && base) {
     pintar(data.actividades || []);
   }
 
+  function altoNav() {
+    const nav = document.querySelector('header.top');
+    const abajo = nav ? Math.max(0, nav.getBoundingClientRect().bottom) : 0;
+    document.documentElement.style.setProperty('--alto-nav', abajo + 'px');
+  }
+
+  function espacio() {
+    document.body.classList.toggle('con-actividad', !panel.hidden);
+    altoNav();
+  }
+
   function cerrar() {
     panel.hidden = true;
     boton.setAttribute('aria-expanded', 'false');
     boton.classList.remove('activo');
+    espacio();
   }
 
   boton.addEventListener('click', () => {
@@ -64,6 +85,7 @@ if (panel && base) {
     panel.hidden = !abrir;
     boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
     boton.classList.toggle('activo', abrir);
+    espacio();
     if (abrir) {
       cargar();
       document.getElementById('actividad-texto').focus();
@@ -71,11 +93,15 @@ if (panel && base) {
   });
 
   document.getElementById('actividad-cerrar').addEventListener('click', cerrar);
+  espacio();
+  window.addEventListener('scroll', altoNav, { passive: true });
+  window.addEventListener('resize', altoNav);
+  if (!panel.hidden) cargar();
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !panel.hidden) cerrar();
   });
 
-  let tipo = 'mensaje';
+  let tipo = soloNota ? 'nota' : 'mensaje';
   document.querySelectorAll('.actividad-modo').forEach((modo) => {
     modo.addEventListener('click', () => {
       tipo = modo.dataset.tipo;
@@ -88,6 +114,37 @@ if (panel && base) {
       document.getElementById('actividad-texto').placeholder = nota ? 'Registre una nota interna…' : 'Escribí un mensaje…';
       document.getElementById('actividad-publicar').textContent = nota ? 'Registrar' : 'Enviar';
     });
+  });
+
+  document.getElementById('actividad-lista').addEventListener('click', async (event) => {
+    const borrar = event.target.closest('[data-borrar]');
+    if (!borrar || !soloNota) return;
+    const articulo = borrar.closest('.actividad-item');
+    const id = String(articulo && articulo.dataset.id || '');
+    const mensajeId = id.startsWith('odoo-') ? id.slice(5) : '';
+    if (!mensajeId || borrar.disabled) return;
+    if (!window.confirm('¿Borrar esta nota?')) return;
+    borrar.disabled = true;
+    try {
+      const res = await fetch(`${base}/${mensajeId}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        borrar.disabled = false;
+        window.alert(data.error || 'No se pudo borrar la nota.');
+        return;
+      }
+      articulo.remove();
+      const lista = document.getElementById('actividad-lista');
+      if (!lista.querySelector('.actividad-item')) {
+        lista.innerHTML = '<p class="actividad-vacio">Todavía no hay notas.</p>';
+      }
+    } catch (err) {
+      borrar.disabled = false;
+      window.alert('No se pudo borrar la nota.');
+    }
   });
 
   document.getElementById('form-actividad').addEventListener('submit', async (event) => {

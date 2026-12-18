@@ -3,7 +3,7 @@ const { formatFecha } = require('./format');
 const { fotosPorPartner } = require('./foto');
 const ChatterOdoo = require('../models/ChatterOdoo');
 
-const CAMPOS = ['body', 'date', 'author_id', 'message_type', 'subtype_id', 'tracking_value_ids'];
+const CAMPOS = ['body', 'date', 'author_id', 'email_from', 'message_type', 'subtype_id', 'tracking_value_ids'];
 
 function escaparHtml(valor) {
   return String(valor).replace(/[&<>"']/g, (letra) => ({
@@ -16,18 +16,23 @@ function escaparHtml(valor) {
 }
 
 function plano(html) {
-  return String(html || '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  let texto = String(html || '');
+  for (let i = 0; i < 3; i += 1) {
+    const sinMarcas = texto
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n')
+      .replace(/<[^>]+>/g, '');
+    const decodificado = sinMarcas
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'");
+    if (decodificado === texto) break;
+    texto = decodificado;
+  }
+  return texto.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function fechaOdoo(valor) {
@@ -86,17 +91,32 @@ function armar(mensaje, tracking) {
   if (!cuerpo && !cambios.length) return null;
   const subtipo = texto(mensaje.subtype_id).toLowerCase();
   const nota = subtipo.includes('nota') || subtipo.includes('note');
+  const sistema = esAvisoCreacion(cuerpo);
   const nombre = texto(mensaje.author_id) || 'Odoo';
+  const autorId = Array.isArray(mensaje.author_id) ? Number(mensaje.author_id[0]) : null;
   return {
     id: `odoo-${mensaje.id}`,
-    tipo: cambios.length ? 'cambio' : (nota ? 'nota' : 'mensaje'),
+    tipo: sistema || (!cambios.length && nota) ? 'nota' : (cambios.length ? 'cambio' : 'mensaje'),
+    sistema,
     texto: cuerpo,
     cambios: cambios.length && cuerpo ? [cuerpo, ...cambios] : cambios,
     nombre,
     avatar: '',
     inicial: nombre.charAt(0).toUpperCase() || '?',
     fecha: fechaOdoo(mensaje.date),
+    autorId: Number.isInteger(autorId) && autorId > 0 ? autorId : null,
+    autorMail: mailDe(mensaje.email_from),
   };
+}
+
+function esAvisoCreacion(valor) {
+  const t = String(valor || '').toLowerCase();
+  return /cread[ao]/.test(t) && /orden|fabricaci|producci|manufactur/.test(t);
+}
+
+function mailDe(valor) {
+  const encontrado = String(valor || '').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/);
+  return encontrado ? encontrado[0] : '';
 }
 
 function idOdoo(item) {
@@ -118,6 +138,7 @@ async function guardarChatter(modelo, documento, items) {
             cambios: item.cambios || [],
             nombre: item.nombre || '',
             fecha: item.fecha || '',
+            ...(item.dueno ? { dueno: item.dueno } : {}),
           },
         },
         upsert: true,
@@ -238,6 +259,7 @@ async function publicarChatter(modelo, id, { tipo, texto: cuerpo, email, nombre 
         const partner = Array.isArray(filas[0].author_id) ? Number(filas[0].author_id[0]) : null;
         const fotos = await fotosPorPartner([partner]);
         if (fotos.get(partner)) item.avatar = fotos.get(partner);
+        asignarDueno(item, email);
         try { await guardarChatter(modelo, id, [item]); } catch (copia) {
           console.error('No se pudo guardar la actividad.');
         }
@@ -258,10 +280,84 @@ async function publicarChatter(modelo, id, { tipo, texto: cuerpo, email, nombre 
     inicial: autor.charAt(0).toUpperCase() || '?',
     fecha: formatFecha(new Date()),
   };
+  asignarDueno(item, email);
   try { await guardarChatter(modelo, id, [item]); } catch (copia) {
     console.error('No se pudo guardar la actividad.');
   }
   return item;
 }
 
-module.exports = { leerChatter, publicarChatter };
+function asignarDueno(item, email) {
+  const dueno = mailDe(email);
+  if (dueno) item.dueno = dueno;
+  item.propia = true;
+}
+
+async function marcarPropias(modelo, documento, items, email) {
+  const mail = mailDe(email);
+  let partnerId = null;
+  try {
+    partnerId = await partnerDe(await sesion(), mail);
+  } catch (err) {
+    partnerId = null;
+  }
+  let duenos = new Map();
+  try {
+    const filas = await ChatterOdoo.find({
+      modelo,
+      documento: Number(documento),
+      dueno: { $nin: ['', null] },
+    }).select('odooId dueno').lean();
+    duenos = new Map(filas.map((fila) => [fila.odooId, mailDe(fila.dueno)]));
+  } catch (err) {
+    duenos = new Map();
+  }
+  return items.map((item) => {
+    const odooId = idOdoo(item);
+    const dueno = odooId ? duenos.get(odooId) : '';
+    const propia = item.tipo === 'nota' && !item.sistema && !esAvisoCreacion(item.texto) && Boolean(
+      (dueno && dueno === mail)
+      || (mail && item.autorMail === mail)
+      || (partnerId && item.autorId === partnerId)
+    );
+    return { ...item, propia, sistema: Boolean(item.sistema) || esAvisoCreacion(item.texto) };
+  });
+}
+
+async function borrarNota(modelo, documento, mensajeId, email) {
+  const id = Number(mensajeId);
+  if (!Number.isInteger(id) || id <= 0) throw fallo('La nota no existe.', 404);
+  const uid = await sesion();
+  let filas;
+  try {
+    filas = await ejecutar(uid, 'mail.message', 'read', [[id], ['model', 'res_id', 'author_id', 'email_from', 'subtype_id', 'body']]);
+  } catch (err) {
+    if (err.status) throw err;
+    throw fallo('No se pudo leer la nota.', 502);
+  }
+  const mensaje = filas && filas[0];
+  if (!mensaje || mensaje.model !== modelo || Number(mensaje.res_id) !== Number(documento)) {
+    throw fallo('La nota no existe.', 404);
+  }
+  if (esAvisoCreacion(plano(mensaje.body))) throw fallo('Ese aviso no se puede borrar.', 403);
+  const subtipo = texto(mensaje.subtype_id).toLowerCase();
+  if (!(subtipo.includes('nota') || subtipo.includes('note'))) {
+    throw fallo('Esa nota no se puede borrar.', 403);
+  }
+  const mail = mailDe(email);
+  const partnerId = await partnerDe(uid, mail);
+  const autor = Array.isArray(mensaje.author_id) ? Number(mensaje.author_id[0]) : null;
+  const local = await ChatterOdoo.findOne({ modelo, documento: Number(documento), odooId: id }).select('dueno').lean();
+  const dueno = mailDe(local && local.dueno);
+  const mia = (dueno && dueno === mail) || (mail && mailDe(mensaje.email_from) === mail) || (partnerId && autor === partnerId);
+  if (!mia) throw fallo('Solo podés borrar las notas que subiste.', 403);
+  try {
+    await ejecutar(uid, 'mail.message', 'unlink', [[id]]);
+  } catch (err) {
+    if (err.status) throw err;
+    throw fallo('No se pudo borrar la nota.', 502);
+  }
+  await ChatterOdoo.deleteOne({ modelo, documento: Number(documento), odooId: id });
+}
+
+module.exports = { leerChatter, publicarChatter, marcarPropias, borrarNota };

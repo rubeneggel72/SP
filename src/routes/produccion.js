@@ -31,6 +31,7 @@ const { aplicarPerfilEnHistorial } = require('../lib/perfil');
 const { cotizacionOficial } = require('../lib/dolar');
 const { filasRegistros, excelRegistros } = require('../lib/registrosAsignacion');
 const { armarCierre, crearOrdenDeposito } = require('../lib/produccionDeposito');
+const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 
 const PAGE_SIZE = 20;
 const ESTADOS_PRODUCCION = [
@@ -462,6 +463,7 @@ async function mostrarOrden(res, orden, extra) {
   res.render('orden', {
     title: orden.referencia || 'Orden de manufactura',
     seccion: sector,
+    claseCuerpo: 'con-actividad',
     desde: sector === 'produccion' ? '' : sector,
     permisos,
     orden: {
@@ -2187,6 +2189,55 @@ router.post('/produccion/ordenes/:id/materiales/quitar', requireAlgunaSeccion(['
     avisar(req, 'error', err.status ? err.message : 'No se pudo quitar el material.');
   }
   return res.redirect(volver);
+}));
+
+function mensajeError(err, respaldo) {
+  const texto = err && err.status ? err.message : respaldo;
+  return String(texto || respaldo).replace(/\s+/g, ' ').trim().slice(0, 400);
+}
+
+router.get('/produccion/ordenes/:id/actividad', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    const leidas = await leerChatter('mrp.production', orden.odooId);
+    const actividades = await marcarPropias('mrp.production', orden.odooId, leidas, req.session.user.email);
+    return res.json({ actividades });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo leer la actividad.') });
+  }
+}));
+
+router.post('/produccion/ordenes/:id/actividad', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  const texto = clip(req.body.texto, 5000);
+  if (!texto) return res.status(400).json({ error: 'Escribí la nota.' });
+  try {
+    const actividad = await publicarChatter('mrp.production', orden.odooId, {
+      tipo: 'nota',
+      texto,
+      email: req.session.user.email,
+      nombre: req.session.user.nombre || req.session.user.email,
+    });
+    return res.json({ actividad });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo publicar en Odoo.') });
+  }
+}));
+
+router.delete('/produccion/ordenes/:id/actividad/:mensajeId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    await borrarNota('mrp.production', orden.odooId, req.params.mensajeId, req.session.user.email);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo borrar la nota.') });
+  }
 }));
 
 router.get('/produccion/ordenes/:id', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {

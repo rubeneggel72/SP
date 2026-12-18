@@ -354,16 +354,18 @@ router.get('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) =
 
 router.post('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) => {
   try {
-    await guardarConfigSpmovil({
+    const resultado = await guardarConfigSpmovil({
       activa: req.body.activa === '1' || req.body.activa === 'on',
       modelo: req.body.modelo,
       clave: req.body.clave,
     });
+    avisar(req, 'ok', resultado.tieneClave
+      ? 'Se guardó. La clave de Grok quedó cargada.'
+      : 'Se guardó el acceso, pero no hay clave de Grok. Pegala y guardá de nuevo.');
   } catch (err) {
     avisar(req, 'error', err.status ? err.message : 'No se pudo guardar API SPmovil.');
     return res.redirect('/administrador/spmovil');
   }
-  avisar(req, 'ok', 'Se guardó API SPmovil.');
   return res.redirect('/administrador/spmovil');
 }));
 

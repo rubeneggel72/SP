@@ -10,6 +10,7 @@ const chatterSchema = new mongoose.Schema(
     cambios: { type: [String], default: [] },
     nombre: { type: String, default: '' },
     fecha: { type: String, default: '' },
+    dueno: { type: String, default: '' },
   },
   { collection: 'Chatter', timestamps: true }
 );

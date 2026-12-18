@@ -2129,19 +2129,36 @@ body.proyectos main h1 { font-size: 18px; font-weight: 500; }
 .boton.activo { background: var(--header); border-color: var(--green); }
 .actividad-panel {
   position: fixed;
-  top: 0;
+  top: var(--alto-nav, 0px);
   right: 0;
-  z-index: 30;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   width: min(380px, 100vw);
-  height: 100vh;
+  height: calc(100vh - var(--alto-nav, 0px));
   padding: 16px 16px 20px;
   background: var(--superficie);
   border-left: 1px solid var(--line);
   box-shadow: -12px 0 32px rgba(20, 56, 43, 0.16);
 }
 .actividad-panel[hidden] { display: none; }
+body.con-actividad main {
+  width: min(1280px, calc(100% - 412px));
+  margin-top: 24px;
+  margin-bottom: 48px;
+  margin-left: auto;
+  margin-right: 396px;
+}
+body.con-actividad .actividad-panel { box-shadow: none; }
+body.con-actividad .burbuja { right: 402px; }
+@media (max-width: 980px) {
+  body.con-actividad main {
+    width: min(1280px, calc(100% - 32px));
+    margin: 24px auto 48px;
+  }
+  body.con-actividad .actividad-panel { box-shadow: -12px 0 32px rgba(20, 56, 43, 0.16); }
+  body.con-actividad .burbuja { right: 22px; }
+}
 .actividad-cabeza {
   display: flex;
   align-items: center;
@@ -2187,6 +2204,32 @@ body.proyectos main h1 { font-size: 18px; font-weight: 500; }
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
+.actividad-item p.nota-cuerpo {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 8px 12px;
+  background: #e7f3fb;
+  border: 1px solid #3B6DA8;
+  border-radius: 8px;
+}
+html[data-tema="oscuro"] .actividad-item p.nota-cuerpo {
+  background: rgba(59, 109, 168, 0.28);
+  border-color: #6aa4d8;
+}
+.actividad-item > div { position: relative; }
+.nota-borrar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--danger);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.actividad-item:has(.nota-borrar) > div { padding-right: 52px; }
 .actividad-item .avatar,
 .actividad-item .avatar-vacio { width: 32px; height: 32px; }
 .actividad-item strong { font-size: 0.92rem; }

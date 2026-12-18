@@ -84,6 +84,7 @@ async function guardarConfigSpmovil({ activa, modelo, clave }) {
   process.env.SPMOVIL_ACTIVA = encendida ? '1' : '0';
   process.env.XAI_MODEL = modeloLimpio;
   if (claveNueva) process.env.XAI_API_KEY = claveNueva;
+  return { tieneClave: Boolean(String(process.env.XAI_API_KEY || '').trim()) };
 }
 
 module.exports = {

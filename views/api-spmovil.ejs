@@ -20,6 +20,7 @@
     <label class="ancho">Clave de Grok
       <input type="password" name="clave" maxlength="300" autocomplete="off" spellcheck="false" placeholder="<%= tieneClave ? 'Hay una clave guardada. Pegá otra solo para cambiarla.' : 'Pegá la clave de Grok' %>" <%= tieneClave ? '' : 'required' %>>
     </label>
+    <p class="ayuda ancho"><%= tieneClave ? 'Hay una clave de Grok guardada.' : 'Todavía no hay clave de Grok. Sin eso no se leen las facturas.' %></p>
     <div class="ancho">
       <button class="primario" type="submit">Guardar</button>
     </div>
