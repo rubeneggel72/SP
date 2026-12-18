@@ -168,9 +168,9 @@ async function leerTexto(buffer) {
     }],
   };
   const controlador = new AbortController();
-  const timer = setTimeout(() => controlador.abort(), 50000);
+  const timer = setTimeout(() => controlador.abort(), 90000);
   try {
-    const res = await fetch('https://api.grok.com/v1/responses', {
+    const res = await fetch('https://api.x.ai/v1/responses', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${clave}`,

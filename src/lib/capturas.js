@@ -228,17 +228,6 @@ function textoRespuesta(data) {
   return partes.join('\n');
 }
 
-async function imagenParaLectura(buffer) {
-  try {
-    return await sharp(buffer, { failOn: 'none' })
-      .resize(1024, 1448, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 62, mozjpeg: true })
-      .toBuffer();
-  } catch (err) {
-    return buffer;
-  }
-}
-
 async function leerFactura(buffer) {
   const clave = String(process.env.XAI_API_KEY || '').trim();
   if (!clave) {
@@ -255,7 +244,6 @@ async function leerFactura(buffer) {
     };
   }
   const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
-  const paraLeer = await imagenParaLectura(buffer);
   const pedido = {
     model: modelo,
     input: [{
@@ -263,8 +251,8 @@ async function leerFactura(buffer) {
       content: [
         {
           type: 'input_image',
-          image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
-          detail: 'auto',
+          image_url: `data:image/jpeg;base64,${buffer.toString('base64')}`,
+          detail: 'high',
         },
         {
           type: 'input_text',
@@ -285,9 +273,9 @@ async function leerFactura(buffer) {
     }],
   };
   const controlador = new AbortController();
-  const timer = setTimeout(() => controlador.abort(), 50000);
+  const timer = setTimeout(() => controlador.abort(), 90000);
   try {
-    const res = await fetch('https://api.grok.com/v1/responses', {
+    const res = await fetch('https://api.x.ai/v1/responses', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${clave}`,
