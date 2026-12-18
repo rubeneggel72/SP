@@ -16,6 +16,7 @@ const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
+const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
 const { filasRecepcion, anotarRecepciones, recibirRecepcion } = require('../lib/recepcion');
 const { filasEntrega, conExistencia, anotarExpediciones } = require('../lib/expedicion');
 const { abrirSesion } = require('./auth');
@@ -69,7 +70,7 @@ function veProductos(nav) {
 function sesionDe(user) {
   const nav = navDe(user);
   const activos = [
-    { id: 'captura', titulo: 'Subir documentos', grupo: 'Remitos, facturas y cheques' },
+    { id: 'captura', titulo: 'Subir documentos', grupo: 'Remitos, facturas, cheques y etiquetas' },
   ];
   if (veProductos(nav)) {
     activos.push({ id: 'productos', titulo: 'Productos', grupo: 'Logística' });
@@ -211,6 +212,17 @@ router.get('/productos', verProducto, asyncRoute(async (req, res) => {
     paginas: pag.paginas,
     items: productos.map(productoLista),
   });
+}));
+
+router.get('/productos/:id/ficha', verProducto, asyncRoute(async (req, res) => {
+  const ficha = await fichaPorId(req.params.id);
+  if (!ficha) return res.status(404).json({ error: 'Ese producto no existe.' });
+  res.json(ficha);
+}));
+
+router.post('/etiquetas', verProducto, recibirFoto, asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Falta la foto de la etiqueta.' });
+  res.json(await resolverEtiqueta(req.file.buffer));
 }));
 
 router.get('/productos/:id', verProducto, asyncRoute(async (req, res) => {
