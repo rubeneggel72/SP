@@ -605,6 +605,7 @@ module.exports = {
   TIPOS,
   tipoDe,
   claseDe,
+  claseDeTipo,
   etiquetaTipo,
   etiquetaClase,
   rutaDe,
