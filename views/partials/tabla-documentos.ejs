@@ -1,0 +1,75 @@
+<%
+  function arma(extra) {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (extra) {
+      Object.keys(extra).forEach(function (clave) {
+        if (extra[clave]) params.set(clave, extra[clave]);
+      });
+    }
+    const texto = params.toString();
+    if (!texto) return elegir ? '?' : '/capturas';
+    return (elegir ? '' : '/capturas') + '?' + texto;
+  }
+%>
+<form class="buscador" method="get" action="<%= elegir ? '#' : '/capturas' %>">
+  <% if (clase) { %>
+    <input type="hidden" name="clase" value="<%= clase %>">
+  <% } else if (tipo) { %>
+    <input type="hidden" name="tipo" value="<%= tipo %>">
+  <% } %>
+  <input type="search" name="q" value="<%= q %>" placeholder="razón social+CUIT+número" aria-label="Filtrar documentos">
+  <button class="boton" type="submit">Buscar</button>
+  <% if (q || tipo || clase) { %><a class="boton" href="<%= elegir ? '?' : '/capturas' %>">Limpiar</a><% } %>
+</form>
+<p class="meta">
+  <a href="<%= arma() %>">Todas</a>
+  · <a href="<%= arma({ tipo: 'remito' }) %>">Remitos</a>
+  · <a href="<%= arma({ tipo: 'factura' }) %>">Facturas</a>
+  · <a href="<%= arma({ tipo: 'cheque' }) %>">Cheques</a>
+  · <a href="<%= arma({ clase: 'servicios' }) %>">Servicios</a>
+  · <a href="<%= arma({ clase: 'proveedores' }) %>">Proveedores</a>
+  · <a href="<%= arma({ clase: 'gastos' }) %>">Gastos</a>
+</p>
+<div class="tabla-wrap">
+  <table class="datos">
+    <thead>
+      <tr>
+        <th>Fecha</th>
+        <th>Tipo</th>
+        <th>Razón social</th>
+        <th>CUIT</th>
+        <th>Número</th>
+        <th class="num">Total</th>
+        <th>Quién</th>
+        <% if (elegir) { %><th></th><% } %>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (!filas.length) { %>
+        <tr><td colspan="<%= elegir ? 8 : 7 %>" class="vacio"><%= q || tipo || clase ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
+      <% } %>
+      <% filas.forEach(function (fila, i) { %>
+        <tr class="<%= i % 2 ? 'banda' : '' %>">
+          <td><% if (elegir) { %><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %><% } else { %><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a><% } %></td>
+          <td><%= etiquetaTipo(fila.tipo) %><% if (etiquetaClase(fila.clase)) { %> · <%= etiquetaClase(fila.clase) %><% } %></td>
+          <td><%= fila.razonSocial || '—' %></td>
+          <td><%= fila.cuit || '—' %></td>
+          <td><%= fila.numero || '—' %></td>
+          <td class="num"><%= fila.precio == null ? '—' : (formatPrecio(fila.precio) + (fila.moneda ? ' ' + fila.moneda : '')) %></td>
+          <td><%= fila.usuario || '—' %></td>
+          <% if (elegir) { %>
+            <td>
+              <% if (fila.tipo === 'factura' && fila.clase === 'proveedores' && !fila.ordenCargadaId) { %>
+                <button class="boton" type="button" data-asignar="<%= fila._id %>">Asignar</button>
+              <% } else if (fila.ordenCargadaNumero) { %>
+                <%= fila.ordenCargadaNumero %>
+              <% } else { %>—<% } %>
+            </td>
+          <% } %>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</div>
+<%- include('paginacion') %>

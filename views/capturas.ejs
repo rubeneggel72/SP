@@ -6,56 +6,6 @@
   </div>
 </div>
 <section class="panel tabla-panel">
-  <form class="buscador" method="get" action="/capturas">
-    <% if (clase) { %>
-      <input type="hidden" name="clase" value="<%= clase %>">
-    <% } else if (tipo) { %>
-      <input type="hidden" name="tipo" value="<%= tipo %>">
-    <% } %>
-    <input type="search" name="q" value="<%= q %>" placeholder="razón social+CUIT+número" aria-label="Filtrar documentos">
-    <button class="boton" type="submit">Buscar</button>
-    <% if (q || tipo || clase) { %><a class="boton" href="/capturas">Limpiar</a><% } %>
-  </form>
-  <p class="meta">
-    <a href="/capturas<%= q ? '?q=' + encodeURIComponent(q) : '' %>">Todas</a>
-    · <a href="/capturas?tipo=remito<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Remitos</a>
-    · <a href="/capturas?tipo=factura<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Facturas</a>
-    · <a href="/capturas?tipo=cheque<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Cheques</a>
-    · <a href="/capturas?clase=servicios<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Servicios</a>
-    · <a href="/capturas?clase=proveedores<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Proveedores</a>
-    · <a href="/capturas?clase=gastos<%= q ? '&q=' + encodeURIComponent(q) : '' %>">Gastos</a>
-  </p>
-  <div class="tabla-wrap">
-    <table class="datos">
-      <thead>
-        <tr>
-          <th>Fecha</th>
-          <th>Tipo</th>
-          <th>Razón social</th>
-          <th>CUIT</th>
-          <th>Número</th>
-          <th class="num">Total</th>
-          <th>Quién</th>
-        </tr>
-      </thead>
-      <tbody>
-        <% if (!filas.length) { %>
-          <tr><td colspan="7" class="vacio"><%= q || tipo || clase ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
-        <% } %>
-        <% filas.forEach(function (fila, i) { %>
-          <tr class="<%= i % 2 ? 'banda' : '' %>">
-            <td><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a></td>
-            <td><%= etiquetaTipo(fila.tipo) %><% if (etiquetaClase(fila.clase)) { %> · <%= etiquetaClase(fila.clase) %><% } %></td>
-            <td><%= fila.razonSocial || '—' %></td>
-            <td><%= fila.cuit || '—' %></td>
-            <td><%= fila.numero || '—' %></td>
-            <td class="num"><%= fila.precio == null ? '—' : (formatPrecio(fila.precio) + (fila.moneda ? ' ' + fila.moneda : '')) %></td>
-            <td><%= fila.usuario || '—' %></td>
-          </tr>
-        <% }) %>
-      </tbody>
-    </table>
-  </div>
-  <%- include('partials/paginacion') %>
+  <%- include('partials/tabla-documentos', { elegir: false }) %>
 </section>
 <%- include('partials/footer') %>

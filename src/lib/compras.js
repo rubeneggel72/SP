@@ -1,4 +1,4 @@
-const { sesion, ejecutar, texto, fallo, urlCompra, urlReporteCompra } = require('./odoo');
+const { sesion, ejecutar, texto, fallo, urlCompra, urlFactura, urlReporteCompra } = require('./odoo');
 const { fold } = require('./texto');
 const { formatDia, parsePrecio } = require('./format');
 const OrdenCompra = require('../models/OrdenCompra');
@@ -498,10 +498,25 @@ const CAMPOS_ORDEN = [
   'picking_ids',
   'invoice_status',
   'receipt_status',
+  'invoice_ids',
   'x_studio_titulo',
   'x_studio_con_precios_1',
   'x_studio_links',
   'x_studio_ingles',
+  'x_studio_facturas',
+  'x_studio_related_field_1vd_1jl2l3r0g',
+  'x_studio_destino_1',
+  'x_studio_orden_fabricacin_1',
+  'x_studio_porcentaje_dest_1',
+  'x_studio_destino_2_1',
+  'x_studio_orden_fabricacin_2',
+  'x_studio_porcentaje_dest_2',
+  'x_studio_destino_3_1',
+  'x_studio_orden_fabricacin_3',
+  'x_studio_porcentaje_dest_3',
+  'x_studio_destino_4_1',
+  'x_studio_orden_fabricacin_4',
+  'x_studio_porcentaje_dest_4',
 ];
 
 const CAMPOS_LINEA = [
@@ -638,6 +653,45 @@ async function leerCompradores(uid, actualId) {
   }
 }
 
+async function facturasDeOdoo(uid, pedido) {
+  const ids = Array.isArray(pedido.invoice_ids) ? pedido.invoice_ids.map(Number).filter((n) => n > 0) : [];
+  let moves = [];
+  if (ids.length) {
+    try {
+      moves = await ejecutar(uid, 'account.move', 'read', [ids, ['name', 'ref', 'payment_reference', 'move_type', 'state']]);
+    } catch (err) {
+      moves = [];
+    }
+  }
+  moves = (moves || []).filter((fila) => fila && fila.state !== 'cancel');
+  const usadas = new Set();
+  const tokens = String(texto(pedido.x_studio_facturas) || '').split(/[,;\n·]+/).map((n) => n.trim()).filter(Boolean);
+  const coincide = (move, token) => {
+    const buscado = fold(token);
+    if (!buscado) return false;
+    return [move.name, move.ref, move.payment_reference].some((valor) => fold(texto(valor)).includes(buscado));
+  };
+  const lista = [];
+  tokens.forEach((token) => {
+    const move = moves.find((fila) => !usadas.has(fila.id) && coincide(fila, token))
+      || (moves.length === 1 && !usadas.has(moves[0].id) ? moves[0] : null);
+    if (move) {
+      usadas.add(move.id);
+      lista.push({ numero: token, url: urlFactura(move.id, move.move_type) });
+      return;
+    }
+    lista.push({ numero: token, url: urlCompra(pedido.id) });
+  });
+  moves.forEach((move) => {
+    if (usadas.has(move.id)) return;
+    lista.push({
+      numero: texto(move.name) || texto(move.ref) || texto(move.payment_reference) || 'Factura',
+      url: urlFactura(move.id, move.move_type),
+    });
+  });
+  return lista.filter((fila) => fila.numero && fila.url);
+}
+
 async function leerOrden(id) {
   const uid = await sesion();
   const pedidos = await ejecutar(uid, 'purchase.order', 'search_read', [[['id', '=', id]]], {
@@ -654,6 +708,7 @@ async function leerOrden(id) {
   const usuarios = await leerCompradores(uid, Array.isArray(pedido.user_id) ? pedido.user_id[0] : null);
   const orden = armarOrden(pedido, lineas, usuarios);
   await reflejarCompra(orden, uid);
+  orden.facturasEnlace = await facturasDeOdoo(uid, pedido);
   const local = await OrdenCompra.findOne({ odooId: id }).select('empresa').lean();
   orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
   return orden;

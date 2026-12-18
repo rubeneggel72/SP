@@ -1,23 +1,17 @@
 const express = require('express');
-const multer = require('multer');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireUser, requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
 const { veSeccion } = require('../lib/navVisibilidad');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { terminosBusqueda, fold } = require('../lib/texto');
+const { terminosBusqueda, fold, termRegex } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
 const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
-
-const facturaUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (/^application\/pdf$|^image\/(png|jpeg|webp)$/.test(file.mimetype)) return cb(null, true);
-    return cb(new Error('La factura tiene que ser un PDF o una imagen.'));
-  },
-});
+const Captura = require('../models/Captura');
+const OrdenCompra = require('../models/OrdenCompra');
+const { asegurarImagen, etiquetaTipo, etiquetaClase } = require('../lib/capturas');
+const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 
 function idCompra(valor) {
   const id = Number(valor);
@@ -40,14 +34,20 @@ function mensajeError(err, respaldo) {
   return String(texto || respaldo).replace(/\s+/g, ' ').trim().slice(0, 400);
 }
 
-function subirFacturaArchivo(req, res, next) {
-  facturaUpload.single('factura')(req, res, (err) => {
-    if (!err) return next();
-    const id = idCompra(req.params.id);
-    const mensaje = err.code === 'LIMIT_FILE_SIZE' ? 'La factura supera los 15 MB.' : (err.message || 'No se pudo leer la factura.');
-    avisar(req, 'error', mensaje);
-    return res.redirect(id ? `/compras/${id}` : '/compras');
-  });
+function idCaptura(valor) {
+  return /^[a-f0-9]{24}$/i.test(String(valor || '')) ? String(valor) : '';
+}
+
+function filtroCapturas(q, tipo, clase) {
+  const partes = [];
+  if (clase === 'servicios' || clase === 'proveedores' || clase === 'gastos') {
+    partes.push({ tipo: 'factura', clase });
+  } else if (tipo === 'remito' || tipo === 'factura' || tipo === 'cheque') {
+    partes.push({ tipo });
+  }
+  terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(fold(termino)) }));
+  if (!partes.length) return {};
+  return { $and: partes };
 }
 
 const PAGE_SIZE = 20;
@@ -384,11 +384,15 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     orden.puedeBorrador = false;
     orden.puedeAgregar = false;
   }
+  const facturasOrden = await Captura.find({ tipo: 'factura', clase: 'proveedores', ordenCargadaId: id })
+    .select('razonSocial numero precio moneda createdAt').sort({ updatedAt: -1 }).lean();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
     seccion: desdeTercerizacion ? 'produccion' : 'compras',
     desde: desdeTercerizacion ? 'tercerizacion' : '',
     orden,
+    facturasOrden,
+    claseCuerpo: 'con-actividad',
   });
 }));
 
@@ -419,17 +423,149 @@ router.post('/compras/:id/accion', requireSeccion('compras'), asyncRoute(async (
   return res.redirect(`/compras/${id}`);
 }));
 
-router.post('/compras/:id/factura', requireSeccion('compras'), subirFacturaArchivo, asyncRoute(async (req, res) => {
+router.get('/compras/:id/facturas-buscar', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
+  if (!id) return res.status(404).send('');
+  const q = String(req.query.q || '');
+  const tipo = String(req.query.tipo || '');
+  const clase = String(req.query.clase || '');
+  const filtro = filtroCapturas(q, tipo, clase);
+  const total = await Captura.countDocuments(filtro);
+  const paginas = Math.max(1, Math.ceil(total / 20));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const filas = await Captura.find(filtro).select('-imagen')
+    .sort({ createdAt: -1 })
+    .skip((pagina - 1) * 20)
+    .limit(20)
+    .lean();
+  return res.render('partials/tabla-documentos', {
+    elegir: true,
+    filas,
+    q,
+    tipo,
+    clase,
+    total,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, { tipo: clase ? '' : (tipo || ''), clase: clase || '' }),
+    etiquetaTipo,
+    etiquetaClase,
+  });
+}));
+
+router.post('/compras/:id/factura', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const capturaId = idCaptura(req.body && req.body.captura);
   if (!id) return res.redirect('/compras');
+  if (!capturaId) {
+    avisar(req, 'error', 'Elegí una factura que ya esté cargada.');
+    return res.redirect(`/compras/${id}`);
+  }
+  const doc = await Captura.findById(capturaId);
+  if (!doc || doc.tipo !== 'factura' || doc.clase !== 'proveedores') {
+    avisar(req, 'error', 'Esa factura no está cargada.');
+    return res.redirect(`/compras/${id}`);
+  }
+  if (doc.ordenCargadaId && Number(doc.ordenCargadaId) !== id) {
+    avisar(req, 'error', 'Esa factura ya está en otra orden. Quitála de ahí si la querés mover.');
+    return res.redirect(`/compras/${id}`);
+  }
+  if (Number(doc.ordenCargadaId) === id) {
+    avisar(req, 'ok', 'Esa factura ya está en esta orden.');
+    return res.redirect(`/compras/${id}`);
+  }
   try {
-    await subirFactura(id, req.file);
+    const bytes = await asegurarImagen(doc);
+    if (!bytes) {
+      const error = new Error('No está la foto de la factura.');
+      error.status = 400;
+      throw error;
+    }
+    await subirFactura(id, {
+      buffer: bytes,
+      originalname: `factura-${doc.numero || 'foto'}.jpg`,
+      mimetype: 'image/jpeg',
+    });
     olvidarCompras();
-    avisar(req, 'ok', 'Se subió la factura.');
+    const local = await OrdenCompra.findOne({ odooId: id }).select('numero').lean();
+    doc.ordenCargadaId = id;
+    doc.ordenCargadaNumero = (local && local.numero) || '';
+    doc.ordenCargaError = '';
+    await doc.save();
+    const quien = [doc.razonSocial, doc.numero].filter(Boolean).join(' ');
+    try {
+      await publicarChatter('purchase.order', id, {
+        tipo: 'nota',
+        texto: quien ? `Se cargó la factura de ${quien}.` : 'Se cargó una factura.',
+        email: req.session.user.email,
+        nombre: req.session.user.nombre || req.session.user.email,
+      });
+    } catch (err) {
+      // La factura ya quedó en la orden.
+    }
+    avisar(req, 'ok', 'Se cargó la factura en la orden.');
   } catch (err) {
-    avisar(req, 'error', mensajeError(err, 'No se pudo subir la factura.'));
+    avisar(req, 'error', mensajeError(err, 'No se pudo cargar la factura.'));
   }
   return res.redirect(`/compras/${id}`);
+}));
+
+router.post('/compras/:id/factura/:capturaId/quitar', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const capturaId = idCaptura(req.params.capturaId);
+  if (!id || !capturaId) return res.redirect(id ? `/compras/${id}` : '/compras');
+  const doc = await Captura.findById(capturaId).select('ordenCargadaId clase tipo');
+  if (!doc || doc.tipo !== 'factura' || Number(doc.ordenCargadaId) !== id) {
+    avisar(req, 'error', 'Esa factura no está en esta orden.');
+    return res.redirect(`/compras/${id}`);
+  }
+  doc.ordenCargadaId = null;
+  doc.ordenCargadaNumero = '';
+  doc.ordenCargaError = '';
+  await doc.save();
+  avisar(req, 'ok', 'Se quitó la factura de la orden. La foto sigue en Documentos.');
+  return res.redirect(`/compras/${id}`);
+}));
+
+router.get('/compras/:id/actividad', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    const leidas = await leerChatter('purchase.order', id);
+    const actividades = await marcarPropias('purchase.order', id, leidas, req.session.user.email);
+    return res.json({ actividades });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo leer la actividad.') });
+  }
+}));
+
+router.post('/compras/:id/actividad', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  const texto = String(req.body.texto || '').trim().slice(0, 5000);
+  if (!texto) return res.status(400).json({ error: 'Escribí la nota.' });
+  try {
+    const actividad = await publicarChatter('purchase.order', id, {
+      tipo: 'nota',
+      texto,
+      email: req.session.user.email,
+      nombre: req.session.user.nombre || req.session.user.email,
+    });
+    return res.json({ actividad });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo publicar en Odoo.') });
+  }
+}));
+
+router.delete('/compras/:id/actividad/:mensajeId', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    await borrarNota('purchase.order', id, req.params.mensajeId, req.session.user.email);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo borrar la nota.') });
+  }
 }));
 
 module.exports = router;

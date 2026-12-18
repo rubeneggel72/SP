@@ -714,6 +714,60 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
 }
 .pasos-compra span.actual { background: var(--logo); color: #fff; }
 .subir-factura input { display: none; }
+button.elige-factura {
+  background: var(--logo);
+  color: #fff;
+  border-color: transparent;
+  white-space: nowrap;
+}
+dialog.panel.popup-facturas:not([open]) { display: none !important; }
+dialog.panel.popup-facturas[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(1240px, 88vw);
+  height: min(760px, 82vh);
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+}
+dialog.panel.popup-facturas #cuerpo-facturas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+dialog.panel.popup-facturas .tabla-wrap { max-height: none; overflow: visible; }
+dialog.panel.popup-facturas .buscador,
+dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
+.btn-facturas {
+  align-self: flex-start;
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  border-radius: 999px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: inherit;
+}
+.btn-facturas.activo { background: var(--logo); color: #fff; border-color: var(--logo); }
+.facturas-actividad {
+  flex: 1;
+  overflow: auto;
+  margin-top: 10px;
+  padding: 0 2px;
+}
+.facturas-actividad[hidden],
+#form-actividad[hidden],
+#actividad-lista[hidden] { display: none; }
+.factura-orden {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.factura-orden form { margin: 0; }
+.factura-orden .boton { padding: 4px 10px; }
 .compra-lineas { margin: 16px 0; }
 .tabla-wrap.compra-lineas { overflow: visible; max-width: 100%; }
 .compra-lineas input,

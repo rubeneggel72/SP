@@ -4,6 +4,8 @@ const crypto = require('crypto');
 const sharp = require('sharp');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
+const { subirFactura, olvidarCompras } = require('./compras');
+const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
 
@@ -20,6 +22,12 @@ const CLASES = {
   servicios: 'Servicios',
   proveedores: 'Proveedores',
   gastos: 'Gastos',
+  proveedor: 'De proveedor',
+  comun: 'Común',
+};
+const CLASES_POR_TIPO = {
+  factura: ['servicios', 'proveedores', 'gastos'],
+  remito: ['proveedor', 'comun'],
 };
 const BLANCO = { r: 255, g: 255, b: 255 };
 
@@ -35,6 +43,12 @@ function etiquetaTipo(tipo) {
 function claseDe(valor) {
   const clase = String(valor || '').trim().toLowerCase();
   return CLASES[clase] ? clase : '';
+}
+
+function claseDeTipo(tipo, valor) {
+  const clase = claseDe(valor);
+  const permitidas = CLASES_POR_TIPO[tipo] || [];
+  return permitidas.includes(clase) ? clase : '';
 }
 
 function etiquetaClase(clase) {
@@ -121,6 +135,21 @@ function cuitDe(valor) {
   return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
 }
 
+function itemsDe(valor) {
+  if (!Array.isArray(valor)) return [];
+  return valor.slice(0, 8).map((item) => ({
+    descripcion: String((item && (item.descripcion || item.detalle)) || '').replace(/\s+/g, ' ').trim().slice(0, 120),
+    cantidad: precioDe(item && item.cantidad),
+    precio: precioDe(item && (item.precio != null ? item.precio : item.precioUnitario)),
+  })).filter((item) => item.descripcion || item.precio != null);
+}
+
+function codigoOrden(valor) {
+  const texto = String(valor || '').toUpperCase().replace(/\s+/g, '');
+  const hallado = texto.match(/P\d{3,6}/);
+  return hallado ? hallado[0] : '';
+}
+
 function precioDe(valor) {
   if (valor == null || valor === '') return null;
   if (typeof valor === 'number' && Number.isFinite(valor) && valor >= 0 && valor <= 1e12) {
@@ -167,6 +196,8 @@ async function leerFactura(buffer) {
       razonSocial: '',
       cuit: '',
       numero: '',
+      ordenCompra: '',
+      items: [],
       precio: null,
       moneda: '',
     };
@@ -186,10 +217,12 @@ async function leerFactura(buffer) {
           type: 'input_text',
           text: [
             'Leé esta factura argentina.',
-            'Respondé solo un JSON con las claves razonSocial, cuit, numero, precio y moneda.',
+            'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio y moneda.',
             'razonSocial es quien emite la factura.',
             'cuit va con guiones si está.',
             'numero es el comprobante, con punto de venta si figura.',
+            'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234. Si no está, vacío. No uses el número de la factura.',
+            'items es una lista de hasta 8 renglones, cada uno con descripcion, cantidad y precio unitario. Si no se leen, una lista vacía.',
             'precio es el total a pagar, número con punto decimal y sin separador de miles.',
             'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
             'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
@@ -225,6 +258,8 @@ async function leerFactura(buffer) {
         razonSocial: '',
         cuit: '',
         numero: '',
+        ordenCompra: '',
+        items: [],
         precio: null,
         moneda: '',
       };
@@ -236,6 +271,8 @@ async function leerFactura(buffer) {
       razonSocial: String(leido.razonSocial || leido.razon_social || '').replace(/\s+/g, ' ').trim().slice(0, 160),
       cuit: cuitDe(leido.cuit),
       numero: String(leido.numero || leido.numeroFactura || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+      ordenCompra: codigoOrden(leido.ordenCompra || leido.orden_compra),
+      items: itemsDe(leido.items),
       precio: precioDe(leido.precio),
       moneda: String(leido.moneda || '').replace(/\s+/g, '').trim().slice(0, 8).toUpperCase(),
     };
@@ -248,6 +285,8 @@ async function leerFactura(buffer) {
       razonSocial: '',
       cuit: '',
       numero: '',
+      ordenCompra: '',
+      items: [],
       precio: null,
       moneda: '',
     };
@@ -264,6 +303,8 @@ function textoBusqueda(doc) {
     doc.razonSocial,
     doc.cuit,
     doc.numero,
+    doc.ordenCompra,
+    ...(doc.items || []).map((item) => item.descripcion),
     doc.moneda,
   ].filter(Boolean).join(' '));
 }
@@ -272,10 +313,10 @@ async function crearCaptura(tipo, buffer, usuario, clase) {
   const imagen = await guardarImagen(tipo, buffer);
   const lectura = tipo === 'factura'
     ? await leerFactura(imagen.buffer)
-    : { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', precio: null, moneda: '' };
+    : { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, moneda: '' };
   const doc = {
     tipo,
-    clase: tipo === 'factura' ? claseDe(clase) : '',
+    clase: claseDeTipo(tipo, clase),
     archivo: imagen.archivo,
     ancho: imagen.ancho,
     alto: imagen.alto,
@@ -304,37 +345,242 @@ async function asegurarImagen(doc) {
   return bytes;
 }
 
+const CAMPOS_ORDEN = 'odooId numero proveedor proveedorId titulo referencia facturas total moneda estado facturacionEtiqueta facturacionClase lineas';
+
+function precioCerca(a, b) {
+  const x = Number(a);
+  const y = Number(b);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const diff = Math.abs(x - y);
+  const base = Math.max(Math.abs(x), Math.abs(y));
+  if (diff <= 1 || diff <= base * 0.01) return true;
+  return [10, 100, 1000].some((paso) => {
+    if (paso > base * 0.05) return false;
+    const rx = Math.round(x / paso) * paso;
+    const ry = Math.round(y / paso) * paso;
+    return Math.abs(rx - y) <= 0.5 || Math.abs(ry - x) <= 0.5;
+  });
+}
+
+function mismoTotal(orden, precio, moneda) {
+  if (precio == null || orden.total == null) return false;
+  const monedaOrden = String(orden.moneda || '').toUpperCase();
+  const monedaFactura = String(moneda || '').toUpperCase();
+  if (monedaFactura && monedaOrden && monedaFactura !== monedaOrden) return false;
+  return precioCerca(orden.total, precio);
+}
+
+function mismoProveedor(orden, contacto) {
+  if (!contacto) return true;
+  if (orden.proveedorId && contacto.odooId && Number(orden.proveedorId) === Number(contacto.odooId)) return true;
+  const nombre = fold(contacto.nombre);
+  const proveedor = fold(orden.proveedor);
+  if (nombre.length < 4 || proveedor.length < 4) return false;
+  return proveedor.includes(nombre) || nombre.includes(proveedor);
+}
+
+async function contactoDe(captura) {
+  const digitos = String(captura.cuit || '').replace(/\D/g, '');
+  if (digitos.length !== 11) return null;
+  const patron = digitos.split('').join('\\D*');
+  return Contacto.findOne({ fiscal: new RegExp(patron) })
+    .select('odooId nombre fiscal proveedor cliente')
+    .lean();
+}
+
+async function ubicarOrden(captura, contacto) {
+  const codigo = codigoOrden(captura.ordenCompra);
+  if (codigo) {
+    const exactas = await OrdenCompra.find({
+      numero: new RegExp(`^${codigo}$`, 'i'),
+      estado: { $ne: 'cancel' },
+    }).select(CAMPOS_ORDEN).limit(5).lean();
+    if (exactas.length === 1 && (!contacto || mismoProveedor(exactas[0], contacto))) {
+      return {
+        elegida: exactas[0],
+        candidatas: exactas,
+        motivo: `La factura trae el número ${exactas[0].numero}.`,
+      };
+    }
+    if (exactas.length === 1) {
+      return {
+        elegida: null,
+        candidatas: [],
+        motivo: `La factura dice ${codigo}, pero esa orden no es de este proveedor.`,
+      };
+    }
+  }
+
+  if (!contacto) return { elegida: null, candidatas: [], motivo: '' };
+  const filtro = { estado: 'purchase' };
+  if (contacto.odooId) filtro.proveedorId = contacto.odooId;
+  else if (fold(contacto.nombre).length >= 4) filtro.proveedor = termRegex(contacto.nombre);
+  else return { elegida: null, candidatas: [], motivo: '' };
+
+  let candidatas = await OrdenCompra.find(filtro)
+    .sort({ confirmacion: -1, numero: -1 })
+    .limit(20)
+    .select(CAMPOS_ORDEN)
+    .lean();
+  if (!contacto.odooId) candidatas = candidatas.filter((orden) => mismoProveedor(orden, contacto));
+  candidatas = candidatas
+    .map((orden) => ({ ...orden, ...puntajeOrden(orden, captura) }))
+    .sort((a, b) => b.puntos - a.puntos || String(b.numero).localeCompare(String(a.numero)));
+
+  const mejor = candidatas[0];
+  const segunda = candidatas[1];
+  if (mejor && mejor.puntos >= 5 && (!segunda || mejor.puntos - segunda.puntos >= 3)) {
+    return {
+      elegida: mejor,
+      candidatas,
+      motivo: mejor.razones,
+    };
+  }
+  if (candidatas.length === 1) {
+    return {
+      elegida: candidatas[0],
+      candidatas,
+      motivo: `Es la única orden confirmada de ${contacto.nombre || 'este proveedor'}.`,
+    };
+  }
+  return { elegida: null, candidatas, motivo: '' };
+}
+
+function cerca(a, b) {
+  if (a == null || b == null) return false;
+  return precioCerca(a, b);
+}
+
+function tokens(valor) {
+  return fold(valor).split(/[^a-z0-9]+/).filter((parte) => parte.length >= 4);
+}
+
+function lineaParecida(linea, item) {
+  if (item.precio != null && cerca(linea.precio, item.precio)) return true;
+  if (item.precio != null && item.cantidad != null && cerca(linea.subtotal, item.precio * item.cantidad)) return true;
+  const deOrden = new Set(tokens(`${linea.detalle || ''} ${linea.producto || ''}`));
+  return tokens(item.descripcion).some((parte) => deOrden.has(parte));
+}
+
+function puntajeOrden(orden, captura) {
+  let puntos = 0;
+  const partes = [];
+  const lineas = Array.isArray(orden.lineas) ? orden.lineas : [];
+  if (mismoTotal(orden, captura.precio, captura.moneda)) {
+    puntos += 6;
+    partes.push('el total coincide');
+  } else if (captura.precio != null && lineas.some((linea) => cerca(linea.subtotal, captura.precio) || cerca(linea.precio, captura.precio))) {
+    puntos += 5;
+    partes.push('el importe coincide con un ítem');
+  }
+  const items = Array.isArray(captura.items) ? captura.items : [];
+  const coincidencias = items.filter((item) => lineas.some((linea) => lineaParecida(linea, item))).length;
+  if (coincidencias) {
+    puntos += Math.min(4, coincidencias * 2);
+    partes.push(coincidencias === 1 ? 'un ítem coincide' : `${coincidencias} ítems coinciden`);
+  }
+  const numero = fold(captura.numero).replace(/[^a-z0-9]/g, '');
+  const referencia = fold([orden.referencia, orden.titulo, orden.facturas].filter(Boolean).join(' ')).replace(/[^a-z0-9]/g, '');
+  if (numero.length >= 4 && referencia.includes(numero)) {
+    puntos += 4;
+    partes.push('la referencia trae el número de factura');
+  }
+  const texto = partes.join(' y ');
+  return {
+    puntos,
+    razones: texto ? `${texto.charAt(0).toUpperCase()}${texto.slice(1)}.` : '',
+  };
+}
+
 async function sugerencias(captura) {
-  if (!captura || captura.tipo !== 'factura') return { ordenes: [], contacto: null };
+  if (!captura || captura.tipo !== 'factura') return { ordenes: [], contacto: null, elegida: null, motivo: '' };
+  const contacto = await contactoDe(captura);
+  if (captura.clase === 'proveedores') {
+    const ubicacion = await ubicarOrden(captura, contacto);
+    return {
+      contacto,
+      ordenes: ubicacion.candidatas,
+      elegida: ubicacion.elegida,
+      motivo: ubicacion.motivo,
+    };
+  }
   const ordenes = [];
   const razon = fold(captura.razonSocial);
   if (razon.length >= 4) {
     const encontradas = await OrdenCompra.find({ texto: termRegex(razon), estado: { $ne: 'cancel' } })
       .sort({ confirmacion: -1, numero: -1 })
       .limit(3)
-      .select('odooId numero proveedor titulo')
+      .select(CAMPOS_ORDEN)
       .lean();
     ordenes.push(...encontradas);
   }
-  let contacto = null;
-  const digitos = String(captura.cuit || '').replace(/\D/g, '');
-  if (digitos.length === 11) {
-    const patron = digitos.split('').join('\\D*');
-    contacto = await Contacto.findOne({ fiscal: new RegExp(patron) })
-      .select('nombre fiscal proveedor cliente')
-      .lean();
-  }
-  return { ordenes, contacto };
+  return { ordenes, contacto, elegida: null, motivo: '' };
 }
 
-async function cambiarClase(id, clase) {
-  const nueva = claseDe(clase);
+async function anotarFactura(ordenId, texto, usuario) {
+  try {
+    await publicarChatter('purchase.order', ordenId, {
+      tipo: 'nota',
+      texto,
+      email: usuario && usuario.email,
+      nombre: (usuario && (usuario.nombre || usuario.email)) || 'Sputnik',
+    });
+  } catch (err) {
+    // La factura ya quedó en la orden. La nota no tiene que frenar eso.
+  }
+}
+
+async function cargarOrdenDetectada(doc, usuario) {
+  if (!doc || doc.clase !== 'proveedores') return { cargada: false, elegida: null, motivo: '', ordenes: [] };
+  if (doc.ordenCargadaId) {
+    return {
+      cargada: true,
+      elegida: { odooId: doc.ordenCargadaId, numero: doc.ordenCargadaNumero, proveedor: '' },
+      motivo: '',
+      ordenes: [],
+    };
+  }
+  const extra = await sugerencias(doc);
+  if (!extra.elegida) return { cargada: false, elegida: null, motivo: extra.motivo, ordenes: extra.ordenes };
+  try {
+    const guardada = doc.imagen && (Buffer.isBuffer(doc.imagen) ? doc.imagen : Buffer.from(doc.imagen));
+    const bytes = guardada && guardada.length ? guardada : await asegurarImagen(doc);
+    if (!bytes) {
+      const error = new Error('No está la foto de la factura.');
+      error.status = 400;
+      throw error;
+    }
+    await subirFactura(extra.elegida.odooId, {
+      buffer: bytes,
+      originalname: `factura-${doc.numero || 'foto'}.jpg`,
+      mimetype: 'image/jpeg',
+    });
+    olvidarCompras();
+    await anotarFactura(extra.elegida.odooId, 'Factura cargada automaticamente', usuario);
+    await Captura.updateOne({ _id: doc._id }, {
+      $set: {
+        ordenCargadaId: extra.elegida.odooId,
+        ordenCargadaNumero: extra.elegida.numero || '',
+        ordenCargaError: '',
+      },
+    });
+    return { cargada: true, elegida: extra.elegida, motivo: extra.motivo, ordenes: extra.ordenes };
+  } catch (err) {
+    const mensaje = String((err && err.status && err.message) || 'No se pudo cargar la factura en la orden.').replace(/\s+/g, ' ').trim().slice(0, 240);
+    await Captura.updateOne({ _id: doc._id }, { $set: { ordenCargaError: mensaje } });
+    return { cargada: false, error: mensaje, elegida: extra.elegida, motivo: extra.motivo, ordenes: extra.ordenes };
+  }
+}
+
+async function cambiarClase(id, clase, usuario) {
+  const nueva = claseDeTipo('factura', clase);
   if (!nueva) return false;
   const doc = await Captura.findById(id).select('-imagen');
   if (!doc || doc.tipo !== 'factura') return false;
   doc.clase = nueva;
   doc.texto = textoBusqueda(doc);
   await doc.save();
+  if (nueva === 'proveedores') await cargarOrdenDetectada(doc, usuario);
   return true;
 }
 
@@ -366,6 +612,7 @@ module.exports = {
   crearCaptura,
   asegurarImagen,
   sugerencias,
+  cargarOrdenDetectada,
   cambiarClase,
   borrarCaptura,
 };

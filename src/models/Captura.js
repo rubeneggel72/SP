@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const capturaSchema = new mongoose.Schema(
   {
     tipo: { type: String, enum: ['remito', 'factura', 'cheque'], required: true },
-    clase: { type: String, enum: ['', 'servicios', 'proveedores', 'gastos'], default: '' },
+    clase: { type: String, enum: ['', 'servicios', 'proveedores', 'gastos', 'proveedor', 'comun'], default: '' },
     archivo: { type: String, required: true },
     ancho: { type: Number, default: 0 },
     alto: { type: Number, default: 0 },
@@ -13,10 +13,22 @@ const capturaSchema = new mongoose.Schema(
     razonSocial: { type: String, default: '' },
     cuit: { type: String, default: '' },
     numero: { type: String, default: '' },
+    ordenCompra: { type: String, default: '' },
+    items: {
+      type: [{
+        descripcion: { type: String, default: '' },
+        cantidad: { type: Number, default: null },
+        precio: { type: Number, default: null },
+      }],
+      default: [],
+    },
     precio: { type: Number, default: null },
     moneda: { type: String, default: '' },
     lectura: { type: String, default: '' },
     lecturaError: { type: String, default: '' },
+    ordenCargadaId: { type: Number, default: null },
+    ordenCargadaNumero: { type: String, default: '' },
+    ordenCargaError: { type: String, default: '' },
     texto: { type: String, default: '' },
     imagen: { type: Buffer, default: null },
   },

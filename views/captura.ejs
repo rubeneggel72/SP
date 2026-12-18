@@ -32,6 +32,9 @@
     <label>Razón social<input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
     <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
     <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>
+    <% if (doc.clase === 'proveedores') { %>
+      <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
+    <% } %>
     <label>Total<input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
   </div>
   <% if (doc.lectura === 'sin-clave') { %>
@@ -40,9 +43,36 @@
     <p class="ayuda"><%= doc.lecturaError || 'No se pudieron leer los datos. La foto quedó guardada.' %></p>
   <% } %>
   <% if (contacto) { %>
-    <p class="ayuda">Contacto en Sputnik: <%= contacto.nombre || '—' %><% if (contacto.fiscal) { %> · <%= contacto.fiscal %><% } %></p>
+    <p class="ayuda">Proveedor: <%= contacto.nombre || '—' %><% if (contacto.fiscal) { %> · <%= contacto.fiscal %><% } %></p>
   <% } %>
-  <% if (ordenes.length) { %>
+  <% if (doc.clase === 'proveedores' && doc.ordenCargadaId) { %>
+    <p class="ayuda">Se cargó en <a href="/compras/<%= doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero || 'la orden' %></a>. Esa orden puede recibir más facturas.</p>
+  <% } else if (doc.clase === 'proveedores' && elegida) { %>
+    <p class="ayuda"><%= motivo %> <a href="/compras/<%= elegida.odooId %>"><%= elegida.numero %></a><% if (elegida.proveedor) { %> de <%= elegida.proveedor %><% } %>.</p>
+    <% if (doc.ordenCargaError) { %><p class="ayuda"><%= doc.ordenCargaError %></p><% } %>
+    <% if (veCompras) { %>
+      <form method="post" action="/capturas/<%= doc._id %>/orden" onsubmit="return confirm('¿Cargar esta factura en <%= elegida.numero %>?')">
+        <input type="hidden" name="orden" value="<%= elegida.odooId %>">
+        <button class="primario" type="submit">Cargar en <%= elegida.numero %></button>
+      </form>
+    <% } %>
+  <% } else if (doc.clase === 'proveedores' && ordenes.length) { %>
+    <p class="ayuda">Este proveedor tiene varias órdenes. Elegí en cuál cargar esta factura. La orden puede tener otras.</p>
+    <% if (veCompras) { %>
+      <form method="post" action="/capturas/<%= doc._id %>/orden" onsubmit="return confirm('¿Cargar esta factura en la orden elegida?')">
+        <label>Orden
+          <select name="orden">
+            <% ordenes.forEach(function (orden) { %>
+              <option value="<%= orden.odooId %>"><%= orden.numero %><% if (orden.proveedor) { %> · <%= orden.proveedor %><% } %><% if (orden.total != null) { %> · <%= formatPrecio(orden.total) %><% } %></option>
+            <% }) %>
+          </select>
+        </label>
+        <button class="primario" type="submit">Cargar en la orden elegida</button>
+      </form>
+    <% } %>
+  <% } else if (doc.clase === 'proveedores') { %>
+    <p class="ayuda"><%= motivo || 'No hubo una orden de este proveedor que coincidiera por número, total o ítems.' %></p>
+  <% } else if (ordenes.length) { %>
     <p class="ayuda">Órdenes de compra que coinciden con la razón social:
       <% ordenes.forEach(function (orden, i) { %><% if (i) { %>, <% } %><a href="/compras/<%= orden.odooId %>"><%= orden.numero || 'Orden' %></a><% }) %>.
     </p>

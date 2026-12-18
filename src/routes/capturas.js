@@ -1,11 +1,12 @@
 const express = require('express');
-const { requireUser } = require('../middleware/auth');
+const { requireUser, requireSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
 const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase } = require('../lib/capturas');
+const { subirFactura, olvidarCompras } = require('../lib/compras');
 
 const router = express.Router();
 const PAGE = 20;
@@ -67,7 +68,7 @@ router.get('/capturas/:id/archivo', requireUser, asyncRoute(async (req, res) => 
 
 router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
-  if (!id || !await cambiarClase(id, req.body && req.body.clase)) {
+  if (!id || !await cambiarClase(id, req.body && req.body.clase, req.session.user)) {
     avisar(req, 'error', 'No se pudo cambiar la categoría.');
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
   }
@@ -94,9 +95,53 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     doc,
     ordenes: extra.ordenes,
     contacto: extra.contacto,
+    elegida: extra.elegida,
+    motivo: extra.motivo,
     etiquetaTipo,
     etiquetaClase,
   });
+}));
+
+router.post('/capturas/:id/orden', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const doc = id ? await Captura.findById(id).select('-imagen') : null;
+  if (!doc) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  if (doc.ordenCargadaId) {
+    avisar(req, 'ok', `Esta factura ya está cargada en ${doc.ordenCargadaNumero || 'la orden'}.`);
+    return res.redirect(`/capturas/${id}`);
+  }
+  const extra = await sugerencias(doc);
+  const pedido = Number(req.body && req.body.orden);
+  const permitida = [extra.elegida, ...extra.ordenes].filter(Boolean).find((orden) => Number(orden.odooId) === pedido);
+  if (!permitida) {
+    avisar(req, 'error', 'Esa orden no corresponde a esta factura.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  try {
+    const bytes = await asegurarImagen(await Captura.findById(id).select('archivo imagen'));
+    if (!bytes) {
+      const error = new Error('No está la foto de la factura.');
+      error.status = 400;
+      throw error;
+    }
+    await subirFactura(permitida.odooId, {
+      buffer: bytes,
+      originalname: `factura-${doc.numero || 'foto'}.jpg`,
+      mimetype: 'image/jpeg',
+    });
+    olvidarCompras();
+    await Captura.updateOne({ _id: doc._id }, {
+      $set: {
+        ordenCargadaId: permitida.odooId,
+        ordenCargadaNumero: permitida.numero || '',
+        ordenCargaError: '',
+      },
+    });
+    avisar(req, 'ok', `Se cargó la factura en ${permitida.numero}.`);
+  } catch (err) {
+    avisar(req, 'error', err && err.status ? String(err.message).slice(0, 400) : 'No se pudo cargar la factura en la orden.');
+  }
+  return res.redirect(`/capturas/${id}`);
 }));
 
 module.exports = router;

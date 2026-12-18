@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDe, etiquetaTipo, etiquetaClase, crearCaptura } = require('../lib/capturas');
+const { tipoDe, claseDe, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { filasRecepcion, anotarRecepciones, recibirRecepcion } = require('../lib/recepcion');
@@ -457,11 +457,22 @@ router.get('/documentos', requireUser, asyncRoute(async (req, res) => {
 router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res) => {
   const tipo = tipoDe(req.body && req.body.tipo);
   if (!tipo) return res.status(400).json({ error: 'Elegí remito, factura o cheque.' });
-  const clase = claseDe(req.body && req.body.clase);
+  const clase = claseDeTipo(tipo, req.body && req.body.clase);
   if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores o Gastos.' });
+  if (tipo === 'remito' && !clase) return res.status(400).json({ error: 'Elegí De proveedor o Común.' });
   if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
   const doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);
-  res.json(capturaDe(doc));
+  const json = capturaDe(doc);
+  if (doc.clase === 'proveedores') {
+    const carga = await cargarOrdenDetectada(doc, req.session.user);
+    if (carga.elegida) {
+      json.ordenNumero = carga.elegida.numero || '';
+      json.ordenProveedor = carga.elegida.proveedor || '';
+    }
+    json.ordenCargada = Boolean(carga.cargada);
+    if (carga.error) json.ordenCargaError = carga.error;
+  }
+  res.json(json);
 }));
 
 router.use((req, res) => {

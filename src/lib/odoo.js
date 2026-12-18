@@ -21,6 +21,14 @@ function urlCompra(compraId) {
   return `${url}/odoo/purchase/${id}`;
 }
 
+function urlFactura(facturaId, tipo) {
+  const { url } = config();
+  const id = Number(facturaId);
+  if (!url || !id) return '';
+  const camino = String(tipo || '').startsWith('out_') ? 'customer-invoices' : 'vendor-bills';
+  return `${url}/odoo/${camino}/${id}`;
+}
+
 function urlVenta(ventaId) {
   const { url } = config();
   const id = Number(ventaId);
@@ -252,4 +260,4 @@ function urlReporteCompra(compraId, estado) {
   return `${url}/report/pdf/${nombre}/${id}`;
 }
 
-module.exports = { enviarCotizacion, sesion, ejecutar, texto, fallo, urlBom, urlCompra, urlVenta, urlReporteCompra };
+module.exports = { enviarCotizacion, sesion, ejecutar, texto, fallo, urlBom, urlCompra, urlVenta, urlFactura, urlReporteCompra };
