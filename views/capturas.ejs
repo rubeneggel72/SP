@@ -7,8 +7,11 @@
 </div>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/capturas">
-    <% if (clase) { %><input type="hidden" name="clase" value="<%= clase %>"><% } %>
-    <% else if (tipo) { %><input type="hidden" name="tipo" value="<%= tipo %>"><% } %>
+    <% if (clase) { %>
+      <input type="hidden" name="clase" value="<%= clase %>">
+    <% } else if (tipo) { %>
+      <input type="hidden" name="tipo" value="<%= tipo %>">
+    <% } %>
     <input type="search" name="q" value="<%= q %>" placeholder="razón social+CUIT+número" aria-label="Filtrar documentos">
     <button class="boton" type="submit">Buscar</button>
     <% if (q || tipo || clase) { %><a class="boton" href="/capturas">Limpiar</a><% } %>
