@@ -131,6 +131,17 @@ async function decodificar(buffer) {
   return unicos(hallados.flatMap(trozos));
 }
 
+async function imagenParaLectura(buffer) {
+  try {
+    return await sharp(buffer, { failOn: 'none' })
+      .resize(1024, 1448, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 60, mozjpeg: true })
+      .toBuffer();
+  } catch (err) {
+    return buffer;
+  }
+}
+
 async function leerTexto(buffer) {
   const vacio = { lectura: 'sin-clave', lecturaError: '', nombre: '', referencia: '', codigos: [], textos: [] };
   const clave = String(process.env.XAI_API_KEY || '').trim();
@@ -141,15 +152,18 @@ async function leerTexto(buffer) {
     };
   }
   const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
+  const paraLeer = await imagenParaLectura(buffer);
   const pedido = {
     model: modelo,
+    reasoning: { effort: 'low' },
+    max_output_tokens: 800,
     input: [{
       role: 'user',
       content: [
         {
           type: 'input_image',
-          image_url: `data:image/jpeg;base64,${buffer.toString('base64')}`,
-          detail: 'high',
+          image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
+          detail: 'low',
         },
         {
           type: 'input_text',
