@@ -160,7 +160,6 @@ async function leerFactura(buffer) {
   const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
   const pedido = {
     model: modelo,
-    store: false,
     input: [{
       role: 'user',
       content: [
@@ -188,7 +187,7 @@ async function leerFactura(buffer) {
   const controlador = new AbortController();
   const timer = setTimeout(() => controlador.abort(), 50000);
   try {
-    const res = await fetch('https://api.x.ai/v1/responses', {
+    const res = await fetch('https://api.grok.com/v1/responses', {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${clave}`,
@@ -197,12 +196,18 @@ async function leerFactura(buffer) {
       body: JSON.stringify(pedido),
       signal: controlador.signal,
     });
-    const data = await res.json().catch(() => null);
+    const crudo = await res.text();
+    let data = null;
+    try { data = crudo ? JSON.parse(crudo) : null; } catch (err) { data = null; }
     if (!res.ok) {
-      const detalle = data && (data.error && data.error.message || data.message);
+      const error = data && data.error;
+      const detalle = (error && typeof error === 'object' && (error.message || error.code))
+        || (typeof error === 'string' && error)
+        || (data && data.message)
+        || crudo;
       return {
         lectura: 'error',
-        lecturaError: String(detalle || `No se pudo leer la factura (${res.status}).`).slice(0, 240),
+        lecturaError: String(detalle || `No se pudo leer la factura (${res.status}).`).replace(/\s+/g, ' ').trim().slice(0, 240),
         razonSocial: '',
         cuit: '',
         numero: '',
