@@ -32,6 +32,7 @@ const {
   resumenMovimientos,
   fabricacionAbierta,
   filtroTexto,
+  filtroProducto,
   dia,
   cantidad,
   etiquetaEstado,
@@ -42,6 +43,41 @@ const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
 const verProducto = requireAlgunaSeccion(['stock', 'compras', 'ingenieria', 'manufactura', 'produccion', 'ventas', 'ordenesVenta', 'preeditor', 'crm']);
+
+function listaProductosUrl(query) {
+  const q = String((query && query.q) || '').trim();
+  const pagina = pageNum(query && query.page);
+  const almacen = Number(query && query.almacen) || '';
+  const params = new URLSearchParams();
+  if (q) params.set('q', q);
+  if (pagina > 1) params.set('page', String(pagina));
+  if (almacen) params.set('almacen', String(almacen));
+  const texto = params.toString();
+  return texto ? `/stock/productos?${texto}` : '/stock/productos';
+}
+
+function volverListaProductos(valor) {
+  const texto = String(valor || '').trim();
+  if (texto === '/stock/productos') return texto;
+  if (!texto.startsWith('/stock/productos?')) return '/stock/productos';
+  try {
+    const url = new URL(texto, 'http://sputnik.local');
+    if (url.pathname !== '/stock/productos') return '/stock/productos';
+    return listaProductosUrl({
+      q: url.searchParams.get('q'),
+      page: url.searchParams.get('page'),
+      almacen: url.searchParams.get('almacen'),
+    });
+  } catch (err) {
+    return '/stock/productos';
+  }
+}
+
+function colaListaProductos(query) {
+  const lista = listaProductosUrl(query);
+  const corte = lista.indexOf('?');
+  return corte >= 0 ? lista.slice(corte) : '';
+}
 const POR_PAGINA = 40;
 
 function mensaje(err) {
@@ -138,7 +174,7 @@ router.get('/stock/productos', verProducto, asyncRoute(async (req, res) => {
   const almacenId = Number(req.query.almacen) || '';
   const extra = {};
   if (almacenId) extra['bases.almacenId'] = almacenId;
-  const filtro = filtroTexto(q, extra);
+  const filtro = filtroProducto(q, extra);
   const total = await ProductoStock.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -184,10 +220,11 @@ router.get('/stock/productos', verProducto, asyncRoute(async (req, res) => {
     paginas,
     paginacion: paginar(pagina, paginas, q, { almacen: almacenId || '' }),
     cantidad,
+    colaLista: colaListaProductos({ q, page: pagina, almacen: almacenId }),
   });
 }));
 
-async function formularioProducto(res, producto) {
+async function formularioProducto(res, producto, volver) {
   const opciones = await opcionesProducto();
   const [listas, usos] = await Promise.all([
     producto ? leerListasMaterial(producto) : [],
@@ -202,11 +239,12 @@ async function formularioProducto(res, producto) {
     categorias: opciones.categorias,
     unidades: opciones.unidades,
     formatPrecio,
+    volver: volverListaProductos(volver),
   });
 }
 
 router.get('/stock/productos/nuevo', verProducto, asyncRoute(async (req, res) => {
-  await formularioProducto(res, null);
+  await formularioProducto(res, null, listaProductosUrl(req.query));
 }));
 
 router.post('/stock/productos', verProducto, asyncRoute(async (req, res) => {
@@ -263,22 +301,24 @@ router.get('/stock/productos/:id/etiqueta', verProducto, asyncRoute(async (req, 
 
 router.get('/stock/productos/:id', verProducto, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
-  if (!id) return res.redirect('/stock/productos');
+  const volver = listaProductosUrl(req.query);
+  if (!id) return res.redirect(volver);
   try {
     const producto = await leerFichaProducto(id);
     if (producto) {
-      const local = await ProductoStock.findOne({ odooId: id }).select('minReposicion importacion').lean();
+      const local = await ProductoStock.findOne({ odooId: id }).select('minReposicion importacion iva').lean();
       producto.minReposicion = local && local.minReposicion != null ? local.minReposicion : null;
       producto.importacion = Boolean(local && local.importacion);
+      producto.iva = local && local.iva != null ? local.iva : 21;
     }
     if (!producto) {
       avisar(req, 'error', 'Ese producto no está en Odoo.');
-      return res.redirect('/stock/productos');
+      return res.redirect(volver);
     }
-    await formularioProducto(res, producto);
+    await formularioProducto(res, producto, volver);
   } catch (err) {
     avisar(req, 'error', mensaje(err));
-    res.redirect('/stock/productos');
+    res.redirect(volver);
   }
 }));
 
@@ -308,13 +348,15 @@ router.post('/stock/productos/:id/listas', verProducto, asyncRoute(async (req, r
 
 router.post('/stock/productos/:id', verProducto, asyncRoute(async (req, res) => {
   const id = Number(req.params.id);
+  const volver = volverListaProductos(req.body && req.body.volver);
   try {
     await guardarProducto(id, datosProducto(req.body));
     avisar(req, 'ok', 'Producto actualizado.');
-    res.redirect('/stock/productos');
+    res.redirect(volver);
   } catch (err) {
     avisar(req, 'error', mensaje(err));
-    res.redirect(id ? `/stock/productos/${id}` : '/stock/productos');
+    const cola = volver.startsWith('/stock/productos?') ? volver.slice('/stock/productos'.length) : '';
+    res.redirect(id ? `/stock/productos/${id}${cola}` : volver);
   }
 }));
 

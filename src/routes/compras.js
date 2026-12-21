@@ -4,7 +4,7 @@ const { requireUser, requireSeccion, requireAlgunaSeccion } = require('../middle
 const { veSeccion } = require('../lib/navVisibilidad');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { terminosBusqueda, fold, termRegex } = require('../lib/texto');
+const { terminosBusqueda, fold, termRegex, coincideBusqueda } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
 const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
@@ -45,7 +45,7 @@ function filtroCapturas(q, tipo, clase) {
   } else if (tipo === 'remito' || tipo === 'factura' || tipo === 'cheque') {
     partes.push({ tipo });
   }
-  terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(fold(termino)) }));
+  terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(termino) }));
   if (!partes.length) return {};
   return { $and: partes };
 }
@@ -117,8 +117,8 @@ router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) =>
       try { compras = await leerCompras(); } catch (lectura) { compras = []; }
     }
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
-  let lista = compras.filter((compra) => terminos.every((termino) => compra.texto.includes(termino)));
+  const terminos = terminosBusqueda(q);
+  let lista = compras.filter((compra) => coincideBusqueda(compra.texto, terminos));
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -229,7 +229,7 @@ router.get('/compras/materiales', requireAlgunaSeccion(['compras', 'ingenieria']
   const desde = pedido === 'ingenieria' && veSeccion(req.session.user, 'ingenieria')
     ? 'ingenieria'
     : (veSeccion(req.session.user, 'compras') ? '' : 'ingenieria');
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   let filas = [];
   let aviso = '';
   try {
@@ -249,7 +249,7 @@ router.get('/compras/materiales', requireAlgunaSeccion(['compras', 'ingenieria']
         fila.descripcionGenerico,
         ...fila.componentes.map((linea) => `${linea.nombre} ${linea.codigo}`),
       ].join(' '));
-      return terminos.every((termino) => texto.includes(termino));
+      return coincideBusqueda(texto, terminos);
     });
   }
   res.render('compras-materiales', {

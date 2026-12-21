@@ -3,7 +3,7 @@ const { requireSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { fold, terminosBusqueda } = require('../lib/texto');
+const { fold, terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const { formatDia, formatCantidad } = require('../lib/format');
 const OrdenVenta = require('../models/OrdenVenta');
 const ProductoGenerico = require('../models/ProductoGenerico');
@@ -95,11 +95,11 @@ router.get('/ingenieria/productos-genericos', requireSeccion('ingenieria'), asyn
       });
     });
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   if (terminos.length) {
     filas = filas.filter((fila) => {
       const texto = fold([fila.numero, fila.cliente, fila.fechaTexto, fila.producto, fila.descripcion].join(' '));
-      return terminos.every((termino) => texto.includes(termino));
+      return coincideBusqueda(texto, terminos);
     });
   }
   filas.sort(compararFilas(col || 'fecha', col ? dir : 'desc'));
@@ -448,7 +448,7 @@ router.post('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion(
 
 router.get('/expedicion', requireSeccion('stock'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   const filtro = terminos.length
     ? { $and: terminos.map((termino) => ({ texto: termRegexSeguro(termino) })) }
     : {};
@@ -514,7 +514,7 @@ router.post('/expedicion/:id/devolver', requireSeccion('stock'), asyncRoute(asyn
 
 router.get('/entregas', requireSeccion('stock'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   const filtro = terminos.length
     ? { $and: terminos.map((termino) => ({ texto: termRegexSeguro(termino) })) }
     : {};
@@ -572,7 +572,10 @@ router.get('/entregas/:id', requireSeccion('stock'), asyncRoute(async (req, res)
 }));
 
 function termRegexSeguro(termino) {
-  return { $regex: String(termino).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') };
+  const texto = fold(termino && typeof termino === 'object' ? termino.texto : termino)
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (termino && termino.prefijo) return { $regex: `(^|[^a-z0-9])${texto}` };
+  return { $regex: texto };
 }
 
 router.get('/ingenieria', requireSeccion('ingenieria'), (req, res) => {

@@ -18,6 +18,8 @@ const proyectoSchema = new mongoose.Schema(
     fin: { type: String, default: '' },
     estado: { type: String, default: '' },
     activo: { type: Boolean, default: true },
+    deOrden: { type: Boolean, default: false },
+    mostrar: { type: Boolean, default: false },
     texto: { type: String, default: '' },
   },
   { collection: 'Proyectos', timestamps: true }

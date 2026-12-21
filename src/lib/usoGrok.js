@@ -124,4 +124,4 @@ async function leerUso() {
   return resumen(doc);
 }
 
-module.exports = { sumarUso, leerUso, guardarCargado, vacio };
+module.exports = { sumarUso, leerUso, guardarCargado, vacio, usoDe };

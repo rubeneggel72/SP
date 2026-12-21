@@ -1,0 +1,1041 @@
+const Contacto = require('../models/Contacto');
+const OrdenVenta = require('../models/OrdenVenta');
+const ProductoStock = require('../models/ProductoStock');
+const Product = require('../models/Product');
+const Quote = require('../models/Quote');
+const BotWhatsappCharla = require('../models/BotWhatsappCharla');
+const { buscarProductos } = require('./stock');
+const { crearCotizacion, leerOrden, buscarClientes, buscarProductos: buscarProductosVenta } = require('./ventas');
+const { fold, terminosBusqueda, coincideBusqueda } = require('./texto');
+const { formatPrecio, formatCantidad, parseCantidad } = require('./format');
+const { puede, vePrecios } = require('./botWhatsapp');
+const { generarPdfCotizacion } = require('./pdfCotizacion');
+const { armarDescripcion, factoresMontaje } = require('./descripcion');
+const { anotar } = require('./actividadCotizacion');
+
+function termino(valor) {
+  return String(valor || '').trim().replace(/[%\\]/g, '').slice(0, 80);
+}
+
+function regex(valor) {
+  return new RegExp(termino(valor).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+}
+
+function sinPermiso(zona) {
+  return { error: `Este usuario no tiene permiso para ${zona}.` };
+}
+
+async function buscarClientesBot(consulta) {
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí al menos 2 letras del cliente.' };
+  const filas = await Contacto.find({
+    activo: { $ne: false },
+    cliente: true,
+    $or: [{ nombre: regex(q) }, { empresa: regex(q) }, { fiscal: regex(q) }],
+  }).sort({ nombre: 1 }).limit(8).select('odooId nombre empresa ciudad telefono').lean();
+  return {
+    clientes: filas.map((fila) => ({
+      id: fila.odooId,
+      nombre: fila.nombre,
+      empresa: fila.empresa || '',
+      ciudad: fila.ciudad || '',
+      telefono: fila.telefono || '',
+    })),
+  };
+}
+
+async function buscarCotizaciones(consulta, usuario) {
+  const q = termino(consulta);
+  const filtro = {};
+  if (q) {
+    filtro.$or = [{ numero: regex(q) }, { cliente: regex(q) }, { titulo: regex(q) }, { referencia: regex(q) }];
+  }
+  const filas = await OrdenVenta.find(filtro).sort({ fecha: -1 }).limit(8)
+    .select('odooId numero cliente titulo estado estadoEtiqueta total moneda esCotizacion fecha')
+    .lean();
+  const precios = vePrecios(usuario);
+  return {
+    cotizaciones: filas.map((fila) => ({
+      id: fila.odooId,
+      numero: fila.numero,
+      cliente: fila.cliente,
+      titulo: fila.titulo || '',
+      estado: fila.estadoEtiqueta || fila.estado,
+      cotizacion: Boolean(fila.esCotizacion),
+      total: precios && fila.total != null ? formatPrecio(fila.total) : undefined,
+      moneda: precios ? fila.moneda : undefined,
+    })),
+  };
+}
+
+function distancia(a, b) {
+  const uno = String(a || '');
+  const otro = String(b || '');
+  const filas = Array.from({ length: uno.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= otro.length; j += 1) filas[0][j] = j;
+  for (let i = 1; i <= uno.length; i += 1) {
+    for (let j = 1; j <= otro.length; j += 1) {
+      const costo = uno[i - 1] === otro[j - 1] ? 0 : 1;
+      filas[i][j] = Math.min(filas[i - 1][j] + 1, filas[i][j - 1] + 1, filas[i - 1][j - 1] + costo);
+    }
+  }
+  return filas[uno.length][otro.length];
+}
+
+function tokensNombre(valor) {
+  return fold(valor).split(/[^a-z0-9]+/).filter((parte) => parte.length >= 4);
+}
+
+async function clienteParecido(consulta) {
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí el nombre del cliente.' };
+  const directos = await Contacto.find({
+    activo: { $ne: false },
+    cliente: true,
+    $or: [{ nombre: regex(q) }, { empresa: regex(q) }],
+  }).select('odooId nombre').limit(5).lean();
+  if (directos.length === 1) return { cliente: directos[0] };
+  if (directos.length > 1) return { error: 'Hay varios clientes con ese nombre. Pedí el nombre más completo.' };
+
+  const pedidos = tokensNombre(q);
+  if (!pedidos.length) return { error: 'No encontré ese cliente.' };
+  const todos = await Contacto.find({ activo: { $ne: false }, cliente: true }).select('odooId nombre').lean();
+  const cerca = todos.map((fila) => {
+    const nombres = tokensNombre(fila.nombre);
+    let mejor = 99;
+    pedidos.forEach((pedido) => {
+      nombres.forEach((nombre) => {
+        mejor = Math.min(mejor, distancia(pedido, nombre));
+      });
+    });
+    return { fila, mejor };
+  }).filter((item) => item.mejor <= 2).sort((a, b) => a.mejor - b.mejor);
+  if (!cerca.length) return { error: 'No encontré ese cliente.' };
+  if (cerca.length > 1 && cerca[0].mejor === cerca[1].mejor) {
+    return { error: 'Hay varios clientes parecidos. Pedí el nombre más completo.' };
+  }
+  return { cliente: cerca[0].fila };
+}
+
+async function comprasCliente(args, usuario) {
+  if (!puede(usuario, ['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock'])) {
+    return sinPermiso('consultar cotizaciones');
+  }
+  const hallado = await clienteParecido(args.cliente);
+  if (hallado.error) return hallado;
+  const filtroProducto = termino(args.producto);
+  const precios = vePrecios(usuario);
+  const ordenes = await OrdenVenta.find({
+    estado: 'sale',
+    $or: [{ clienteId: hallado.cliente.odooId }, { cliente: regex(hallado.cliente.nombre) }],
+  }).sort({ fecha: -1 }).limit(80).select('numero fecha moneda lineas').lean();
+
+  const porProducto = new Map();
+  ordenes.forEach((orden) => {
+    (orden.lineas || []).forEach((linea) => {
+      if (!linea || linea.tipo) return;
+      const producto = String(linea.producto || '').trim();
+      if (!producto) return;
+      if (filtroProducto && !fold(producto).includes(fold(filtroProducto))) return;
+      const actual = porProducto.get(producto) || {
+        producto,
+        cantidad: 0,
+        veces: 0,
+        ultima: orden.fecha,
+        ultimoPrecio: linea.precio,
+        moneda: orden.moneda || '',
+        ordenes: [],
+        pagos: [],
+      };
+      actual.cantidad += Number(linea.cantidad) || 0;
+      actual.veces += 1;
+      if (orden.numero && !actual.ordenes.includes(orden.numero)) actual.ordenes.push(orden.numero);
+      if (precios && actual.pagos.length < 6) {
+        actual.pagos.push({
+          orden: orden.numero,
+          fecha: orden.fecha ? new Date(orden.fecha).toISOString().slice(0, 10) : '',
+          cantidad: formatCantidad(linea.cantidad),
+          precio: formatPrecio(linea.precio),
+          moneda: orden.moneda || '',
+        });
+      }
+      porProducto.set(producto, actual);
+    });
+  });
+
+  const compras = [...porProducto.values()]
+    .sort((a, b) => new Date(b.ultima || 0) - new Date(a.ultima || 0))
+    .slice(0, 12)
+    .map((item) => ({
+      producto: item.producto,
+      cantidad: formatCantidad(item.cantidad),
+      veces: item.veces,
+      ultima: item.ultima ? new Date(item.ultima).toISOString().slice(0, 10) : '',
+      ultimoPrecio: precios && item.ultimoPrecio != null ? formatPrecio(item.ultimoPrecio) : undefined,
+      moneda: precios ? item.moneda : undefined,
+      ordenes: item.ordenes.slice(0, 6),
+      pagos: precios ? item.pagos : undefined,
+    }));
+
+  return {
+    cliente: hallado.cliente.nombre,
+    producto: filtroProducto || '',
+    puedeVerPrecios: precios,
+    ordenesRevisadas: ordenes.length,
+    compras,
+  };
+}
+
+async function verCotizacion(consulta, usuario) {
+  const q = termino(consulta);
+  if (!q) return { error: 'Indicá el número de cotización, por ejemplo S00826.' };
+  const orden = await OrdenVenta.findOne({
+    $or: [{ numero: regex(q) }, { odooId: Number(q) || -1 }],
+  }).lean();
+  if (!orden) return { error: 'No encontré esa cotización u orden.' };
+  const precios = vePrecios(usuario);
+  return {
+    id: orden.odooId,
+    numero: orden.numero,
+    cliente: orden.cliente,
+    titulo: orden.titulo || '',
+    estado: orden.estadoEtiqueta || orden.estado,
+    total: precios && orden.total != null ? formatPrecio(orden.total) : undefined,
+    moneda: precios ? orden.moneda : undefined,
+    lineas: (orden.lineas || []).filter((linea) => linea && !linea.tipo).slice(0, 20).map((linea) => ({
+      producto: linea.producto || '',
+      cantidad: linea.cantidad,
+      precio: precios ? linea.precio : undefined,
+      descuento: precios ? linea.descuento : undefined,
+    })),
+  };
+}
+
+const RELLENO_PREEDITOR = new Set(['tn', 'ton', 'tonelada', 'toneladas', 'de', 'del', 'la', 'el', 'un', 'una', 'con', 'para', 'y', 'o', 'los', 'las']);
+
+function textoCatalogo(producto) {
+  const campos = (producto.campos || []).map((campo) => `${campo.nombre || ''} ${campo.valor || ''}`).join(' ');
+  const base = fold([producto.codigo, producto.modelo, producto.nombre, producto.familia, producto.descripcion, campos].join(' '));
+  return /[0-9]\s*°/.test(base) || base.includes('°') ? `${base} cono grados` : base;
+}
+
+function pedidoCapacidad(consulta) {
+  const hallado = fold(consulta).match(/(\d+(?:[.,]\d+)?)\s*(?:tn|ton|toneladas?)/);
+  return hallado ? Number(String(hallado[1]).replace(',', '.')) : null;
+}
+
+function pedidoAngulo(consulta) {
+  const texto = fold(consulta);
+  const hallado = texto.match(/(?:cono|angulo|inclinacion)\s*(?:de\s*)?(\d{2})/) || texto.match(/(\d{2})\s*(?:°|grados)/);
+  return hallado ? Number(hallado[1]) : null;
+}
+
+function capacidadDe(producto) {
+  const hallado = fold(`${producto.modelo || ''} ${producto.nombre || ''}`).match(/(\d+(?:[.,]\d+)?)\s*tn/);
+  return hallado ? Number(String(hallado[1]).replace(',', '.')) : null;
+}
+
+function anguloDe(producto) {
+  const hallado = String(`${producto.modelo || ''} ${producto.nombre || ''}`).match(/(\d+)\s*°/);
+  return hallado ? Number(hallado[1]) : null;
+}
+
+function puntajePreeditor(producto, terminos, pedidoTn, pedidoGrados) {
+  const texto = textoCatalogo(producto);
+  let puntos = 0;
+  terminos.forEach((termino) => {
+    if (coincideBusqueda(texto, [termino])) puntos += 3;
+  });
+  const capacidad = capacidadDe(producto);
+  if (pedidoTn != null && capacidad != null) puntos += Math.max(0, 10 - Math.abs(capacidad - pedidoTn));
+  const angulo = anguloDe(producto);
+  if (pedidoGrados != null && angulo != null) {
+    puntos += angulo === pedidoGrados ? 12 : Math.max(0, 4 - Math.abs(angulo - pedidoGrados) / 10);
+  }
+  const clave = fold((terminos[0] && terminos[0].texto) || '');
+  if (clave && (fold(producto.nombre).startsWith(clave) || fold(producto.familia).startsWith(clave))) puntos += 2;
+  return puntos;
+}
+
+function descriptivoDe(producto) {
+  const campo = (producto.campos || []).find((item) => /descriptivo/i.test(item.nombre || ''));
+  return String((campo && campo.valor) || producto.descripcion || '').trim();
+}
+
+function veTodasPrecotizaciones(usuario) {
+  return Boolean(usuario && (usuario.nivel === 'administrador' || usuario.nivel === 'supervisor'));
+}
+
+function claveCatalogo(valor) {
+  return fold(valor).replace(/[^a-z0-9]+/g, '');
+}
+
+function fichaProductoVenta(producto, precios) {
+  return {
+    id: String(producto._id),
+    codigo: producto.codigo || '',
+    modelo: producto.modelo || '',
+    nombre: producto.nombre || '',
+    familia: producto.familia || '',
+    descriptivo: descriptivoDe(producto).slice(0, 240),
+    precioEst: precios && producto.precioEst != null ? formatPrecio(producto.precioEst) : undefined,
+  };
+}
+
+function puntajeProductoVenta(producto, consulta) {
+  const pedido = claveCatalogo(consulta);
+  if (!pedido) return 0;
+  const codigo = claveCatalogo(producto.codigo);
+  const modelo = claveCatalogo(producto.modelo);
+  const nombre = claveCatalogo(producto.nombre);
+  if (fold(producto.codigo).trim() === fold(consulta).trim()) return 100;
+  if (codigo && codigo === pedido) return 98;
+  if (fold(producto.modelo).trim() === fold(consulta).trim()) return 96;
+  if (modelo && modelo === pedido) return 90;
+  if (modelo && pedido.includes(modelo) && modelo.length >= 6) return 80;
+  if (modelo && modelo.includes(pedido) && pedido.length >= 6) return 70;
+  if (nombre && nombre === pedido) return 60;
+  const texto = claveCatalogo(`${producto.codigo || ''} ${producto.modelo || ''} ${producto.nombre || ''} ${producto.familia || ''}`);
+  if (texto.includes(pedido) && pedido.length >= 4) return 40;
+  return 0;
+}
+
+async function catalogoVenta() {
+  return Product.find({}).select('codigo modelo nombre familia precioEst descripcion campos').lean();
+}
+
+async function hallarProductoVenta(consulta) {
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí el código o el modelo del equipo.' };
+  const productos = await catalogoVenta();
+  const ranking = productos
+    .map((producto) => ({ producto, puntos: puntajeProductoVenta(producto, q) }))
+    .filter((item) => item.puntos > 0)
+    .sort((a, b) => b.puntos - a.puntos);
+  if (!ranking.length) return { error: `No encontré ${q} en Producto-Venta.` };
+  if (ranking.length > 1 && ranking[0].puntos === ranking[1].puntos) {
+    return {
+      error: `Hay varios equipos parecidos a ${q} en Producto-Venta.`,
+      opciones: ranking.slice(0, 6).map((item) => ({
+        codigo: item.producto.codigo || '',
+        modelo: item.producto.modelo || '',
+        nombre: item.producto.nombre || '',
+      })),
+    };
+  }
+  return { producto: ranking[0].producto };
+}
+
+async function buscarPreeditor(consulta, usuario) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('entrar al Pre-Editor');
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí al menos 2 letras del equipo, por ejemplo silo 30 tn.' };
+  const busqueda = q.includes('+') ? q : q.replace(/\s+/g, '+');
+  const todos = terminosBusqueda(busqueda);
+  const terminos = todos.filter((termino) => !RELLENO_PREEDITOR.has(fold(termino.texto)));
+  const usados = terminos.length ? terminos : todos;
+  const pedidoTn = pedidoCapacidad(q);
+  const pedidoGrados = pedidoAngulo(q);
+  const productos = await catalogoVenta();
+  let hallados = productos.filter((producto) => coincideBusqueda(textoCatalogo(producto), usados));
+  if (!hallados.length && usados.length) {
+    hallados = productos.filter((producto) => usados.some((termino) => coincideBusqueda(textoCatalogo(producto), [termino])));
+  }
+  if (!hallados.length) {
+    hallados = productos
+      .map((producto) => ({ producto, puntos: puntajeProductoVenta(producto, q) }))
+      .filter((item) => item.puntos > 0)
+      .sort((a, b) => b.puntos - a.puntos)
+      .map((item) => item.producto);
+  }
+  hallados.sort((a, b) => {
+    const puntos = puntajeProductoVenta(b, q) - puntajeProductoVenta(a, q);
+    if (puntos) return puntos;
+    return puntajePreeditor(b, usados, pedidoTn, pedidoGrados) - puntajePreeditor(a, usados, pedidoTn, pedidoGrados);
+  });
+  hallados = hallados.slice(0, 12);
+  const precios = vePrecios(usuario);
+  return {
+    origen: 'Producto-Venta',
+    productos: hallados.map((producto) => fichaProductoVenta(producto, precios)),
+  };
+}
+
+async function buscarPrecotizaciones(consulta, usuario) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('entrar al Pre-Editor');
+  const q = termino(consulta);
+  const filtro = veTodasPrecotizaciones(usuario) ? {} : { usuario: usuario._id || usuario.id };
+  if (q) {
+    filtro.$or = [{ titulo: regex(q) }, { numero: regex(q) }, { cliente: regex(q) }];
+  }
+  const filas = await Quote.find(filtro).sort({ createdAt: -1 }).limit(8)
+    .select('titulo numero cliente createdAt')
+    .lean();
+  return {
+    precotizaciones: filas.map((fila) => ({
+      id: String(fila._id),
+      titulo: fila.titulo || '',
+      numero: fila.numero || '',
+      cliente: fila.cliente || '',
+    })),
+  };
+}
+
+async function verPrecotizacion(consulta, usuario) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('entrar al Pre-Editor');
+  const q = termino(consulta);
+  if (!q) return { error: 'Indicá el título, número o cliente de la precotización.' };
+  const filtro = veTodasPrecotizaciones(usuario) ? {} : { usuario: usuario._id || usuario.id };
+  const fila = await Quote.findOne({
+    ...filtro,
+    $or: [{ titulo: regex(q) }, { numero: regex(q) }, { cliente: regex(q) }],
+  }).sort({ createdAt: -1 }).lean();
+  if (!fila) return { error: 'No encontré esa precotización.' };
+  const precios = vePrecios(usuario);
+  return {
+    id: String(fila._id),
+    titulo: fila.titulo || '',
+    numero: fila.numero || '',
+    cliente: fila.cliente || '',
+    nota: fila.nota || '',
+    items: (fila.items || []).slice(0, 20).map((item) => ({
+      cantidad: item.cantidad,
+      modelo: item.modelo || '',
+      nombre: item.nombre || '',
+      precio: precios && item.precioVenta != null ? formatPrecio(item.precioVenta) : undefined,
+    })),
+  };
+}
+
+const RELLENO_ENTREGA = new Set([
+  'de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'que', 'eh', 'y', 'o',
+  'tenemos', 'tiene', 'hay', 'entregar', 'entrega', 'entregas', 'pendiente', 'pendientes',
+  'debemos', 'debe', 'deben', 'clientes', 'cliente', 'nuestros', 'nuestro', 'nuestras',
+  'cuantas', 'cuantos', 'para', 'a', 'con', 'por', 'tipo',
+]);
+
+function claveEntrega(valor) {
+  return fold(valor)
+    .replace(/\bmatrices\b/g, 'matriz')
+    .replace(/gh2[\s.\-]*super/g, 'gh2s')
+    .replace(/gh2[\s.\-]+s\b/g, 'gh2s');
+}
+
+function terminosEntrega(consulta) {
+  return claveEntrega(consulta)
+    .split(/[^a-z0-9.]+/)
+    .filter((parte) => parte && !RELLENO_ENTREGA.has(parte) && (parte.length >= 2 || /^\d/.test(parte)));
+}
+
+function coincideEntrega(nombre, terminos, pideRectificacion) {
+  const texto = claveEntrega(nombre);
+  if (!pideRectificacion && texto.includes('rectific')) return false;
+  return terminos.every((termino) => texto.includes(termino));
+}
+
+function puedeEntregas(usuario) {
+  return puede(usuario, ['stock', 'expedicion', 'ventas', 'ordenesVenta']);
+}
+
+async function entregasPendientes(args, usuario) {
+  if (!puedeEntregas(usuario)) return sinPermiso('consultar entregas pendientes');
+  const producto = termino(args.producto);
+  const terminos = terminosEntrega(producto);
+  if (!terminos.length) return { error: 'Pedí el producto, por ejemplo matriz GH2 Super.' };
+  const pideRectificacion = terminos.some((item) => item.includes('rectific'));
+
+  let clienteNombre = '';
+  let clienteId = null;
+  const clientePedido = termino(args.cliente);
+  if (clientePedido) {
+    const hallado = await clienteParecido(clientePedido);
+    if (hallado.error) return hallado;
+    clienteNombre = hallado.cliente.nombre;
+    clienteId = hallado.cliente.odooId;
+  }
+
+  const filtro = { estado: 'sale' };
+  if (clienteId) {
+    filtro.$or = [{ clienteId }, { cliente: regex(clienteNombre) }];
+  }
+  const ordenes = await OrdenVenta.find(filtro).select('numero cliente clienteId lineas').lean();
+  const porProducto = new Map();
+  const porCliente = new Map();
+  let total = 0;
+  let lineas = 0;
+
+  ordenes.forEach((orden) => {
+    (orden.lineas || []).forEach((linea) => {
+      if (!linea || linea.tipo) return;
+      const nombre = String(linea.producto || '').trim();
+      if (!nombre || !coincideEntrega(nombre, terminos, pideRectificacion)) return;
+      const pedida = Number(linea.cantidad) || 0;
+      const entregada = Number(linea.entregada) || 0;
+      const pendiente = Math.max(0, Math.round((pedida - entregada) * 1000) / 1000);
+      if (pendiente <= 0) return;
+      total += pendiente;
+      lineas += 1;
+      const prod = porProducto.get(nombre) || { producto: nombre, pendiente: 0, ordenes: [] };
+      prod.pendiente += pendiente;
+      if (orden.numero && !prod.ordenes.includes(orden.numero)) prod.ordenes.push(orden.numero);
+      porProducto.set(nombre, prod);
+      const claveCliente = `${orden.clienteId || ''}::${orden.cliente || ''}`;
+      const cli = porCliente.get(claveCliente) || {
+        cliente: orden.cliente || '',
+        pendiente: 0,
+        productos: new Map(),
+      };
+      cli.pendiente += pendiente;
+      cli.productos.set(nombre, (cli.productos.get(nombre) || 0) + pendiente);
+      porCliente.set(claveCliente, cli);
+    });
+  });
+
+  return {
+    producto,
+    cliente: clienteNombre,
+    total: formatCantidad(total),
+    lineas,
+    productos: [...porProducto.values()]
+      .sort((a, b) => b.pendiente - a.pendiente)
+      .slice(0, 20)
+      .map((item) => ({
+        producto: item.producto,
+        pendiente: formatCantidad(item.pendiente),
+        ordenes: item.ordenes.slice(0, 8),
+      })),
+    clientes: [...porCliente.values()]
+      .sort((a, b) => b.pendiente - a.pendiente)
+      .slice(0, 20)
+      .map((item) => ({
+        cliente: item.cliente,
+        pendiente: formatCantidad(item.pendiente),
+        productos: [...item.productos.entries()].map(([nombre, cantidad]) => ({
+          producto: nombre,
+          pendiente: formatCantidad(cantidad),
+        })),
+      })),
+  };
+}
+
+async function consultarStock(consulta, usuario) {
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí al menos 2 letras o el código del producto.' };
+  const filas = await buscarProductos(q);
+  const precios = vePrecios(usuario);
+  const ids = filas.map((fila) => fila.odooId);
+  const extras = await ProductoStock.find({ odooId: { $in: ids } }).select('odooId precio iva minReposicion').lean();
+  const porId = new Map(extras.map((fila) => [fila.odooId, fila]));
+  return {
+    productos: filas.map((fila) => {
+      const extra = porId.get(fila.odooId) || {};
+      return {
+        id: fila.odooId,
+        codigo: fila.codigo || '',
+        nombre: fila.nombre,
+        existencia: formatCantidad(fila.existencia || 0),
+        minimo: extra.minReposicion == null ? '' : formatCantidad(extra.minReposicion),
+        precio: precios && extra.precio != null ? formatPrecio(extra.precio) : undefined,
+        iva: extra.iva,
+      };
+    }),
+  };
+}
+
+function lineasDe(args) {
+  const crudas = Array.isArray(args.lineas) ? args.lineas : [];
+  return crudas.map((linea) => ({
+    producto: String(linea.producto || '').trim(),
+    productoId: linea.productoId || linea.id || '',
+    cantidad: linea.cantidad == null ? '1' : String(linea.cantidad),
+    precio: linea.precio == null ? '' : String(linea.precio),
+    descuento: linea.descuento == null ? '' : String(linea.descuento),
+    detalle: String(linea.detalle || '').trim(),
+  })).filter((linea) => linea.producto || linea.productoId);
+}
+
+async function resolverCliente(cliente, clienteId) {
+  const id = Number(clienteId);
+  if (Number.isInteger(id) && id > 0) return String(id);
+  const nombre = String(cliente || '').trim();
+  if (!nombre) return '';
+  const hallados = await buscarClientes(nombre);
+  const exactos = hallados.filter((fila) => fold(fila.nombre) === fold(nombre));
+  if (exactos.length === 1) return String(exactos[0].id);
+  if (hallados.length === 1) return String(hallados[0].id);
+  return '';
+}
+
+async function resolverProducto(producto, productoId) {
+  const id = Number(productoId);
+  if (Number.isInteger(id) && id > 0) return String(id);
+  const nombre = String(producto || '').trim();
+  if (!nombre) return '';
+  const hallados = await buscarProductosVenta(nombre);
+  const exactos = hallados.filter((fila) => fold(fila.nombre) === fold(nombre) || fold(fila.codigo) === fold(nombre));
+  if (exactos.length === 1) return String(exactos[0].id);
+  if (hallados.length === 1) return String(hallados[0].id);
+  return '';
+}
+
+async function completarPendiente(pendiente) {
+  const clienteId = await resolverCliente(pendiente.cliente, pendiente.clienteId);
+  const lineas = [];
+  for (const linea of pendiente.lineas || []) {
+    lineas.push({
+      ...linea,
+      productoId: await resolverProducto(linea.producto, linea.productoId),
+    });
+  }
+  return { ...pendiente, clienteId, lineas };
+}
+
+async function prepararCotizacion(args, usuario, telefonoCanon) {
+  if (!puede(usuario, ['ventas', 'ordenesVenta'])) return sinPermiso('armar cotizaciones');
+  const cliente = String(args.cliente || '').trim();
+  const clienteId = args.clienteId || '';
+  const lineas = lineasDe(args);
+  if (!cliente && !clienteId) return { error: 'Falta el cliente.' };
+  if (!lineas.length) return { error: 'Falta al menos un producto.' };
+  const pendiente = await completarPendiente({
+    tipo: 'cotizacion',
+    creado: Date.now(),
+    cliente,
+    clienteId,
+    titulo: String(args.titulo || '').trim().slice(0, 200),
+    lineas,
+  });
+  if (!pendiente.clienteId) return { error: 'No pude identificar un solo cliente. Pedile el nombre exacto.' };
+  if (pendiente.lineas.some((linea) => !linea.productoId)) {
+    return { error: 'No pude identificar un solo producto. Pedile el nombre exacto.' };
+  }
+  await BotWhatsappCharla.updateOne(
+    { telefonoCanon },
+    { $set: { pendiente } },
+    { upsert: true }
+  );
+  return {
+    pendiente: true,
+    aviso: 'Todavía no se creó. Pedile al usuario que responda CONFIRMAR para crearla, o NO para cancelar.',
+    cliente,
+    titulo: pendiente.titulo,
+    lineas,
+  };
+}
+
+async function clientePrecotizacion(consulta) {
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí el nombre del cliente.' };
+  const hallado = await clienteParecido(q);
+  if (hallado.cliente) return { cliente: hallado.cliente.nombre };
+  if (hallado.error && /varios/i.test(hallado.error)) return hallado;
+  return { cliente: q };
+}
+
+async function completarPrecotizacion(pendiente) {
+  const cliente = await clientePrecotizacion(pendiente.cliente);
+  if (cliente.error) return cliente;
+  const lineas = [];
+  for (const linea of pendiente.lineas || []) {
+    const hallado = await hallarProductoVenta(linea.codigo || linea.modelo || linea.producto);
+    if (hallado.error) return hallado;
+    lineas.push({
+      producto: hallado.producto.nombre || linea.producto,
+      codigo: hallado.producto.codigo || '',
+      modelo: hallado.producto.modelo || '',
+      productoId: String(hallado.producto._id),
+      cantidad: parseCantidad(linea.cantidad),
+      precioEst: hallado.producto.precioEst,
+    });
+  }
+  return { ...pendiente, cliente: cliente.cliente, lineas };
+}
+
+async function prepararPrecotizacion(args, usuario, telefonoCanon) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('armar una pre-edición de cotización');
+  const cliente = String(args.cliente || '').trim();
+  const lineas = (Array.isArray(args.lineas) ? args.lineas : []).map((linea) => ({
+    producto: String(linea.producto || '').trim(),
+    codigo: String(linea.codigo || '').trim(),
+    modelo: String(linea.modelo || '').trim(),
+    cantidad: linea.cantidad == null ? '1' : String(linea.cantidad),
+  })).filter((linea) => linea.producto || linea.codigo || linea.modelo);
+  if (!cliente) return { error: 'Falta el cliente.' };
+  if (!lineas.length) return { error: 'Falta al menos un equipo de Producto-Venta.' };
+  const pendiente = await completarPrecotizacion({
+    tipo: 'precotizacion',
+    creado: Date.now(),
+    cliente,
+    titulo: String(args.titulo || '').trim().slice(0, 200),
+    lineas,
+  });
+  if (pendiente.error) return pendiente;
+  await BotWhatsappCharla.updateOne(
+    { telefonoCanon },
+    { $set: { pendiente } },
+    { upsert: true }
+  );
+  return {
+    pendiente: true,
+    aviso: 'Todavía no se creó. Pedile al usuario que responda CONFIRMAR para crear la pre-edición, o NO para cancelar.',
+    cliente: pendiente.cliente,
+    titulo: pendiente.titulo,
+    lineas: pendiente.lineas.map((linea) => ({
+      codigo: linea.codigo,
+      modelo: linea.modelo,
+      producto: linea.producto,
+      cantidad: formatCantidad(linea.cantidad),
+      precioEst: linea.precioEst != null ? formatPrecio(linea.precioEst) : undefined,
+    })),
+  };
+}
+
+async function confirmarPrecotizacion(usuario, telefonoCanon) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('armar una pre-edición de cotización');
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).lean();
+  const pendiente = charla && charla.pendiente;
+  if (!pendiente || pendiente.tipo !== 'precotizacion') return { error: 'No hay una pre-edición esperando confirmación.' };
+  if (Date.now() - Number(pendiente.creado || 0) > 30 * 60 * 1000) {
+    await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+    return { error: 'La pre-edición pendiente venció. Hay que armarla de nuevo.' };
+  }
+  const listo = await completarPrecotizacion(pendiente);
+  if (listo.error) return listo;
+  const usuarioId = usuario._id || usuario.id;
+  if (!usuarioId) return { error: 'No pude identificar al usuario para crear la pre-edición.' };
+  const quote = await Quote.create({
+    titulo: listo.titulo || `Pre-edición ${listo.cliente}`,
+    numero: '',
+    cliente: listo.cliente,
+    nota: '',
+    usuario: usuarioId,
+    items: [],
+  });
+  for (const linea of listo.lineas) {
+    const product = await Product.findById(linea.productoId).lean();
+    if (!product) {
+      await Quote.deleteOne({ _id: quote._id });
+      return { error: `No encontré ${linea.modelo || linea.producto} en Producto-Venta.` };
+    }
+    const factores = factoresMontaje(product.campos);
+    quote.items.push({
+      producto: product._id,
+      cantidad: linea.cantidad,
+      precioVenta: null,
+      modelo: product.modelo || '',
+      nombre: product.nombre || '',
+      familia: product.familia || '',
+      precioEst: product.precioEst == null ? null : product.precioEst,
+      descripcion: armarDescripcion(product.campos, product.nombre),
+      dMontaje: factores.d,
+      opMontaje: factores.op,
+      automatico: '',
+    });
+  }
+  await quote.save();
+  await anotar(quote._id, usuarioId, {
+    tipo: 'cambio',
+    cambios: ['Creó la cotización.', ...quote.items.map((item) => `Se agregó «${item.modelo || item.nombre || 'Ítem'}».`)],
+  });
+  await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+  return {
+    creada: true,
+    tipo: 'precotizacion',
+    id: String(quote._id),
+    titulo: quote.titulo,
+    cliente: quote.cliente,
+    aviso: `Listo. Creé la pre-edición de cotización para ${quote.cliente}.`,
+  };
+}
+
+async function confirmarCotizacion(usuario, telefonoCanon) {
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).lean();
+  const pendiente = charla && charla.pendiente;
+  if (pendiente && pendiente.tipo === 'precotizacion') return confirmarPrecotizacion(usuario, telefonoCanon);
+  if (!puede(usuario, ['ventas', 'ordenesVenta'])) return sinPermiso('armar cotizaciones');
+  if (!pendiente || pendiente.tipo !== 'cotizacion') return { error: 'No hay una cotización esperando confirmación.' };
+  if (Date.now() - Number(pendiente.creado || 0) > 30 * 60 * 1000) {
+    await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+    return { error: 'La cotización pendiente venció. Hay que armarla de nuevo.' };
+  }
+  const listo = await completarPendiente(pendiente);
+  if (!listo.clienteId) return { error: 'No pude identificar un solo cliente. Hay que armarla de nuevo.' };
+  if (listo.lineas.some((linea) => !linea.productoId)) {
+    return { error: 'No pude identificar un solo producto. Hay que armarla de nuevo.' };
+  }
+  const body = {
+    cliente: listo.cliente,
+    clienteId: listo.clienteId,
+    titulo: listo.titulo,
+    lineaProducto: listo.lineas.map((linea) => linea.producto),
+    lineaProductoId: listo.lineas.map((linea) => linea.productoId),
+    lineaCantidad: listo.lineas.map((linea) => linea.cantidad),
+    lineaPrecio: listo.lineas.map((linea) => linea.precio),
+    lineaDescuento: listo.lineas.map((linea) => linea.descuento),
+    lineaDetalle: listo.lineas.map((linea) => linea.detalle),
+  };
+  let id;
+  try {
+    id = await crearCotizacion(body);
+  } catch (err) {
+    return { error: err.message || 'No se pudo crear la cotización.' };
+  }
+  await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+  let numero = '';
+  try {
+    const orden = await leerOrden(id);
+    numero = orden && orden.numero ? orden.numero : '';
+  } catch (err) {
+    numero = '';
+  }
+  return { creada: true, id, numero: numero || String(id) };
+}
+
+async function cancelarPendiente(telefonoCanon) {
+  await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+  return { cancelada: true };
+}
+
+function puedePdf(usuario) {
+  if (!usuario) return false;
+  if (usuario.nivel === 'ventas' || usuario.nivel === 'administrador' || usuario.nivel === 'supervisor') return true;
+  return puede(usuario, ['ventas', 'ordenesVenta']);
+}
+
+async function enviarPdfCotizacion(consulta, usuario, telefonoCanon) {
+  if (!puedePdf(usuario)) return sinPermiso('enviar el PDF de una cotización');
+  const q = termino(consulta);
+  if (!q) return { error: 'Indicá el número de cotización, por ejemplo S00856.' };
+  const orden = await OrdenVenta.findOne({
+    $or: [{ numero: regex(q) }, { odooId: Number(q) || -1 }],
+  }).select('odooId numero').lean();
+  if (!orden) return { error: 'No encontré esa cotización.' };
+  const pdf = await generarPdfCotizacion(orden.odooId);
+  const { enviarDocumento } = require('./botWhatsappApi');
+  await enviarDocumento(telefonoCanon, pdf.buffer, pdf.nombre);
+  return { enviado: true, numero: orden.numero, archivo: pdf.nombre };
+}
+
+function definiciones(usuario) {
+  const tools = [];
+  if (puede(usuario, ['ventas', 'ordenesVenta', 'contactos', 'crm'])) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_clientes',
+      description: 'Busca clientes de Sputnik por nombre, empresa o CUIT.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string' } },
+        required: ['consulta'],
+      },
+    });
+  }
+  if (puede(usuario, ['stock', 'ventas', 'ordenesVenta', 'compras', 'produccion'])) {
+    tools.push({
+      type: 'function',
+      name: 'consultar_stock',
+      description: 'Busca productos y su existencia. El precio solo aparece si el usuario puede ver precios.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string' } },
+        required: ['consulta'],
+      },
+    });
+  }
+  if (puedeEntregas(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'entregas_pendientes',
+      description: 'Suma lo que falta entregar a los clientes de un producto, en órdenes de venta confirmadas. Usala cuando pregunten cuántas hay que entregar, qué se debe o qué está pendiente. GH2 Super es GH2 S. El cliente es opcional.',
+      parameters: {
+        type: 'object',
+        properties: {
+          producto: { type: 'string', description: 'Producto o tipo, por ejemplo matriz GH2 Super.' },
+          cliente: { type: 'string', description: 'Cliente opcional. Vacío suma todos los clientes.' },
+        },
+        required: ['producto'],
+      },
+    });
+  }
+  if (puede(usuario, ['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock'])) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_cotizaciones',
+      description: 'Busca cotizaciones u órdenes de venta por número, cliente o título.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número, cliente o título. Vacío lista las últimas.' } },
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'ver_cotizacion',
+      description: 'Muestra una cotización u orden de venta y sus renglones.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número como S00826 o id interno.' } },
+        required: ['consulta'],
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'compras_cliente',
+      description: 'Revisa las órdenes de venta confirmadas de un cliente y resume qué compró. Usala cuando pregunten qué vino comprando, por ejemplo matrices.',
+      parameters: {
+        type: 'object',
+        properties: {
+          cliente: { type: 'string', description: 'Nombre del cliente, aunque esté mal transcripto.' },
+          producto: { type: 'string', description: 'Filtro opcional, por ejemplo matriz.' },
+        },
+        required: ['cliente'],
+      },
+    });
+  }
+  if (puedePdf(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'enviar_pdf_cotizacion',
+      description: 'Genera el PDF de una cotización y se lo manda por WhatsApp al usuario. Usala siempre que pida el PDF, enviarme pdf o enviarme por WhatsApp.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número como S00856.' } },
+        required: ['consulta'],
+      },
+    });
+  }
+  if (puede(usuario, ['preeditor'])) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_preeditor',
+      description: 'Busca equipos del Pre-Editor en Producto-Venta por código, modelo, nombre, familia o descriptivo. Usala cuando pidan un silo, un equipo o una pre-edición de cotización.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Qué buscar, por ejemplo silo 30 tn cono 60.' } },
+        required: ['consulta'],
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'buscar_precotizaciones',
+      description: 'Lista precotizaciones del Pre-Editor por título, número o cliente.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Título, número o cliente. Vacío lista las últimas.' } },
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'ver_precotizacion',
+      description: 'Muestra una precotización del Pre-Editor y sus equipos.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Título, número o cliente.' } },
+        required: ['consulta'],
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'preparar_precotizacion',
+      description: 'Arma una pre-edición de cotización del Pre-Editor con equipos de Producto-Venta y la deja pendiente. No la crea hasta que el usuario confirme. Usala cuando pidan una pre-edición, no una cotización de venta.',
+      parameters: {
+        type: 'object',
+        properties: {
+          cliente: { type: 'string' },
+          titulo: { type: 'string' },
+          lineas: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                producto: { type: 'string', description: 'Nombre, modelo o código de Producto-Venta.' },
+                codigo: { type: 'string' },
+                modelo: { type: 'string' },
+                cantidad: { type: 'string' },
+              },
+            },
+          },
+        },
+        required: ['cliente', 'lineas'],
+      },
+    });
+  }
+  if (puede(usuario, ['ventas', 'ordenesVenta'])) {
+    tools.push({
+      type: 'function',
+      name: 'preparar_cotizacion',
+      description: 'Arma una cotización y la deja pendiente. No la crea hasta que el usuario confirme.',
+      parameters: {
+        type: 'object',
+        properties: {
+          cliente: { type: 'string' },
+          clienteId: { type: 'string' },
+          titulo: { type: 'string' },
+          lineas: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                producto: { type: 'string' },
+                productoId: { type: 'string' },
+                cantidad: { type: 'string' },
+                precio: { type: 'string' },
+                descuento: { type: 'string' },
+                detalle: { type: 'string' },
+              },
+            },
+          },
+        },
+        required: ['cliente', 'lineas'],
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'confirmar_cotizacion',
+      description: 'Crea en Sputnik la cotización pendiente, solo después de que el usuario confirmó.',
+      parameters: { type: 'object', properties: {} },
+    });
+    tools.push({
+      type: 'function',
+      name: 'cancelar_pendiente',
+      description: 'Descarta la cotización que estaba esperando confirmación.',
+      parameters: { type: 'object', properties: {} },
+    });
+  }
+  return tools;
+}
+
+async function ejecutarHerramienta(nombre, args, usuario, telefonoCanon) {
+  if (nombre === 'buscar_clientes') {
+    if (!puede(usuario, ['ventas', 'ordenesVenta', 'contactos', 'crm'])) return sinPermiso('consultar clientes');
+    return buscarClientesBot(args.consulta);
+  }
+  if (nombre === 'consultar_stock') {
+    if (!puede(usuario, ['stock', 'ventas', 'ordenesVenta', 'compras', 'produccion'])) return sinPermiso('consultar stock');
+    return consultarStock(args.consulta, usuario);
+  }
+  if (nombre === 'entregas_pendientes') return entregasPendientes(args, usuario);
+  if (nombre === 'buscar_preeditor') return buscarPreeditor(args.consulta, usuario);
+  if (nombre === 'buscar_precotizaciones') return buscarPrecotizaciones(args.consulta, usuario);
+  if (nombre === 'ver_precotizacion') return verPrecotizacion(args.consulta, usuario);
+  if (nombre === 'preparar_precotizacion') return prepararPrecotizacion(args, usuario, telefonoCanon);
+  if (nombre === 'buscar_cotizaciones') {
+    if (!puede(usuario, ['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock'])) {
+      return sinPermiso('consultar cotizaciones');
+    }
+    return buscarCotizaciones(args.consulta, usuario);
+  }
+  if (nombre === 'ver_cotizacion') {
+    if (!puede(usuario, ['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock'])) {
+      return sinPermiso('consultar cotizaciones');
+    }
+    return verCotizacion(args.consulta, usuario);
+  }
+  if (nombre === 'compras_cliente') return comprasCliente(args, usuario);
+  if (nombre === 'enviar_pdf_cotizacion') return enviarPdfCotizacion(args.consulta, usuario, telefonoCanon);
+  if (nombre === 'preparar_cotizacion') return prepararCotizacion(args, usuario, telefonoCanon);
+  if (nombre === 'confirmar_cotizacion') return confirmarCotizacion(usuario, telefonoCanon);
+  if (nombre === 'cancelar_pendiente') return cancelarPendiente(telefonoCanon);
+  return { error: 'Esa consulta no está disponible.' };
+}
+
+module.exports = { definiciones, ejecutarHerramienta, confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion };

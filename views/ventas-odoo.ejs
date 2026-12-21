@@ -90,7 +90,7 @@
             <td><%= venta.entrega ? formatDia(venta.entrega) : '—' %></td>
             <td class="centro"><% if (venta.equipo) { %><span class="luz-equipo" title="Equipo"></span><% } %></td>
             <% if (verPrecios) { %>
-            <td class="num"><%= venta.total == null ? '—' : formatPrecio(venta.total) %><% if (venta.total != null && venta.moneda) { %> <%= venta.moneda %><% } %></td>
+            <td class="num"><%= venta.total == null ? '—' : formatPrecio(venta.total) %><% if (venta.total != null && venta.moneda) { %> <%= codigoMoneda(venta.moneda) %><% } %></td>
             <% } %>
             <td><%= venta.estadoEtiqueta || '—' %></td>
             <% if (desde === 'expedicion') { %>

@@ -5,11 +5,12 @@
     <p class="ayuda">Se guarda en Sputnik y en Odoo. La existencia se mueve con las recepciones y las entregas.</p>
   </div>
   <div class="acciones-top">
-    <a class="boton" href="/stock/productos">Volver</a>
+    <a class="boton" href="<%= typeof volver !== 'undefined' && volver ? volver : '/stock/productos' %>">Volver</a>
   </div>
 </div>
 <section class="panel carga" id="ficha-producto">
   <form class="ficha" method="post" action="<%= producto ? '/stock/productos/' + producto.odooId : '/stock/productos' %>">
+    <input type="hidden" name="volver" value="<%= typeof volver !== 'undefined' && volver ? volver : '/stock/productos' %>">
     <% if (producto) { %>
     <label>ID
       <input type="text" class="campo-id" value="<%= producto.odooId %>" readonly aria-label="ID">
@@ -50,6 +51,13 @@
     </label>
     <label>Precio de venta
       <input type="text" name="precio" inputmode="decimal" value="<%= producto ? formatPrecio(producto.precio) : '' %>" placeholder="0,00" aria-label="Precio de venta">
+    </label>
+    <label>IVA
+      <select name="iva" aria-label="IVA">
+        <% IVA_OPCIONES.forEach(function (opcion) { %>
+          <option value="<%= opcion %>" <%= Number(producto && producto.iva != null ? producto.iva : 21) === opcion ? 'selected' : '' %>><%= formatIva(opcion) %>%</option>
+        <% }) %>
+      </select>
     </label>
     <label>Costo
       <input type="text" name="costo" inputmode="decimal" value="<%= producto ? formatPrecio(producto.costo) : '' %>" placeholder="0,00" aria-label="Costo">

@@ -1,0 +1,35 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Instrucciones aprendidas</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'instrucción' : 'instrucciones' %>. Cada renglón queda clasificado por el usuario que lo enseñó. Ese conocimiento lo usa el bot con todos los usuarios.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/administrador/bot-whatsapp">Volver</a>
+    <a class="boton" href="/administrador/bot-whatsapp/instrucciones.pdf">Bajar PDF</a>
+  </div>
+</div>
+
+<section class="panel carga">
+  <table class="datos">
+    <thead>
+      <tr><th>Usuario</th><th>Fecha</th><th>Instrucción</th></tr>
+    </thead>
+    <tbody>
+      <% if (!instrucciones.length) { %>
+        <tr><td colspan="3" class="vacio">Todavía no hay instrucciones guardadas.</td></tr>
+      <% } %>
+      <% instrucciones.forEach(function (fila) { %>
+        <tr>
+          <td><%= fila.usuarioNombre || 'Usuario' %></td>
+          <td><%= fila.createdAt ? formatFecha(fila.createdAt) : '—' %></td>
+          <td><%= fila.texto %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

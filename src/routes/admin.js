@@ -14,6 +14,7 @@ const PlantillaPdf = require('../models/PlantillaPdf');
 const ProductoStock = require('../models/ProductoStock');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const { buscarProductos } = require('../lib/stock');
+const { terminosSugerencia, coincideProducto } = require('../lib/texto');
 const { sesion, ejecutar, texto } = require('../lib/odoo');
 const { extraerLogo } = require('../lib/logoPdf');
 const { tickComprasKm, ordenesActuales } = require('../lib/comprasKm');
@@ -239,23 +240,28 @@ async function buscarGenericos(q) {
     codigo: producto.codigo || '',
     nombre: producto.nombre || '',
   }));
-  const termino = String(q || '').trim();
+  const terminos = terminosSugerencia(q);
+  const principal = terminos && (terminos.find((item) => item.prefijo) || terminos[0]);
+  const termino = principal ? principal.texto : String(q || '').trim();
   if (termino.length < 2) return locales;
   const vistos = new Set(locales.map((producto) => producto.id));
   try {
     const uid = await sesion();
+    const operador = principal && principal.prefijo ? '=ilike' : 'ilike';
+    const valor = principal && principal.prefijo ? `${termino}%` : termino;
     const filas = await ejecutar(uid, 'product.product', 'search_read', [[
       ['active', '=', true],
       '|',
-      ['name', 'ilike', termino],
-      ['default_code', 'ilike', termino],
+      ['name', operador, valor],
+      ['default_code', operador, valor],
     ]], {
       fields: ['name', 'default_code'],
-      limit: 12,
+      limit: terminos ? 40 : 12,
       context: { lang: 'es_419' },
     });
     filas.forEach((fila) => {
       if (vistos.has(fila.id)) return;
+      if (terminos && !coincideProducto(texto(fila.default_code), texto(fila.name), terminos)) return;
       vistos.add(fila.id);
       locales.push({ id: fila.id, codigo: texto(fila.default_code), nombre: texto(fila.name) });
     });

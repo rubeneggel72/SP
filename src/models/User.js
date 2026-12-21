@@ -8,8 +8,12 @@ const userSchema = new mongoose.Schema(
     nivel: { type: String, enum: IDS, default: 'usuario' },
     nombre: { type: String, default: '', trim: true, maxlength: 80 },
     avatar: { type: String, default: '' },
+    whatsapp: { type: String, default: '', trim: true, maxlength: 32 },
+    whatsappCanon: { type: String, default: '', trim: true },
   },
   { timestamps: true }
 );
+
+userSchema.index({ whatsappCanon: 1 }, { unique: true, partialFilterExpression: { whatsappCanon: { $gt: '' } } });
 
 module.exports = mongoose.model('User', userSchema);

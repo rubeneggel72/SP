@@ -1,0 +1,158 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>BOT Whatsapp</h1>
+    <p class="ayuda">El bot se engancha escaneando el QR con el teléfono. Solo responde si el número que escribe está cargado en Usuarios. Si no está, no responde.</p>
+  </div>
+  <a class="boton" href="/administrador">Volver</a>
+</div>
+
+<section class="panel carga bot-whatsapp-sesion">
+  <h2>Conexión</h2>
+  <p class="ayuda" id="bot-whatsapp-estado"><% if (sesion.estado === 'conectado') { %>Conectado<% if (sesion.numero) { %> con <%= sesion.numero %><% } %>.<% } else if (sesion.estado === 'qr') { %>Escaneá el QR con WhatsApp, en Dispositivos vinculados.<% } else { %>Preparando la conexión.<% } %></p>
+  <div class="bot-whatsapp-qr" id="bot-whatsapp-qr" <%= sesion.qr ? '' : 'hidden' %>>
+    <% if (sesion.qr) { %><img src="<%= sesion.qr %>" alt="QR para conectar WhatsApp"><% } %>
+  </div>
+  <% if (sesion.estado === 'conectado' || sesion.haySesion) { %>
+    <form method="post" action="/administrador/bot-whatsapp/desconectar" onsubmit="return confirm('¿Desconectar este WhatsApp?')">
+      <button class="boton" type="submit">Desconectar</button>
+    </form>
+  <% } %>
+</section>
+
+<section class="panel carga">
+  <form class="ficha" method="post" action="/administrador/bot-whatsapp">
+    <label class="ancho">Bot
+      <span class="acceso-check"><input type="checkbox" name="activo" value="1" <%= config.activo ? 'checked' : '' %>> Activo</span>
+    </label>
+    <label>Motor
+      <select name="modelo" required>
+        <% modelos.forEach(function (modelo) { %>
+          <option value="<%= modelo.id %>" <%= config.modelo === modelo.id ? 'selected' : '' %>><%= modelo.etiqueta %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Motor si empieza con Nika
+      <select name="modeloNika" required>
+        <% modelos.forEach(function (modelo) { %>
+          <option value="<%= modelo.id %>" <%= config.modeloNika === modelo.id ? 'selected' : '' %>><%= modelo.etiqueta %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Voz
+      <select name="voz">
+        <% voces.forEach(function (voz) { %>
+          <option value="<%= voz.id %>" <%= config.voz === voz.id ? 'selected' : '' %>><%= voz.etiqueta %></option>
+        <% }) %>
+      </select>
+    </label>
+    <label>Respuesta
+      <select name="respuesta">
+        <option value="auto" <%= config.respuesta === 'auto' ? 'selected' : '' %>>Según el usuario</option>
+        <option value="texto" <%= config.respuesta === 'texto' ? 'selected' : '' %>>Siempre texto</option>
+        <option value="audio" <%= config.respuesta === 'audio' ? 'selected' : '' %>>Siempre audio</option>
+      </select>
+    </label>
+    <label>Días del reporte de mensajes
+      <input type="number" name="diasMensajes" min="1" max="3650" step="1" value="<%= config.diasMensajes %>" required>
+    </label>
+    <label class="ancho">Instrucciones para educar al bot
+      <textarea name="instrucciones" rows="5" maxlength="4000" placeholder="Cómo tiene que hablar, qué datos pedir y qué no tiene que hacer."><%= config.instrucciones %></textarea>
+    </label>
+    <p class="ayuda ancho">La clave de Grok es la misma de API SPmovil. El motor de arriba se usa siempre, salvo que el mensaje escrito o el audio empiece con Nika: en ese caso se usa el motor de Nika. Si el usuario manda un audio, o pide la respuesta en audio, el bot contesta hablado cuando la respuesta está en Según el usuario. Los mensajes del reporte se guardan la cantidad de días indicada.</p>
+    <div class="ancho">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel carga">
+  <div class="acciones-top">
+    <a class="boton" href="/administrador/bot-whatsapp/instrucciones">Instrucciones aprendidas</a>
+    <a class="boton" href="/administrador/bot-whatsapp/mensajes">Mensajes</a>
+  </div>
+</section>
+
+<section class="panel carga">
+  <h2>Notas</h2>
+  <form class="ficha" method="post" action="/administrador/bot-whatsapp/nota">
+    <input type="hidden" name="tipo" value="nota">
+    <label>Título
+      <input type="text" name="titulo" maxlength="120" autocomplete="off">
+    </label>
+    <label class="ancho">Nota
+      <textarea name="texto" rows="3" maxlength="2000" required placeholder="Un dato o una regla que el bot tiene que recordar."></textarea>
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Agregar nota</button>
+    </div>
+  </form>
+  <h2>Ejemplos</h2>
+  <form class="ficha" method="post" action="/administrador/bot-whatsapp/nota">
+    <input type="hidden" name="tipo" value="ejemplo">
+    <label class="ancho">Si el usuario dice
+      <textarea name="texto" rows="2" maxlength="2000" required></textarea>
+    </label>
+    <label class="ancho">El bot responde
+      <textarea name="respuesta" rows="2" maxlength="2000" required></textarea>
+    </label>
+    <div class="ancho">
+      <button class="primario" type="submit">Agregar ejemplo</button>
+    </div>
+  </form>
+  <table class="datos">
+    <thead>
+      <tr><th>Tipo</th><th>Contenido</th><th></th></tr>
+    </thead>
+    <tbody>
+      <% if (!notas.length) { %>
+        <tr><td colspan="3" class="vacio">Todavía no hay notas ni ejemplos.</td></tr>
+      <% } %>
+      <% notas.forEach(function (nota) { %>
+        <tr>
+          <td><%= nota.tipo === 'ejemplo' ? 'Ejemplo' : 'Nota' %></td>
+          <td>
+            <% if (nota.titulo) { %><strong><%= nota.titulo %></strong><br><% } %>
+            <%= nota.texto %>
+            <% if (nota.tipo === 'ejemplo') { %><br><span class="ayuda"><%= nota.respuesta %></span><% } %>
+          </td>
+          <td>
+            <form method="post" action="/administrador/bot-whatsapp/nota/<%= nota.id || nota._id %>/borrar">
+              <button class="boton" type="submit">Quitar</button>
+            </form>
+          </td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+</section>
+<script>
+(function () {
+  const estado = document.getElementById('bot-whatsapp-estado');
+  const caja = document.getElementById('bot-whatsapp-qr');
+  if (!estado || !caja) return;
+  async function mirar() {
+    try {
+      const res = await fetch('/administrador/bot-whatsapp/estado', { headers: { Accept: 'application/json' } });
+      if (!res.ok) return;
+      const datos = await res.json();
+      if (datos.estado === 'conectado') {
+        estado.textContent = 'Conectado' + (datos.numero ? ' con ' + datos.numero + '.' : '.');
+        caja.hidden = true;
+        caja.replaceChildren();
+      } else if (datos.qr) {
+        estado.textContent = 'Escaneá el QR con WhatsApp, en Dispositivos vinculados.';
+        caja.hidden = false;
+        const img = document.createElement('img');
+        img.src = datos.qr;
+        img.alt = 'QR para conectar WhatsApp';
+        caja.replaceChildren(img);
+      } else {
+        estado.textContent = 'Preparando la conexión.';
+      }
+    } catch (error) {}
+  }
+  setInterval(mirar, 2000);
+})();
+</script>
+<%- include('partials/footer') %>

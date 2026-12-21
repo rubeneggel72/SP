@@ -209,6 +209,7 @@ function fotoVenta(orden) {
     titulo: orden.titulo || '',
     referencia: orden.referencia || '',
     vendedor: orden.vendedor || '',
+    moneda: orden.moneda || '',
     plazo: orden.plazo || '',
     entrega: orden.entregaDia || '',
     estado: orden.estadoEtiqueta || orden.estado || '',
@@ -236,10 +237,11 @@ function diferenciasVenta(antes, despues) {
   const titulo = textoCampo('Título', antes.titulo, despues.titulo);
   const referencia = textoCampo('Referencia', antes.referencia, despues.referencia);
   const vendedor = textoCampo('Vendedor', antes.vendedor, despues.vendedor);
+  const moneda = textoCampo('Moneda', antes.moneda, despues.moneda);
   const plazo = textoCampo('Fecha', antes.plazo, despues.plazo);
   const entrega = textoCampo('Entrega', antes.entrega, despues.entrega);
   const estado = textoCampo('Estado', antes.estado, despues.estado);
-  [empresa, cliente, titulo, referencia, vendedor, plazo, entrega, estado].forEach((linea) => {
+  [empresa, cliente, titulo, referencia, vendedor, moneda, plazo, entrega, estado].forEach((linea) => {
     if (linea) cambios.push(linea);
   });
   const previas = new Map(antes.lineas.map((linea) => [linea.id, linea]));

@@ -42,6 +42,7 @@
         <col style="width:15.5%">
         <col style="width:8%">
         <col style="width:4.5%">
+        <col style="width:4.5%">
         <col style="width:5.5%">
         <col style="width:7%">
         <col style="width:5.5%">
@@ -62,6 +63,7 @@
           <th>Nombre</th>
           <th>Categoría</th>
           <th>Unidad</th>
+          <th class="num">IVA</th>
           <th class="num">Existencia</th>
           <th class="num">Comprometidas</th>
           <th class="num">Entregadas</th>
@@ -73,10 +75,10 @@
       </thead>
       <tbody>
         <% if (!productos.length) { %>
-          <tr><td colspan="17" class="vacio">No hay productos de stock para mostrar.</td></tr>
+          <tr><td colspan="18" class="vacio">No hay productos de stock para mostrar.</td></tr>
         <% } %>
         <% productos.forEach(function (producto, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %>" title="Doble clic para editar">
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %><%= typeof colaLista !== 'undefined' ? colaLista : '' %>" title="Doble clic para editar">
             <td class="col-id"><%= producto.odooId %></td>
             <td class="col-importacion edita-campo" data-campo="importacion" data-valor="<%= producto.importacion ? '1' : '0' %>"><span><%= producto.importacion ? 'Sí' : 'No' %></span></td>
             <td class="col-marca marca-campo" data-campo="fap" data-valor="<%= producto.fap === false ? '0' : '1' %>"><input type="checkbox" aria-label="FAP" <%= producto.fap === false ? '' : 'checked' %>></td>
@@ -93,6 +95,7 @@
             <td><%= producto.nombre %></td>
             <td><%= producto.categoria %></td>
             <td><%= producto.unidad %></td>
+            <td class="num"><%= formatIva(producto.iva) %></td>
             <td class="num<%= editaExistencia ? ' edita-campo' : '' %>"<% if (editaExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (editaExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
             <td class="num">
               <% if (producto.ventas && producto.ventas.length) { %>

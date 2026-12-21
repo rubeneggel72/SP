@@ -59,6 +59,8 @@ const ordenSchema = new mongoose.Schema(
     odooId: { type: Number, required: true, unique: true },
     referencia: { type: String, default: '' },
     equipo: { type: Boolean, default: false },
+    proyecto: { type: Boolean, default: false },
+    proyectoId: { type: Number, default: null },
     cantidad: { type: Number, default: 0 },
     producto: { type: String, default: '' },
     productoId: { type: Number, default: null },

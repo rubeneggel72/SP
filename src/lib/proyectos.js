@@ -247,13 +247,14 @@ async function sincronizarProyectos() {
 
 async function leerTablero() {
   const etapas = await EtapaProyecto.find({}).sort({ secuencia: 1, odooId: 1 }).lean();
-  const proyectos = await Proyecto.find({ activo: { $ne: false } }).sort({ nombre: 1 }).lean();
+  const filas = await Proyecto.find({ activo: { $ne: false } }).sort({ nombre: 1 }).lean();
+  const proyectos = filas.filter(proyectoVisible);
   return { etapas, proyectos };
 }
 
 async function leerProyecto(id) {
   const proyecto = await Proyecto.findOne({ odooId: id, activo: { $ne: false } }).lean();
-  if (!proyecto) return null;
+  if (!proyecto || !proyectoVisible(proyecto)) return null;
   const [ligadas, tareas] = await Promise.all([
     EtapaTarea.find({ proyectoIds: id }).sort({ secuencia: 1, odooId: 1 }).lean(),
     Tarea.find({ proyectoId: id, activo: { $ne: false } }).sort({ nombre: 1 }).lean(),
@@ -358,10 +359,139 @@ async function crearProyecto(body) {
     fin: '',
     estado: '',
     activo: true,
+    deOrden: false,
+    mostrar: true,
     texto: fold([nombre, columna ? columna.nombre : ''].filter(Boolean).join(' ')),
   };
   await Proyecto.updateOne({ odooId: id }, { $set: doc }, { upsert: true });
   return id;
+}
+
+const ETAPAS_ORDEN = ['INICIO', 'PLANIFICACION', 'EN PROCESO', 'PAUSA', 'CASI LISTO', 'FIN'];
+const PROYECTOS_VISIBLES = new Set(['reunion produccion', 'ingenieria', 'anteproyectos']);
+
+function proyectoVisible(doc) {
+  if (!doc || doc.activo === false) return false;
+  if (doc.deOrden || doc.mostrar) return true;
+  const nombre = fold(doc.nombre).replace(/\s+/g, ' ').trim();
+  return PROYECTOS_VISIBLES.has(nombre);
+}
+
+function nombreProyectoOrden(prefijo, partes) {
+  const extra = (partes || []).map((parte) => String(parte || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return [prefijo, ...extra].filter(Boolean).join('-').slice(0, 240);
+}
+
+async function aplicarEtapasOrden(uid, proyectoId) {
+  const filas = await ejecutar(uid, 'project.task.type', 'search_read', [[
+    ['name', 'in', ETAPAS_ORDEN],
+  ]], { fields: ['name', 'sequence', 'fold', 'project_ids'], limit: 300, context: IDIOMA });
+  const grupos = new Map();
+  filas.forEach((fila) => {
+    const ids = Array.isArray(fila.project_ids) ? fila.project_ids.map(Number) : [];
+    ids.forEach((origen) => {
+      if (!grupos.has(origen)) grupos.set(origen, new Map());
+      grupos.get(origen).set(fold(texto(fila.name)), fila);
+    });
+  });
+  let plantilla = null;
+  for (const etapas of grupos.values()) {
+    if (ETAPAS_ORDEN.every((nombre) => etapas.has(fold(nombre)))) {
+      plantilla = ETAPAS_ORDEN.map((nombre) => etapas.get(fold(nombre)));
+      break;
+    }
+  }
+  if (plantilla) {
+    for (const etapa of plantilla) {
+      await ejecutar(uid, 'project.task.type', 'write', [[etapa.id], { project_ids: [[4, proyectoId]] }]);
+    }
+  } else {
+    for (let i = 0; i < ETAPAS_ORDEN.length; i += 1) {
+      await ejecutar(uid, 'project.task.type', 'create', [[{
+        name: ETAPAS_ORDEN[i],
+        sequence: i,
+        fold: false,
+        project_ids: [[4, proyectoId]],
+      }]]);
+    }
+  }
+  const ligadas = await ejecutar(uid, 'project.task.type', 'search_read', [[
+    ['project_ids', 'in', [proyectoId]],
+  ]], { fields: ['name', 'sequence', 'fold'], limit: 80, context: IDIOMA });
+  const queridas = new Set(ETAPAS_ORDEN.map((nombre) => fold(nombre)));
+  for (const etapa of ligadas) {
+    if (!queridas.has(fold(texto(etapa.name)))) {
+      await ejecutar(uid, 'project.task.type', 'write', [[etapa.id], { project_ids: [[3, proyectoId]] }]);
+    }
+  }
+  const finales = ligadas.filter((etapa) => queridas.has(fold(texto(etapa.name))));
+  for (const etapa of finales) {
+    await EtapaTarea.updateOne({ odooId: etapa.id }, {
+      $set: {
+        nombre: texto(etapa.name),
+        secuencia: Number(etapa.sequence) || 0,
+        plegada: Boolean(etapa.fold),
+      },
+      $addToSet: { proyectoIds: proyectoId },
+    }, { upsert: true });
+  }
+}
+
+async function crearProyectoOrden({ nombre, clienteId }) {
+  const limpio = String(nombre || '').trim();
+  if (!limpio) throw fallo('La orden no tiene datos para el proyecto.', 400);
+  const uid = await sesion();
+  const defs = await ejecutar(uid, 'project.project', 'default_get', [[
+    'name', 'stage_id', 'privacy_visibility', 'user_id', 'active',
+  ]]);
+  const valores = { ...limpios(defs), name: limpio };
+  const partner = Number(clienteId);
+  if (Number.isInteger(partner) && partner > 0) valores.partner_id = partner;
+  const creado = await ejecutar(uid, 'project.project', 'create', [[valores]]);
+  const id = idCreado(creado);
+  if (!id) throw fallo('No se pudo crear el proyecto.', 502);
+  let aviso = '';
+  try {
+    await aplicarEtapasOrden(uid, id);
+  } catch (err) {
+    aviso = 'No se pudieron crear las etapas del proyecto.';
+  }
+  const doc = {
+    odooId: id,
+    nombre: limpio,
+    cliente: '',
+    clienteId: Number.isInteger(partner) && partner > 0 ? partner : null,
+    responsable: '',
+    responsableId: idDe(defs.user_id),
+    tieneAvatar: false,
+    etapaId: idDe(defs.stage_id),
+    etapa: '',
+    tareas: 0,
+    abiertas: 0,
+    inicio: '',
+    fin: '',
+    estado: '',
+    activo: true,
+    deOrden: true,
+    mostrar: true,
+    texto: fold(limpio),
+  };
+  await Proyecto.updateOne({ odooId: id }, { $set: doc }, { upsert: true });
+  return { id, aviso };
+}
+
+async function eliminarProyectoOrden(proyectoId) {
+  const id = Number(proyectoId);
+  if (!Number.isInteger(id) || id <= 0) throw fallo('Ese proyecto no existe.', 400);
+  const uid = await sesion();
+  const existe = await ejecutar(uid, 'project.project', 'search_read', [[['id', '=', id]]], {
+    fields: ['id'],
+    limit: 1,
+  });
+  if (existe.length) await ejecutar(uid, 'project.project', 'unlink', [[id]]);
+  await Proyecto.deleteOne({ odooId: id });
+  await Tarea.deleteMany({ proyectoId: id });
+  await EtapaTarea.updateMany({ proyectoIds: id }, { $pull: { proyectoIds: id } });
 }
 
 async function crearTarea(proyectoId, body) {
@@ -643,6 +773,9 @@ module.exports = {
   moverTarea,
   cambiarPrioridad,
   crearProyecto,
+  crearProyectoOrden,
+  eliminarProyectoOrden,
+  nombreProyectoOrden,
   crearTarea,
   guardarProyecto,
   guardarTarea,

@@ -13,7 +13,7 @@ const { veSeccion } = require('../lib/navVisibilidad');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { filtroOrdenes, fold, terminosBusqueda } = require('../lib/texto');
+const { filtroOrdenes, fold, terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const { urlBom, urlVenta, sesion, ejecutar } = require('../lib/odoo');
 const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas, materialesDeOrden, borrarOrdenFabricacion, agregarMaterialOrden, editarCantidadMaterialOrden, quitarMaterialOrden } = require('../lib/manufactura');
 const DespieceGenerico = require('../models/DespieceGenerico');
@@ -27,6 +27,7 @@ const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUr
 const { crearOrdenTercerizacion, anularOrdenTercerizacion, comprasVivas } = require('../lib/compras');
 const { etiquetaNivel } = require('../lib/roles');
 const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
+const { crearProyectoOrden, eliminarProyectoOrden, nombreProyectoOrden } = require('../lib/proyectos');
 const { aplicarPerfilEnHistorial } = require('../lib/perfil');
 const { cotizacionOficial } = require('../lib/dolar');
 const { filasRegistros, excelRegistros } = require('../lib/registrosAsignacion');
@@ -1594,8 +1595,8 @@ router.get('/produccion/ventas', requireProduccionNav, asyncRoute(async (req, re
   } catch (err) {
     aviso = err.status ? err.message : 'No se pudieron leer las órdenes de venta.';
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
-  let lista = ventas.filter((venta) => venta.estado === 'sale' && terminos.every((termino) => textoVenta(venta).includes(termino)));
+  const terminos = terminosBusqueda(q);
+  let lista = ventas.filter((venta) => venta.estado === 'sale' && coincideBusqueda(textoVenta(venta), terminos));
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -2091,6 +2092,71 @@ router.post('/produccion/ordenes/:id/fecha-estimada', requireAlgunaSeccion(['man
   if (json) return res.json({ ok: true, fecha: diaIso(fecha) });
   avisar(req, 'ok', fecha ? `Se guardó la fecha estimada de ${nombre}.` : `Se borró la fecha estimada de ${nombre}.`);
   return res.redirect(urlOrden(orden._id, sectorDe(req)));
+}));
+
+router.post('/produccion/ordenes/:id/proyecto', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).select('referencia producto proyectoId').lean();
+  if (!orden) {
+    avisar(req, 'error', 'La orden no existe.');
+    return res.redirect('/produccion/ordenes');
+  }
+  const volver = urlOrden(orden._id, sectorDe(req));
+  const sector = sectorDe(req);
+  const usuario = req.session.user;
+  const puedeCrear = usuario && usuario.nivel !== 'compras' && sector !== 'compras' && (
+    (sector === 'ingenieria' && veSeccion(usuario, 'ingenieria'))
+    || (sector === 'produccion' && (veSeccion(usuario, 'manufactura') || veSeccion(usuario, 'produccion')))
+  );
+  if (!puedeCrear) {
+    avisar(req, 'error', 'Solo Ingeniería o Producción puede crear el proyecto.');
+    return res.redirect(volver);
+  }
+  if (orden.proyectoId) return res.redirect(volver);
+  if (req.body.proyecto !== '1' && req.body.proyecto !== 'on') return res.redirect(volver);
+  if (!String(orden.referencia || '').trim()) {
+    avisar(req, 'error', 'La orden no tiene número.');
+    return res.redirect(volver);
+  }
+  try {
+    const nombre = nombreProyectoOrden(`OF-${orden.referencia}`, [orden.producto]);
+    const creado = await crearProyectoOrden({ nombre });
+    await OrdenManufactura.updateOne({ _id: orden._id }, { $set: { proyecto: true, proyectoId: creado.id } });
+    const mensaje = creado.aviso ? `Se creó el proyecto. ${creado.aviso}` : 'Se creó el proyecto.';
+    avisar(req, creado.aviso ? 'error' : 'ok', mensaje);
+  } catch (err) {
+    const texto = err && err.status ? err.message : 'No se pudo crear el proyecto.';
+    avisar(req, 'error', String(texto).replace(/\s+/g, ' ').trim().slice(0, 400));
+  }
+  return res.redirect(volver);
+}));
+
+router.post('/produccion/ordenes/:id/proyecto/borrar', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  }
+  const orden = await OrdenManufactura.findById(req.params.id).select('proyectoId').lean();
+  if (!orden) {
+    avisar(req, 'error', 'La orden no existe.');
+    return res.redirect('/produccion/ordenes');
+  }
+  const volver = urlOrden(orden._id, sectorDe(req));
+  if (!req.session.user || req.session.user.nivel !== 'administrador') {
+    avisar(req, 'error', 'Solo un administrador puede eliminar el proyecto.');
+    return res.redirect(volver);
+  }
+  if (!orden.proyectoId) return res.redirect(volver);
+  try {
+    await eliminarProyectoOrden(orden.proyectoId);
+    await OrdenManufactura.updateOne({ _id: orden._id }, { $set: { proyecto: false, proyectoId: null } });
+    avisar(req, 'ok', 'Se eliminó el proyecto.');
+  } catch (err) {
+    const texto = err && err.status ? err.message : 'No se pudo eliminar el proyecto.';
+    avisar(req, 'error', String(texto).replace(/\s+/g, ' ').trim().slice(0, 400));
+  }
+  return res.redirect(volver);
 }));
 
 router.post('/produccion/ordenes/:id/borrar', requireAlgunaSeccion(['manufactura', 'ingenieria']), asyncRoute(async (req, res) => {

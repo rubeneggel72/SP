@@ -3,7 +3,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { terminosBusqueda, fold } = require('../lib/texto');
+const { terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const {
   TIPOS,
   sincronizarContabilidad,
@@ -116,10 +116,10 @@ router.get('/administracion/contabilidad', requireSeccion('contabilidad'), async
       try { movimientos = await leerMovimientos(); } catch (lectura) { movimientos = []; }
     }
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   let lista = movimientos.filter((mov) => {
     if (tipo && mov.tipo !== tipo) return false;
-    return terminos.every((termino) => mov.texto.includes(termino));
+    return coincideBusqueda(mov.texto, terminos);
   });
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));

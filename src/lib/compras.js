@@ -1,6 +1,6 @@
 const { sesion, ejecutar, texto, fallo, urlCompra, urlFactura, urlReporteCompra } = require('./odoo');
-const { fold } = require('./texto');
-const { formatDia, parsePrecio } = require('./format');
+const { fold, terminosSugerencia, coincideBusqueda, coincideProducto } = require('./texto');
+const { formatDia, parsePrecio, codigoMoneda } = require('./format');
 const OrdenCompra = require('../models/OrdenCompra');
 const Comprador = require('../models/Comprador');
 
@@ -132,7 +132,7 @@ function armarCompra(pedido) {
     llegada,
     llegadaMs: llegada ? llegada.getTime() : null,
     total: Number.isFinite(total) ? total : null,
-    moneda: texto(pedido.currency_id),
+    moneda: codigoMoneda(texto(pedido.currency_id)),
     estado: pedido.state || '',
     estadoEtiqueta: ESTADOS[pedido.state] || texto(pedido.state),
     recepcionEtiqueta: recibo.etiqueta,
@@ -284,7 +284,7 @@ function compraLocal(doc) {
     llegada,
     llegadaMs: llegada ? new Date(llegada).getTime() : null,
     total: doc.total == null ? null : Number(doc.total),
-    moneda: doc.moneda || '',
+    moneda: codigoMoneda(doc.moneda),
     estado: doc.estado || '',
     estadoEtiqueta: doc.estadoEtiqueta || '',
     recepcionEtiqueta: doc.recepcionEtiqueta || '',
@@ -323,7 +323,7 @@ function documentoCompra(compra, lineas) {
     confirmacion: compra.confirmacion || null,
     llegada: compra.llegada || null,
     total: compra.total == null ? null : compra.total,
-    moneda: compra.moneda || '',
+    moneda: codigoMoneda(compra.moneda),
     estado: compra.estado || '',
     estadoEtiqueta: compra.estadoEtiqueta || '',
     bloqueada: Boolean(compra.bloqueada),
@@ -743,6 +743,8 @@ async function idProveedor(uid, nombre, proveedorId) {
 }
 
 async function buscarProveedores(consulta) {
+  const terminos = terminosSugerencia(consulta);
+  if (terminos) return buscarProveedoresPorTerminos(terminos);
   const q = String(consulta || '').trim().replace(/[%_\\]/g, '');
   if (!q) return [];
   const uid = await sesion();
@@ -832,6 +834,27 @@ async function guardarOrden(id, body) {
   );
 }
 
+async function buscarProveedoresPorTerminos(terminos) {
+  if (!terminos.length) return [];
+  const principal = terminos.find((termino) => termino.prefijo) || terminos[0];
+  const uid = await sesion();
+  const operador = principal.prefijo ? '=ilike' : 'ilike';
+  const valor = principal.prefijo ? `${principal.texto}%` : principal.texto;
+  const filas = await ejecutar(uid, 'res.partner', 'search_read', [[
+    ['supplier_rank', '>', 0],
+    ['name', operador, valor],
+  ]], { fields: ['name', 'city'], limit: 40, order: 'name asc' });
+  return filas
+    .filter((fila) => coincideBusqueda(texto(fila.name), terminos))
+    .slice(0, 8)
+    .map((fila) => ({
+      id: fila.id,
+      nombre: texto(fila.name),
+      ciudad: texto(fila.city),
+    }))
+    .filter((fila) => fila.nombre);
+}
+
 const CAMPOS_PRODUCTO = ['name', 'uom_id', 'product_tmpl_id', 'default_code'];
 
 async function buscarProducto(uid, consulta, productoId) {
@@ -860,6 +883,8 @@ async function buscarProducto(uid, consulta, productoId) {
 }
 
 async function buscarProductos(consulta) {
+  const terminos = terminosSugerencia(consulta);
+  if (terminos) return buscarProductosCompraPorTerminos(terminos);
   const q = String(consulta || '').trim().replace(/[%\\]/g, '');
   if (!q) return [];
   const uid = await sesion();
@@ -896,6 +921,29 @@ async function buscarProductos(consulta) {
     nombre: texto(fila.name),
     codigo: texto(fila.default_code),
   })).filter((fila) => fila.nombre);
+}
+
+async function buscarProductosCompraPorTerminos(terminos) {
+  if (!terminos.length) return [];
+  const principal = terminos.find((termino) => termino.prefijo) || terminos[0];
+  const uid = await sesion();
+  const operador = principal.prefijo ? '=ilike' : 'ilike';
+  const valor = principal.prefijo ? `${principal.texto}%` : principal.texto;
+  const filas = await ejecutar(uid, 'product.product', 'search_read', [[
+    ['purchase_ok', '=', true],
+    '|',
+    ['default_code', operador, valor],
+    ['name', operador, valor],
+  ]], { fields: ['name', 'default_code'], limit: 40, order: 'name asc' });
+  return filas
+    .filter((fila) => coincideProducto(texto(fila.default_code), texto(fila.name), terminos))
+    .slice(0, 8)
+    .map((fila) => ({
+      id: fila.id,
+      nombre: texto(fila.name),
+      codigo: texto(fila.default_code),
+    }))
+    .filter((fila) => fila.nombre);
 }
 
 async function precioProveedor(uid, producto, partnerId) {

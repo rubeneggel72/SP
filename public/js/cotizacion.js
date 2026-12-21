@@ -433,7 +433,7 @@ document.getElementById('btn-odoo').addEventListener('click', async () => {
   if (!modo) return;
   const ok = await guardar();
   if (!ok) return;
-  setEstado('Enviando a Odoo…');
+  setEstado('Pasando a cotización…');
   const res = await fetch(`/cotizaciones/${quoteId}/odoo`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -445,7 +445,7 @@ document.getElementById('btn-odoo').addEventListener('click', async () => {
     if (data.titulo) document.getElementById('titulo').value = data.titulo;
   }
   sumarActividades(data.actividades);
-  setEstado(data.mensaje || data.error || 'No se pudo enviar a Odoo.');
+  setEstado(data.mensaje || data.error || 'No se pudo pasar a cotización.');
 });
 
 document.getElementById('agregar').addEventListener('click', () => {

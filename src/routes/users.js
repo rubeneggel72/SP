@@ -11,6 +11,7 @@ const { TIPOS_AVISO, avisosPorRol, guardarAvisosPorRol } = require('../lib/notif
 const { SECCIONES_NAV, navPorRol, guardarNavPorRol } = require('../lib/navVisibilidad');
 const { propagarPerfil } = require('../lib/perfil');
 const { fotoVisible } = require('../lib/foto');
+const { telefonoCanon, mismoTelefono, pasarNumerosAUsuarios } = require('../lib/botWhatsapp');
 
 const AVATARES = path.join(__dirname, '../../public/avatars');
 const TIPOS = {
@@ -117,6 +118,7 @@ router.post('/perfil', requireUser, subirAvatarPropio, asyncRoute(async (req, re
 }));
 
 router.get('/usuarios', requireAdmin, asyncRoute(async (req, res) => {
+  await pasarNumerosAUsuarios();
   const usuarios = await User.find().sort({ createdAt: 1 }).lean();
   await Promise.all(usuarios.map(async (usuario) => {
     usuario.avatar = await fotoVisible(usuario);
@@ -183,6 +185,23 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
   }
   const nombreAnterior = user.nombre || '';
   user.nombre = String(req.body.nombre || '').trim().slice(0, 80);
+  const whatsapp = String(req.body.whatsapp || '').trim().slice(0, 32);
+  const canon = whatsapp ? telefonoCanon(whatsapp) : '';
+  if (whatsapp && canon.length < 10) {
+    if (req.file) borrarArchivoAvatar(`/avatars/${req.file.filename}`);
+    avisar(req, 'error', 'El WhatsApp tiene que tener código de área y, si es de Argentina, el 9 del celular.');
+    return res.redirect('/usuarios');
+  }
+  if (canon) {
+    const otros = await User.find({ _id: { $ne: user._id }, whatsappCanon: { $gt: '' } }).select('whatsapp whatsappCanon').lean();
+    if (otros.some((otro) => mismoTelefono(otro.whatsappCanon || otro.whatsapp, canon))) {
+      if (req.file) borrarArchivoAvatar(`/avatars/${req.file.filename}`);
+      avisar(req, 'error', 'Ese WhatsApp ya está cargado en otro usuario.');
+      return res.redirect('/usuarios');
+    }
+  }
+  user.whatsapp = whatsapp;
+  user.whatsappCanon = canon;
   aplicarAvatar(user, req.file);
   await user.save();
   await propagarPerfil(user, nombreAnterior);
@@ -190,7 +209,7 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
     req.session.user.nombre = user.nombre;
     req.session.user.avatar = user.avatar;
   }
-  avisar(req, 'ok', 'Se guardó el nombre y el avatar.');
+  avisar(req, 'ok', 'Se guardó el nombre, el avatar y el WhatsApp.');
   res.redirect('/usuarios');
 }));
 

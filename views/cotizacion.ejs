@@ -1,14 +1,17 @@
 <%- include('partials/header') %>
 <div class="encabezado">
   <div>
-    <h1>Cotización</h1>
+    <h1>Pre-Edición de Cotización</h1>
     <p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio venta unitario queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/cotizaciones">Volver</a>
     <button class="boton" type="button" id="btn-actividad" aria-expanded="false" aria-controls="panel-actividad">Actividad</button>
     <button class="boton" type="button" id="btn-pdf">PDF</button>
-    <button class="boton" type="button" id="btn-odoo">Enviar a Odoo</button>
+    <form method="post" action="/cotizaciones/<%= quote._id %>/whatsapp">
+      <button class="boton" type="submit">Enviarme por Whatsapp</button>
+    </form>
+    <button class="boton" type="button" id="btn-odoo">Pasar a cotización</button>
     <button class="primario" type="submit" form="form-cotizacion">Guardar</button>
     <form method="post" action="/cotizaciones/<%= quote._id %>/borrar" onsubmit="return confirm('¿Borrar esta cotización?');">
       <button class="boton borrar" type="submit">Borrar</button>
@@ -399,7 +402,7 @@
 
 <dialog id="dlg-odoo" class="dlg-odoo">
   <form method="dialog">
-    <h2>Enviar a Odoo</h2>
+    <h2>Pasar a cotización</h2>
     <p>Elegí cómo cargar los ítems. Los nuevos y las actualizaciones se reconocen por el código entre paréntesis al final de la descripción.</p>
     <div class="opciones">
       <button class="boton" type="submit" value="todos">Agregar todos</button>
@@ -417,7 +420,7 @@
 <script id="tarifas-sensores" type="application/json"><%- JSON.stringify(tarifasSensores || []).replace(/</g, '\\u003c') %></script>
 <% if (avisoMontaje) { %><p class="aviso-montaje" hidden><%= avisoMontaje %></p><% } %>
 <script src="/js/ojo.js"></script>
-<script src="/js/cotizacion.js?v=38"></script>
+<script src="/js/cotizacion.js?v=39"></script>
 <script src="/js/empresa.js?v=1"></script>
 <script>
   const menuEmpresa = document.querySelector('.empresa-desplegable');

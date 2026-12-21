@@ -3,7 +3,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { terminosBusqueda, fold } = require('../lib/texto');
+const { terminosBusqueda, fold, coincideBusqueda } = require('../lib/texto');
 const {
   sincronizarContactos,
   leerContactos,
@@ -103,11 +103,11 @@ router.get('/contactos', requireSeccion('contactos'), asyncRoute(async (req, res
       try { contactos = await leerContactos(); } catch (lectura) { contactos = []; }
     }
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
+  const terminos = terminosBusqueda(q);
   const lista = contactos.filter((contacto) => {
     if (!pasaFiltro(contacto, filtro)) return false;
     if (!terminos.length) return true;
-    return terminos.every((termino) => fold(contacto.texto).includes(termino));
+    return coincideBusqueda(contacto.texto, terminos);
   });
   lista.sort(comparar(col, dir));
   const paginas = Math.max(1, Math.ceil(lista.length / PAGE_SIZE));

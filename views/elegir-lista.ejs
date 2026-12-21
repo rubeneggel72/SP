@@ -1,0 +1,49 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= title %></h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic elige el registro.</p>
+  </div>
+  <a class="boton" href="<%= volver %>">Volver</a>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="<%= accion %>">
+    <input type="hidden" name="volver" value="<%= volver %>">
+    <input type="search" name="q" value="<%= q %>" placeholder="<%= placeholder %>" aria-label="<%= placeholder %>">
+    <% if (!(col === colDefecto && dir === 'asc')) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <% columnas.forEach(function (item) { %>
+            <th class="ordenable<%= item.num ? ' num' : '' %><%= col === item.clave ? ' activa' : '' %>"><a href="<%= hrefColumna(item.clave) %>"><%= item.etiqueta %><i><%= col === item.clave ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="<%= columnas.length %>" class="vacio"><%= aviso || (q ? 'Ningún registro coincide con la búsqueda.' : 'No hay registros.') %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="<%= fila.href %>" title="Doble clic para elegir">
+            <% columnas.forEach(function (item) { %>
+              <td class="<%= item.num ? 'num' : '' %>"><%= fila[item.clave] || (item.num ? '—' : '—') %></td>
+            <% }) %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

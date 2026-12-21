@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Desde acá se asigna el nombre, el avatar y el rol.</p>
+    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp y el rol. El bot solo responde a esos números.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -13,6 +13,7 @@
         <tr>
           <th>Email</th>
           <th>Nombre</th>
+          <th>WhatsApp</th>
           <th>Avatar</th>
           <th>Nivel</th>
           <th>Alta</th>
@@ -27,6 +28,9 @@
               <form class="inline" id="perfil-<%= u._id %>" method="post" action="/usuarios/<%= u._id %>/perfil" enctype="multipart/form-data">
                 <input type="text" name="nombre" maxlength="80" value="<%= u.nombre || '' %>" placeholder="Nombre" aria-label="Nombre de <%= u.email %>">
               </form>
+            </td>
+            <td>
+              <input form="perfil-<%= u._id %>" type="text" name="whatsapp" maxlength="32" value="<%= u.whatsapp || '' %>" placeholder="54911..." autocomplete="off" aria-label="WhatsApp de <%= u.email %>">
             </td>
             <td>
               <div class="inline">

@@ -138,10 +138,39 @@
   const filtro = document.querySelector('[data-filtro-kanban]') || document.getElementById('filtro-crm');
   if (filtro) {
     const normalizar = (valor) => String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const terminosDe = (valor) => {
+      const crudo = String(valor || '').slice(0, 300);
+      const terminos = [];
+      let i = 0;
+      while (i < crudo.length && terminos.length < 12) {
+        while (i < crudo.length && crudo[i] !== '+' && /\s/.test(crudo[i])) i += 1;
+        if (i >= crudo.length) break;
+        let prefijo = false;
+        if (crudo.startsWith('++', i)) {
+          prefijo = true;
+          i += 2;
+        } else if (crudo[i] === '+') {
+          i += 1;
+          continue;
+        }
+        const fin = crudo.indexOf('+', i);
+        const corte = fin < 0 ? crudo.length : fin;
+        const texto = crudo.slice(i, corte).trim().slice(0, 80);
+        if (texto) terminos.push({ texto: normalizar(texto), prefijo });
+        i = corte;
+      }
+      return terminos;
+    };
+    const coincide = (haystack, termino) => {
+      if (!termino.prefijo) return haystack.includes(termino.texto);
+      if (haystack.startsWith(termino.texto)) return true;
+      return haystack.split(/[^a-z0-9]+/).some((parte) => parte.startsWith(termino.texto));
+    };
     filtro.addEventListener('input', () => {
-      const q = normalizar(filtro.value.trim());
+      const terminos = terminosDe(filtro.value);
       tablero.querySelectorAll('.kanban-card').forEach((tarjeta) => {
-        tarjeta.hidden = Boolean(q) && !normalizar(tarjeta.dataset.texto).includes(q);
+        const texto = normalizar(tarjeta.dataset.texto);
+        tarjeta.hidden = terminos.length > 0 && !terminos.every((termino) => coincide(texto, termino));
       });
       tablero.querySelectorAll('.kanban-col').forEach(pintarColumna);
     });

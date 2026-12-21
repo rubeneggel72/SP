@@ -1,6 +1,6 @@
 const { sesion, ejecutar, texto, fallo, urlVenta } = require('./odoo');
-const { fold } = require('./texto');
-const { formatDia, parsePrecio } = require('./format');
+const { fold, terminosSugerencia, coincideBusqueda, coincideProducto } = require('./texto');
+const { formatDia, parsePrecio, codigoMoneda, ivaDe } = require('./format');
 const { fotoVenta, registrarDiferenciasVenta } = require('./actividadCotizacion');
 const { crearOrdenFabricacion } = require('./manufactura');
 const OrdenManufactura = require('../models/OrdenManufactura');
@@ -25,6 +25,7 @@ const CAMPOS = [
   'commitment_date',
   'amount_total',
   'currency_id',
+  'pricelist_id',
   'state',
   'delivery_status',
   'x_studio_ttulo',
@@ -162,7 +163,7 @@ function armarVenta(pedido) {
     plazo: diaInput(fecha),
     entregaDia: diaInput(entrega),
     total: Number.isFinite(total) ? total : null,
-    moneda: texto(pedido.currency_id),
+    moneda: codigoMoneda(texto(pedido.currency_id)),
     estado,
     estadoEtiqueta: ESTADOS[estado] || texto(estado),
     entregaEtiqueta: entregaInfo.etiqueta,
@@ -283,7 +284,7 @@ function compraLocalEsVenta(doc) {
     plazo: doc.plazo || '',
     entregaDia: doc.entregaDia || '',
     total: doc.total == null ? null : Number(doc.total),
-    moneda: doc.moneda || '',
+    moneda: codigoMoneda(doc.moneda),
     estado: doc.estado || '',
     estadoEtiqueta: doc.estadoEtiqueta || '',
     entregaEtiqueta: doc.entregaEtiqueta || '',
@@ -532,9 +533,42 @@ async function leerOrden(id) {
   const orden = armarOrden(pedidos[0], lineas, usuarios);
   orden.pdf = await urlReporte(uid, orden.id);
   await reflejarVenta(orden, uid);
-  const local = await OrdenVenta.findOne({ odooId: orden.id }).select('empresa').lean();
+  const local = await OrdenVenta.findOne({ odooId: orden.id }).select('empresa uno cambio via2').lean();
   orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
+  orden.uno = local && local.uno != null && Number.isFinite(Number(local.uno)) ? Number(local.uno) : null;
+  orden.cambio = local && local.cambio != null && Number.isFinite(Number(local.cambio)) ? Number(local.cambio) : null;
+  orden.via2 = Boolean(local && local.via2);
+  orden.pricelistId = Array.isArray(pedidos[0].pricelist_id) ? pedidos[0].pricelist_id[0] : null;
   return orden;
+}
+
+function monedaPedida(valor) {
+  const codigo = codigoMoneda(valor);
+  return codigo === 'ARS' || codigo === 'USD' ? codigo : '';
+}
+
+function unoDe(valor) {
+  if (valor == null) return null;
+  const s = String(valor).trim();
+  if (!s) return null;
+  const n = numero(s);
+  if (n == null || n < 0 || n > 1e9) return null;
+  return Math.round(n * 100) / 100;
+}
+
+async function listaParaMoneda(uid, moneda, pricelistActual) {
+  const listas = await ejecutar(uid, 'product.pricelist', 'search_read', [[]], {
+    fields: ['name', 'currency_id', 'active'],
+    context: { active_test: false },
+    limit: 50,
+  });
+  const deMoneda = listas.filter((lista) => codigoMoneda(texto(lista.currency_id)) === moneda);
+  if (pricelistActual && deMoneda.some((lista) => lista.id === pricelistActual)) return pricelistActual;
+  const activa = deMoneda.find((lista) => lista.active !== false && moneda === 'USD' && /repuestos/i.test(lista.name))
+    || deMoneda.find((lista) => lista.active !== false)
+    || deMoneda[0];
+  if (!activa) throw fallo(`No hay una lista de precios en ${moneda}.`, 400);
+  return activa.id;
 }
 
 async function idCliente(uid, nombre, clienteId) {
@@ -549,11 +583,15 @@ async function idCliente(uid, nombre, clienteId) {
   const limpio = String(nombre || '').trim();
   if (!limpio) throw fallo('Completá el cliente.', 400);
   const exactos = await ejecutar(uid, 'res.partner', 'search_read', [[['name', '=', limpio]]], {
-    fields: ['id'],
+    fields: ['id', 'customer_rank'],
     limit: 5,
   });
   if (exactos.length === 1) return exactos[0].id;
-  if (exactos.length > 1) throw fallo('Hay más de un cliente con ese nombre. Elegí uno de la lista.', 400);
+  if (exactos.length > 1) {
+    const clientes = exactos.filter((fila) => Number(fila.customer_rank) > 0);
+    if (clientes.length === 1) return clientes[0].id;
+    throw fallo('Hay más de un cliente con ese nombre. Elegí uno de la lista.', 400);
+  }
   const parecidos = await ejecutar(uid, 'res.partner', 'search_read', [[
     ['customer_rank', '>', 0],
     ['name', 'ilike', limpio],
@@ -566,6 +604,8 @@ async function idCliente(uid, nombre, clienteId) {
 }
 
 async function buscarClientes(consulta) {
+  const terminos = terminosSugerencia(consulta);
+  if (terminos) return buscarClientesPorTerminos(terminos);
   const q = String(consulta || '').trim().replace(/[%\\]/g, '');
   if (!q) return [];
   const uid = await sesion();
@@ -588,6 +628,27 @@ async function buscarClientes(consulta) {
     nombre: texto(fila.name),
     ciudad: texto(fila.city),
   })).filter((fila) => fila.nombre);
+}
+
+async function buscarClientesPorTerminos(terminos) {
+  if (!terminos.length) return [];
+  const principal = terminos.find((termino) => termino.prefijo) || terminos[0];
+  const uid = await sesion();
+  const operador = principal.prefijo ? '=ilike' : 'ilike';
+  const valor = principal.prefijo ? `${principal.texto}%` : principal.texto;
+  const filas = await ejecutar(uid, 'res.partner', 'search_read', [[
+    ['customer_rank', '>', 0],
+    ['name', operador, valor],
+  ]], { fields: ['name', 'city'], limit: 40, order: 'name asc' });
+  return filas
+    .filter((fila) => coincideBusqueda(texto(fila.name), terminos))
+    .slice(0, 8)
+    .map((fila) => ({
+      id: fila.id,
+      nombre: texto(fila.name),
+      ciudad: texto(fila.city),
+    }))
+    .filter((fila) => fila.nombre);
 }
 
 async function buscarProducto(uid, consulta, productoId) {
@@ -616,6 +677,8 @@ async function buscarProducto(uid, consulta, productoId) {
 }
 
 async function buscarProductos(consulta) {
+  const terminos = terminosSugerencia(consulta);
+  if (terminos) return buscarProductosPorTerminos(terminos, ['sale_ok', '=', true]);
   const q = String(consulta || '').trim().replace(/[%\\]/g, '');
   if (!q) return [];
   const uid = await sesion();
@@ -651,6 +714,29 @@ async function buscarProductos(consulta) {
     nombre: texto(fila.name),
     codigo: texto(fila.default_code),
   })).filter((fila) => fila.nombre);
+}
+
+async function buscarProductosPorTerminos(terminos, condicion) {
+  if (!terminos.length) return [];
+  const principal = terminos.find((termino) => termino.prefijo) || terminos[0];
+  const uid = await sesion();
+  const operador = principal.prefijo ? '=ilike' : 'ilike';
+  const valor = principal.prefijo ? `${principal.texto}%` : principal.texto;
+  const filas = await ejecutar(uid, 'product.product', 'search_read', [[
+    condicion,
+    '|',
+    ['default_code', operador, valor],
+    ['name', operador, valor],
+  ]], { fields: ['name', 'default_code'], limit: 40, order: 'name asc' });
+  return filas
+    .filter((fila) => coincideProducto(texto(fila.default_code), texto(fila.name), terminos))
+    .slice(0, 8)
+    .map((fila) => ({
+      id: fila.id,
+      nombre: texto(fila.name),
+      codigo: texto(fila.default_code),
+    }))
+    .filter((fila) => fila.nombre);
 }
 
 function parseDescuento(valor) {
@@ -693,6 +779,46 @@ async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioText
   if (generico && descripcion && lineaId) {
     await ejecutar(uid, 'sale.order.line', 'write', [[lineaId], { name: descripcion }]);
   }
+  return lineaId;
+}
+
+function unoPorcDe(valor) {
+  if (valor == null || String(valor).trim() === '') return 100;
+  const n = numero(valor);
+  if (n == null || n < 0 || n > 100) return null;
+  return Math.round(n * 100) / 100;
+}
+
+async function guardarLineasUno(id, body) {
+  const orden = await OrdenVenta.findOne({ odooId: id }).select('lineas lineasUno').lean();
+  if (!orden) return;
+  const actuales = new Map((orden.lineasUno || []).map((fila) => [Number(fila.lineaId), {
+    unoPorc: Number(fila.unoPorc),
+    iva: fila.iva == null ? null : Number(fila.iva),
+  }]));
+  const ids = lista(body.lineaId);
+  const porcentajes = lista(body.unoPorc);
+  const ivas = lista(body.ivaLinea);
+  for (let i = 0; i < ids.length; i += 1) {
+    const lineaId = Number(ids[i]);
+    if (!lineaId) continue;
+    const unoPorc = unoPorcDe(porcentajes[i]);
+    if (unoPorc == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    const previa = actuales.get(lineaId) || { unoPorc: 100, iva: null };
+    actuales.set(lineaId, {
+      unoPorc,
+      iva: ivas[i] == null || String(ivas[i]).trim() === '' ? previa.iva : ivaDe(ivas[i]),
+    });
+  }
+  const vivos = new Set((orden.lineas || []).filter((linea) => linea && !linea.tipo && linea.id).map((linea) => Number(linea.id)));
+  const lineasUno = [...actuales.entries()]
+    .filter(([lineaId]) => vivos.has(lineaId))
+    .map(([lineaId, fila]) => ({
+      lineaId,
+      unoPorc: Number.isFinite(fila.unoPorc) ? fila.unoPorc : 100,
+      iva: fila.iva == null || !Number.isFinite(fila.iva) ? null : fila.iva,
+    }));
+  await OrdenVenta.updateOne({ odooId: id }, { $set: { lineasUno } });
 }
 
 function marcaDeLinea({ verFap, verStk, verRv, opdf, guardada }) {
@@ -803,6 +929,19 @@ async function guardarOrden(id, body, userId) {
   if (!orden) throw fallo('No encontré la cotización.', 404);
   const antes = fotoVenta(orden);
   if (orden.estado === 'cancel') throw fallo('Esta cotización no se puede editar.', 400);
+  if (orden.estado !== 'sale' && body.uno != null) {
+    const crudoUno = String(body.uno).trim();
+    if (crudoUno && unoDe(crudoUno) == null) throw fallo('UNO tiene que ser un número.', 400);
+  }
+  if (orden.editable) {
+    const porcentajes = lista(body.unoPorc);
+    for (let i = 0; i < porcentajes.length; i += 1) {
+      if (unoPorcDe(porcentajes[i]) == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    }
+    if (body.nuevoUnoPorc != null && unoPorcDe(body.nuevoUnoPorc) == null) {
+      throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    }
+  }
   const valores = {
     client_order_ref: String(body.referencia || '').trim(),
     x_studio_ttulo: String(body.titulo || '').trim(),
@@ -822,6 +961,11 @@ async function guardarOrden(id, body, userId) {
       valores.partner_id = partnerId;
       valores.partner_invoice_id = partnerId;
       valores.partner_shipping_id = partnerId;
+    }
+    const moneda = monedaPedida(body.moneda);
+    const actual = monedaPedida(orden.moneda) || 'USD';
+    if (moneda && moneda !== actual) {
+      valores.pricelist_id = await listaParaMoneda(uid, moneda, orden.pricelistId);
     }
   }
   await ejecutar(uid, 'sale.order', 'write', [[id], valores]);
@@ -853,18 +997,42 @@ async function guardarOrden(id, body, userId) {
       }
     }
     if (orden.puedeAgregar && String(body.nuevoProducto || '').trim()) {
-      await agregarProducto(uid, id, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, body.nuevoProductoId, body.nuevoDescuento, body.nuevoDetalle);
+      const nuevaId = await agregarProducto(uid, id, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, body.nuevoProductoId, body.nuevoDescuento, body.nuevoDetalle);
+      const unoNuevo = unoPorcDe(body.nuevoUnoPorc);
+      if (unoNuevo == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+      if (nuevaId) {
+        await OrdenVenta.updateOne(
+          { odooId: id },
+          { $push: { lineasUno: { lineaId: Number(nuevaId), unoPorc: unoNuevo, iva: ivaDe(body.nuevoIva) } } }
+        );
+      }
     }
   }
   await guardarCopia(id);
+  if (orden.editable) await guardarLineasUno(id, body);
   if (orden.editable) await guardarMarcasLinea(id, body);
-  await OrdenVenta.updateOne(
-    { odooId: id },
-    { $set: {
-      empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
-      equipo: body.equipo === '1' || body.equipo === 'on',
-    } }
-  );
+  const local = {
+    empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
+    equipo: body.equipo === '1' || body.equipo === 'on',
+  };
+  if (orden.estado !== 'sale' && body.uno != null) {
+    const crudo = String(body.uno).trim();
+    local.uno = crudo ? unoDe(crudo) : null;
+  }
+  if (orden.estado !== 'sale' && body.cambio != null) {
+    const crudoCambio = String(body.cambio).trim();
+    local.cambio = crudoCambio ? unoDe(crudoCambio) : null;
+  }
+  if (orden.estado !== 'sale' && body.via2 != null) {
+    local.via2 = body.via2 === '1' || body.via2 === 'on';
+    const unosGuardados = await OrdenVenta.findOne({ odooId: id }).select('lineasUno').lean();
+    const hayVia2 = ((unosGuardados && unosGuardados.lineasUno) || []).some((fila) => {
+      const uno = Number(fila && fila.unoPorc);
+      return Number.isFinite(uno) && uno < 99.999;
+    });
+    if (hayVia2) local.via2 = true;
+  }
+  await OrdenVenta.updateOne({ odooId: id }, { $set: local });
   const fabricaciones = orden.editable ? await crearFabricacionesFap(id) : 0;
   if (!userId) return { fabricaciones };
   try {

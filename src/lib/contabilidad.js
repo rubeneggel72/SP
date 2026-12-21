@@ -1,5 +1,5 @@
 const { sesion, ejecutar, texto, fallo } = require('./odoo');
-const { fold } = require('./texto');
+const { fold, terminosSugerencia, coincideBusqueda } = require('./texto');
 const Movimiento = require('../models/MovimientoContable');
 
 const CAMPOS = [
@@ -466,15 +466,22 @@ async function accionMovimiento(id, accion) {
 }
 
 async function buscarContactos(q) {
-  const termino = String(q || '').trim();
+  const terminos = terminosSugerencia(q);
+  const principal = terminos && (terminos.find((item) => item.prefijo) || terminos[0]);
+  const termino = principal ? principal.texto : String(q || '').trim();
   if (termino.length < 2) return [];
   const uid = await sesion();
-  const filas = await ejecutar(uid, 'res.partner', 'search_read', [[['name', 'ilike', termino]]], {
+  const dominio = principal && principal.prefijo
+    ? [['name', '=ilike', `${termino}%`]]
+    : [['name', 'ilike', termino]];
+  const filas = await ejecutar(uid, 'res.partner', 'search_read', [dominio], {
     fields: ['name', 'city'],
-    limit: 12,
+    limit: terminos ? 40 : 12,
     order: 'name asc',
   });
   return filas
+    .filter((fila) => !terminos || coincideBusqueda(texto(fila.name), terminos))
+    .slice(0, 12)
     .map((fila) => ({ id: fila.id, nombre: texto(fila.name), ciudad: texto(fila.city) }))
     .filter((fila) => fila.nombre);
 }

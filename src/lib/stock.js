@@ -1,6 +1,6 @@
 const { sesion, ejecutar, texto } = require('./odoo');
-const { fold, termRegex, terminosBusqueda } = require('./texto');
-const { parsePrecio, formatDia } = require('./format');
+const { fold, termRegex, termRegexInicio, terminosBusqueda, terminosSugerencia, coincideBusqueda } = require('./texto');
+const { parsePrecio, formatDia, ivaDe } = require('./format');
 const Almacen = require('../models/Almacen');
 const ProductoStock = require('../models/ProductoStock');
 const OperacionStock = require('../models/OperacionStock');
@@ -220,6 +220,8 @@ async function sincronizarStock() {
           $set: {
             codigo,
             nombre,
+            codigoFold: fold(codigo),
+            nombreFold: fold(nombre),
             categoria,
             categoriaId: idDe(producto.categ_id),
             unidad: texto(producto.uom_id),
@@ -235,7 +237,7 @@ async function sincronizarStock() {
             activo: producto.active !== false,
             texto: fold([codigo, nombre, categoria, barcode].join(' ')),
           },
-          $setOnInsert: { fap: false, stk: true, rv: true, opdf: opdfInicial(nombre) },
+          $setOnInsert: { fap: false, stk: true, rv: true, opdf: opdfInicial(nombre), iva: 21 },
         },
         upsert: true,
       },
@@ -318,9 +320,37 @@ function filtroTexto(q, extra) {
   return filtro;
 }
 
+function filtroProducto(q, extra) {
+  const filtro = { activo: { $ne: false }, ...extra };
+  const partes = terminosBusqueda(q).map((termino) => {
+    if (termino.prefijo) {
+      const rx = termRegexInicio(termino);
+      return { $or: [{ codigoFold: rx }, { nombreFold: rx }] };
+    }
+    return { texto: termRegex(termino) };
+  });
+  if (partes.length) filtro.$and = partes;
+  return filtro;
+}
+
+async function asegurarFoldProductos() {
+  const faltan = await ProductoStock.find({ nombreFold: { $exists: false } }).select('codigo nombre').lean();
+  if (!faltan.length) return;
+  const ops = faltan.map((producto) => ({
+    updateOne: {
+      filter: { _id: producto._id },
+      update: { $set: { codigoFold: fold(producto.codigo), nombreFold: fold(producto.nombre) } },
+    },
+  }));
+  for (let i = 0; i < ops.length; i += 400) {
+    await ProductoStock.bulkWrite(ops.slice(i, i + 400), { ordered: false });
+  }
+}
+
 async function asegurarStock() {
   const hay = await Almacen.exists({});
   if (!hay) await sincronizarStock();
+  await asegurarFoldProductos();
 }
 
 async function almacenes() {
@@ -328,7 +358,8 @@ async function almacenes() {
 }
 
 async function buscarProductos(q) {
-  const filtro = filtroTexto(q, {});
+  await asegurarFoldProductos();
+  const filtro = filtroProducto(q, {});
   return ProductoStock.find(filtro)
     .sort({ codigo: 1, nombre: 1 })
     .limit(12)
@@ -337,18 +368,27 @@ async function buscarProductos(q) {
 }
 
 async function buscarContactos(q, tipo) {
-  const termino = String(q || '').trim();
+  const terminos = terminosSugerencia(q);
+  const termino = terminos
+    ? ((terminos.find((item) => item.prefijo) || terminos[0] || {}).texto || '')
+    : String(q || '').trim();
   if (termino.length < 2) return [];
   const uid = await sesion();
-  const dominio = [['name', 'ilike', termino]];
+  const principal = terminos && (terminos.find((item) => item.prefijo) || terminos[0]);
+  const dominio = principal && principal.prefijo
+    ? [['name', '=ilike', `${termino}%`]]
+    : [['name', 'ilike', termino]];
   if (tipo === 'outgoing') dominio.push(['customer_rank', '>', 0]);
   else dominio.push(['supplier_rank', '>', 0]);
   const filas = await ejecutar(uid, 'res.partner', 'search_read', [dominio], {
     fields: ['name'],
-    limit: 12,
+    limit: terminos ? 40 : 12,
     context: IDIOMA,
   });
-  return filas.map((fila) => ({ id: fila.id, nombre: texto(fila.name) }));
+  return filas
+    .filter((fila) => !terminos || coincideBusqueda(texto(fila.name), terminos))
+    .slice(0, 12)
+    .map((fila) => ({ id: fila.id, nombre: texto(fila.name) }));
 }
 
 async function crearOperacion({ tipo, almacenId, contactoId, origen, lineas, validar = true, ventaId = null }) {
@@ -792,6 +832,7 @@ function datosProducto(body) {
     compra: body.compra === '1',
     minReposicion,
     importacion: body.importacion === '1',
+    iva: ivaDe(body.iva),
   };
 }
 
@@ -985,6 +1026,8 @@ async function reflejarProducto(ficha) {
       $set: {
         codigo: ficha.codigo,
         nombre: ficha.nombre,
+        codigoFold: fold(ficha.codigo),
+        nombreFold: fold(ficha.nombre),
         categoria: ficha.categoria,
         categoriaId: ficha.categoriaId,
         unidad: ficha.unidad,
@@ -998,7 +1041,7 @@ async function reflejarProducto(ficha) {
         activo: true,
         texto: fold([ficha.codigo, ficha.nombre, ficha.categoria, ficha.barcode].join(' ')),
       },
-      $setOnInsert: { existencia: 0, bases: [], fap: false, stk: true, rv: true, opdf: opdfInicial(ficha.nombre) },
+      $setOnInsert: { existencia: 0, bases: [], fap: false, stk: true, rv: true, opdf: opdfInicial(ficha.nombre), iva: 21 },
     },
     { upsert: true }
   );
@@ -1031,9 +1074,11 @@ async function guardarProducto(odooId, datos) {
   await ProductoStock.updateOne({ odooId: ficha.odooId }, { $set: {
     minReposicion: datos.minReposicion,
     importacion: Boolean(datos.importacion),
+    iva: datos.iva,
   } });
   ficha.minReposicion = datos.minReposicion;
   ficha.importacion = Boolean(datos.importacion);
+  ficha.iva = datos.iva;
   return ficha;
 }
 
@@ -1709,6 +1754,7 @@ module.exports = {
   asegurarOpdfInicial,
   resumenMovimientos,
   filtroTexto,
+  filtroProducto,
   dia,
   cantidad,
   etiquetaEstado,

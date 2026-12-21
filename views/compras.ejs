@@ -94,7 +94,7 @@
             <td><span class="recorte"<% if (compra.titulo) { %> title="<%= compra.titulo %>"<% } %>><%= compra.titulo || '—' %></span></td>
             <td><%= compra.confirmacion ? formatDia(compra.confirmacion) : '—' %></td>
             <td><%= compra.llegada ? formatDia(compra.llegada) : '—' %></td>
-            <td class="num"><%= compra.total == null ? '—' : formatPrecio(compra.total) %><% if (compra.total != null && compra.moneda) { %> <%= compra.moneda %><% } %></td>
+            <td class="num"><%= compra.total == null ? '—' : formatPrecio(compra.total) %><% if (compra.total != null && compra.moneda) { %> <%= codigoMoneda(compra.moneda) %><% } %></td>
             <td>
               <% if (compra.recepcionEtiqueta) { %>
                 <span class="estado-prod <%= compra.recepcionClase %>"><%= compra.recepcionEtiqueta %></span>

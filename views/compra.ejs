@@ -136,7 +136,7 @@
       <input type="date" name="llegada" value="<%= orden.llegadaDia %>" <%= orden.editable ? '' : 'readonly' %>>
     </label>
     <label>Moneda
-      <input type="text" value="<%= orden.moneda || '—' %>" readonly>
+      <input type="text" value="<%= codigoMoneda(orden.moneda) || '—' %>" readonly>
     </label>
     <label>Total
       <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>

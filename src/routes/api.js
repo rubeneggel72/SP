@@ -15,7 +15,7 @@ const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada } = require('../lib/capturas');
 const Captura = require('../models/Captura');
-const { filtroTexto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
+const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
 const { filasRecepcion, anotarRecepciones, recibirRecepcion } = require('../lib/recepcion');
 const { filasEntrega, conExistencia, anotarExpediciones } = require('../lib/expedicion');
@@ -38,7 +38,7 @@ const PAGE_PRODUCTOS = 40;
 function filtroBusqueda(q) {
   const terminos = terminosBusqueda(q);
   if (!terminos.length) return {};
-  return { $and: terminos.map((termino) => ({ texto: termRegex(fold(termino)) })) };
+  return { $and: terminos.map((termino) => ({ texto: termRegex(termino) })) };
 }
 
 function corte(total, pedido, tamano) {
@@ -196,7 +196,7 @@ router.get('/productos', verProducto, asyncRoute(async (req, res) => {
   await asegurarStock();
   await asegurarOpdfInicial();
   const q = String(req.query.q || '').trim();
-  const filtro = filtroTexto(q, {});
+  const filtro = filtroProducto(q, {});
   const total = await ProductoStock.countDocuments(filtro);
   const pag = corte(total, req.query.page, PAGE_PRODUCTOS);
   const productos = await ProductoStock.find(filtro)

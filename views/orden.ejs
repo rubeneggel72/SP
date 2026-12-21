@@ -45,6 +45,28 @@
     <div><dt>Cantidad</dt><dd><%= formatCantidad(orden.cantidad) %></dd></div>
     <div><dt>Producto</dt><dd><%= orden.producto || '—' %></dd></div>
     <div><dt>Equipo</dt><dd><%= orden.equipo ? 'Sí' : 'No' %></dd></div>
+    <div>
+      <dt>Proyecto</dt>
+      <dd>
+        <% if (orden.proyectoId) { %>
+          <input type="checkbox" checked disabled aria-label="Proyecto">
+          <a href="/proyectos/<%= orden.proyectoId %>">Ver proyecto</a>
+          <% if (currentUser && currentUser.nivel === 'administrador') { %>
+            <form method="post" action="/produccion/ordenes/<%= orden._id %>/proyecto/borrar" onsubmit="return confirm('¿Eliminar el proyecto? También se borra de Proyectos.')">
+              <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+              <button class="boton borrar" type="submit">Eliminar</button>
+            </form>
+          <% } %>
+        <% } else if (permisos.sector !== 'compras' && currentUser && currentUser.nivel !== 'compras' && (permisos.sector === 'ingenieria' || permisos.sector === 'produccion')) { %>
+          <form method="post" action="/produccion/ordenes/<%= orden._id %>/proyecto">
+            <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
+            <label class="check">
+              <input type="checkbox" name="proyecto" value="1" aria-label="Crear proyecto" onchange="this.form.submit()">
+            </label>
+          </form>
+        <% } else { %>—<% } %>
+      </dd>
+    </div>
     <div><dt>Responsable</dt><dd><%= orden.responsable || '—' %></dd></div>
     <div>
       <dt>Lista de materiales</dt>

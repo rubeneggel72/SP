@@ -2,6 +2,10 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Quote = require('../models/Quote');
 const Product = require('../models/Product');
+const User = require('../models/User');
+const { estadoSesion } = require('../lib/botWhatsappSesion');
+const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
+const { guardarMensajeBot } = require('../lib/botWhatsapp');
 const { requireSeccion, quiereJson, veTodas } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -391,7 +395,7 @@ router.get('/cotizaciones', requireSeccion('preeditor'), asyncRoute(async (req, 
     .limit(LIST_SIZE)
     .lean();
   res.render('cotizaciones', {
-    title: 'Cotizaciones',
+    title: 'Pre Cotizaciones',
     seccion: 'cotizaciones',
     cotizaciones,
     total,
@@ -421,6 +425,41 @@ router.get('/cotizaciones/:id/pdf', requireSeccion('preeditor'), asyncRoute(asyn
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${archivoPdf(quote.titulo)}"`);
   res.send(pdf);
+}));
+
+router.post('/cotizaciones/:id/whatsapp', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return denegada(req, res);
+  const volver = `/cotizaciones/${quote._id}`;
+  try {
+    const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
+    const telefono = usuario && (usuario.whatsappCanon || usuario.whatsapp);
+    if (!telefono) {
+      avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
+      return res.redirect(volver);
+    }
+    if (estadoSesion().estado !== 'conectado') {
+      avisar(req, 'error', 'El bot de WhatsApp no está conectado.');
+      return res.redirect(volver);
+    }
+    const buffer = await generarPdf(quote);
+    const nombre = archivoPdf(quote.titulo);
+    await enviarDocumento(telefono, buffer, nombre);
+    const titulo = quote.titulo || 'la pre-edición';
+    await enviarTexto(telefono, `Te mando el PDF de ${titulo}.`);
+    await guardarMensajeBot({
+      clave: `web:preeditor:${quote._id}:${Date.now()}:enviado`,
+      telefonoCanon: usuario.whatsappCanon || telefono,
+      usuario,
+      direccion: 'enviado',
+      texto: `PDF de ${titulo}`,
+      tokens: 0,
+    });
+    avisar(req, 'ok', 'Te mandé el PDF por WhatsApp.');
+  } catch (err) {
+    avisar(req, 'error', err.message || 'No se pudo enviar el PDF por WhatsApp.');
+  }
+  return res.redirect(volver);
 }));
 
 router.get('/cotizaciones/:id/buscar', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
@@ -606,7 +645,7 @@ router.post('/cotizaciones/:id/odoo', requireSeccion('preeditor'), asyncRoute(as
     if (cambios.cliente) despues.cliente = cambios.cliente;
     if (cambios.titulo) despues.titulo = cambios.titulo;
     const actividades = await registrarDiferencias(quote._id, req.session.user.id, antes, fotoCotizacion(despues), [
-      `Envió la cotización a Odoo${resultado.nombre ? ` (${resultado.nombre})` : ''}.`,
+      `Pasó a cotización${resultado.nombre ? ` (${resultado.nombre})` : ''}.`,
     ]);
     const mensaje = resultado.mensaje;
     if (quiereJson(req)) {
@@ -623,7 +662,7 @@ router.post('/cotizaciones/:id/odoo', requireSeccion('preeditor'), asyncRoute(as
     return res.redirect(`/cotizaciones/${quote._id}`);
   } catch (err) {
     if (!err.status) console.error(err);
-    const mensaje = err.status ? err.message : 'No se pudo enviar la cotización a Odoo.';
+    const mensaje = err.status ? err.message : 'No se pudo pasar a cotización.';
     if (quiereJson(req)) return res.status(err.status || 500).json({ error: mensaje });
     avisar(req, 'error', mensaje);
     return res.redirect(`/cotizaciones/${quote._id}`);

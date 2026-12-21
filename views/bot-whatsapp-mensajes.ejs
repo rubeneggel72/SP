@@ -1,0 +1,34 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Mensajes</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'mensaje' : 'mensajes' %>. Se guardan <%= config.diasMensajes %> <%= config.diasMensajes === 1 ? 'día' : 'días' %>. Los tokens son los de Grok al armar la respuesta.</p>
+  </div>
+  <a class="boton" href="/administrador/bot-whatsapp">Volver</a>
+</div>
+
+<section class="panel carga">
+  <table class="datos bot-whatsapp-mensajes">
+    <thead>
+      <tr><th>Fecha</th><th>Usuario</th><th>Sentido</th><th>Mensaje</th><th>Tokens</th></tr>
+    </thead>
+    <tbody>
+      <% if (!mensajes.length) { %>
+        <tr><td colspan="5" class="vacio">Todavía no hay mensajes del bot.</td></tr>
+      <% } %>
+      <% mensajes.forEach(function (mensaje) { %>
+        <tr>
+          <td><%= mensaje.en ? formatFecha(mensaje.en) : '—' %></td>
+          <td><%= mensaje.usuarioNombre || 'Usuario' %></td>
+          <td><%= mensaje.direccion === 'enviado' ? 'Enviado' : 'Recibido' %></td>
+          <td class="mensaje"><%= mensaje.texto %></td>
+          <td class="num"><%= mensaje.tokens == null ? '—' : mensaje.tokens.toLocaleString('es-AR') %></td>
+        </tr>
+      <% }) %>
+    </tbody>
+  </table>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<%- include('partials/footer') %>

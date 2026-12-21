@@ -60,6 +60,26 @@ function parsePrecio(value) {
   return Math.round(n * 100) / 100;
 }
 
+function codigoMoneda(valor) {
+  const crudo = String(valor || '').trim();
+  if (!crudo) return '';
+  const clave = crudo.toUpperCase().replace(/\s+/g, '');
+  if (clave === '$' || clave === 'USD' || clave === 'US$' || clave === 'U$S') return 'USD';
+  if (clave === 'ARS' || clave === 'AR$' || clave === '$AR') return 'ARS';
+  return crudo;
+}
+
+const IVA_OPCIONES = [0, 2.5, 10.5, 21, 27];
+
+function ivaDe(valor) {
+  const n = Number(String(valor ?? '').trim().replace(',', '.'));
+  return IVA_OPCIONES.includes(n) ? n : 21;
+}
+
+function formatIva(valor) {
+  return ivaDe(valor).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
 function parseCantidad(value) {
   const n = Number(String(value ?? '').trim().replace(',', '.'));
   if (!Number.isFinite(n) || n < 0) return 1;
@@ -68,6 +88,10 @@ function parseCantidad(value) {
 
 module.exports = {
   formatPrecio,
+  formatIva,
+  ivaDe,
+  IVA_OPCIONES,
+  codigoMoneda,
   formatCantidad,
   formatDia,
   formatFecha,

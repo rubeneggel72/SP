@@ -18,6 +18,9 @@ const ordenVentaSchema = new mongoose.Schema(
     entregaDia: { type: String, default: '' },
     total: { type: Number, default: null },
     moneda: { type: String, default: '' },
+    uno: { type: Number, default: null },
+    cambio: { type: Number, default: null },
+    via2: { type: Boolean, default: false },
     estado: { type: String, default: '', index: true },
     estadoEtiqueta: { type: String, default: '' },
     entregaEtiqueta: { type: String, default: '' },
@@ -26,6 +29,8 @@ const ordenVentaSchema = new mongoose.Schema(
     lineas: { type: [mongoose.Schema.Types.Mixed], default: [] },
     empresa: { type: String, default: 'ec' },
     equipo: { type: Boolean, default: false },
+    proyecto: { type: Boolean, default: false },
+    proyectoId: { type: Number, default: null },
     estadoDespacho: { type: String, enum: ['por-completar', 'parcial', 'completado'], default: 'por-completar' },
     despachos: {
       type: [new mongoose.Schema({
@@ -35,6 +40,14 @@ const ordenVentaSchema = new mongoose.Schema(
         entregaId: { type: String, default: '' },
         entregaOdooId: { type: Number, default: null },
         numero: { type: String, default: '' },
+      }, { _id: false })],
+      default: [],
+    },
+    lineasUno: {
+      type: [new mongoose.Schema({
+        lineaId: { type: Number, required: true },
+        unoPorc: { type: Number, default: 100 },
+        iva: { type: Number, default: null },
       }, { _id: false })],
       default: [],
     },

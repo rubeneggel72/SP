@@ -31,7 +31,10 @@ document.querySelectorAll('[data-sugerencias]').forEach((input) => {
 
   const elegir = (fila) => {
     input.value = fila.nombre;
-    if (idInput) idInput.value = String(fila.id);
+    if (idInput) {
+      idInput.value = String(fila.id);
+      idInput.dispatchEvent(new Event('change'));
+    }
     cerrar();
   };
 

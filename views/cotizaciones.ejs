@@ -1,7 +1,7 @@
 <%- include('partials/header') %>
 <div class="encabezado">
   <div>
-    <h1>Cotizaciones</h1>
+    <h1>Pre Cotizaciones</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'cotización' : 'cotizaciones' %><%= currentUser.nivel === 'administrador' || currentUser.nivel === 'supervisor' ? ', de todos los usuarios' : '' %>.</p>
   </div>
   <form method="post" action="/cotizaciones">

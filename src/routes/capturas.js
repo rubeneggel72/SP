@@ -23,7 +23,7 @@ function filtroDe(q, tipo, clase) {
     partes.push({ tipo });
   }
   const terminos = terminosBusqueda(q);
-  terminos.forEach((termino) => partes.push({ texto: termRegex(fold(termino)) }));
+  terminos.forEach((termino) => partes.push({ texto: termRegex(termino) }));
   if (!partes.length) return {};
   return { $and: partes };
 }

@@ -3,10 +3,10 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { requireAlgunaSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { clip, formatDia, formatCantidad } = require('../lib/format');
+const { clip, formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const { anotar, listar } = require('../lib/actividadCotizacion');
 const { leerChatter, publicarChatter } = require('../lib/chatter');
-const { terminosBusqueda, fold } = require('../lib/texto');
+const { terminosBusqueda, fold, coincideBusqueda } = require('../lib/texto');
 const {
   leerVentasLocal,
   sincronizarVentas,
@@ -19,7 +19,9 @@ const {
   buscarProductos,
   marcaDeLinea,
 } = require('../lib/ventas');
-const { resumenMovimientos, fabricacionAbierta, despacharVenta } = require('../lib/stock');
+const { resumenMovimientos, fabricacionAbierta, despacharVenta, asegurarStock } = require('../lib/stock');
+const { leerContactos, sincronizarContactos } = require('../lib/contactos');
+const { crearProyectoOrden, eliminarProyectoOrden, nombreProyectoOrden } = require('../lib/proyectos');
 const OperacionStock = require('../models/OperacionStock');
 const ProductoStock = require('../models/ProductoStock');
 const ProductoGenerico = require('../models/ProductoGenerico');
@@ -31,7 +33,12 @@ const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const { veSeccion } = require('../lib/navVisibilidad');
 const { generarPdfCotizacion } = require('../lib/pdfCotizacion');
+const User = require('../models/User');
+const { estadoSesion } = require('../lib/botWhatsappSesion');
+const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
+const { guardarMensajeBot } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
+const { cotizacionOficial } = require('../lib/dolar');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -295,6 +302,203 @@ router.get('/ventas/productos', requireAlgunaSeccion(['ventas', 'ordenesVenta'])
   }
 }));
 
+router.get('/ventas/producto-iva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = Number(req.query.id);
+  if (!Number.isInteger(id) || id <= 0) return res.json({ iva: 21 });
+  const producto = await ProductoStock.findOne({ odooId: id }).select('iva').lean();
+  return res.json({ iva: producto && producto.iva != null ? Number(producto.iva) : 21 });
+}));
+
+function volverEleccion(valor) {
+  const volver = String(valor || '');
+  if (volver === '/ventas/nueva') return volver;
+  if (/^\/ventas\/\d+$/.test(volver)) return volver;
+  return '/ventas';
+}
+
+function compararTexto(dir) {
+  return (a, b) => {
+    const va = fold(a);
+    const vb = fold(b);
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    const cmp = va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'desc' ? -cmp : cmp;
+  };
+}
+
+function urlEleccion(base, cambios, actual) {
+  const params = new URLSearchParams();
+  const q = Object.prototype.hasOwnProperty.call(cambios, 'q') ? cambios.q : actual.q;
+  const col = cambios.col || actual.col;
+  const dir = cambios.dir || actual.dir;
+  const page = cambios.page || '';
+  if (actual.volver) params.set('volver', actual.volver);
+  if (q) params.set('q', q);
+  if (!(col === actual.colDefecto && dir === 'asc')) {
+    params.set('col', col);
+    params.set('dir', dir);
+  }
+  if (page && page !== 1) params.set('page', String(page));
+  const consulta = params.toString();
+  return consulta ? `${base}?${consulta}` : base;
+}
+
+router.get('/ventas/elegir-clientes', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const volver = volverEleccion(req.query.volver);
+  const q = String(req.query.q || '');
+  const columnas = {
+    nombre: (fila) => fila.nombre,
+    ciudad: (fila) => fila.ciudad,
+    telefono: (fila) => fila.telefono,
+    email: (fila) => fila.email,
+    empresa: (fila) => fila.empresa,
+  };
+  const col = Object.prototype.hasOwnProperty.call(columnas, req.query.col) ? req.query.col : 'nombre';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
+  let aviso = '';
+  let contactos = [];
+  try {
+    contactos = await leerContactos();
+    if (!contactos.length) {
+      await sincronizarContactos();
+      contactos = await leerContactos();
+    }
+  } catch (err) {
+    aviso = mensajeError(err, 'No se pudieron leer los clientes.');
+    try { contactos = await leerContactos(); } catch (lectura) { contactos = []; }
+  }
+  const terminos = terminosBusqueda(q);
+  const lista = contactos.filter((contacto) => {
+    if (!contacto.cliente) return false;
+    if (!terminos.length) return true;
+    return coincideBusqueda(contacto.texto, terminos);
+  });
+  lista.sort((a, b) => compararTexto(dir)(columnas[col](a), columnas[col](b)));
+  const paginas = Math.max(1, Math.ceil(lista.length / 40));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const paginaLista = lista.slice((pagina - 1) * 40, pagina * 40);
+  const actual = { q, col, dir, volver, colDefecto: 'nombre' };
+  const extra = { volver };
+  if (!(col === 'nombre' && dir === 'asc')) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  return res.render('elegir-lista', {
+    title: 'Clientes',
+    seccion: 'ventas',
+    accion: '/ventas/elegir-clientes',
+    placeholder: 'nombre+ciudad',
+    volver,
+    q,
+    col,
+    dir,
+    colDefecto: 'nombre',
+    columnas: [
+      { clave: 'nombre', etiqueta: 'Nombre' },
+      { clave: 'ciudad', etiqueta: 'Ciudad' },
+      { clave: 'telefono', etiqueta: 'Teléfono' },
+      { clave: 'email', etiqueta: 'Correo' },
+      { clave: 'empresa', etiqueta: 'Empresa' },
+    ],
+    filas: paginaLista.map((contacto) => ({
+      nombre: contacto.nombre || '—',
+      ciudad: contacto.ciudad || '—',
+      telefono: contacto.telefono || '—',
+      email: contacto.email || '—',
+      empresa: contacto.empresa || '—',
+      href: `${volver}?elegirCliente=${contacto.odooId}&clienteNombre=${encodeURIComponent(contacto.nombre || '')}`,
+    })),
+    total: lista.length,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, extra),
+    hrefColumna: (clave) => urlEleccion('/ventas/elegir-clientes', { col: clave, dir: col === clave && dir === 'asc' ? 'desc' : 'asc' }, actual),
+    hrefLimpiar: urlEleccion('/ventas/elegir-clientes', { q: '' }, actual),
+    aviso,
+  });
+}));
+
+router.get('/ventas/elegir-productos', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const volver = volverEleccion(req.query.volver);
+  const q = String(req.query.q || '');
+  const columnas = {
+    codigo: (fila) => fila.codigo,
+    nombre: (fila) => fila.nombre,
+    categoria: (fila) => fila.categoria,
+    unidad: (fila) => fila.unidad,
+    precio: (fila) => fila.precio,
+  };
+  const col = Object.prototype.hasOwnProperty.call(columnas, req.query.col) ? req.query.col : 'codigo';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
+  let aviso = '';
+  let productos = [];
+  try {
+    await asegurarStock();
+    productos = await ProductoStock.find({ activo: { $ne: false }, venta: { $ne: false } }).lean();
+  } catch (err) {
+    aviso = mensajeError(err, 'No se pudieron leer los productos.');
+  }
+  const terminos = terminosBusqueda(q);
+  const lista = productos.filter((producto) => {
+    if (!terminos.length) return true;
+    return coincideBusqueda(producto.texto || `${producto.codigo} ${producto.nombre}`, terminos);
+  });
+  lista.sort((a, b) => {
+    if (col === 'precio') {
+      const cmp = (Number(a.precio) || 0) - (Number(b.precio) || 0);
+      return dir === 'desc' ? -cmp : cmp;
+    }
+    return compararTexto(dir)(columnas[col](a), columnas[col](b));
+  });
+  const paginas = Math.max(1, Math.ceil(lista.length / 40));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const paginaLista = lista.slice((pagina - 1) * 40, pagina * 40);
+  const actual = { q, col, dir, volver, colDefecto: 'codigo' };
+  const extra = { volver };
+  if (!(col === 'codigo' && dir === 'asc')) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  return res.render('elegir-lista', {
+    title: 'Productos',
+    seccion: 'ventas',
+    accion: '/ventas/elegir-productos',
+    placeholder: 'código+nombre',
+    volver,
+    q,
+    col,
+    dir,
+    colDefecto: 'codigo',
+    columnas: [
+      { clave: 'codigo', etiqueta: 'Código' },
+      { clave: 'nombre', etiqueta: 'Nombre' },
+      { clave: 'categoria', etiqueta: 'Categoría' },
+      { clave: 'unidad', etiqueta: 'Unidad' },
+      { clave: 'precio', etiqueta: 'Precio', num: true },
+    ],
+    filas: paginaLista.map((producto) => {
+      const nombre = producto.nombre || '';
+      return {
+        codigo: producto.codigo || '—',
+        nombre: producto.nombre || '—',
+        categoria: producto.categoria || '—',
+        unidad: producto.unidad || '—',
+        precio: producto.precio == null ? '—' : formatPrecio(producto.precio),
+        href: `${volver}?elegirProducto=${producto.odooId}&productoNombre=${encodeURIComponent(nombre)}`,
+      };
+    }),
+    total: lista.length,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, extra),
+    hrefColumna: (clave) => urlEleccion('/ventas/elegir-productos', { col: clave, dir: col === clave && dir === 'asc' ? 'desc' : 'asc' }, actual),
+    hrefLimpiar: urlEleccion('/ventas/elegir-productos', { q: '' }, actual),
+    aviso,
+  });
+}));
+
 function datosNueva(body) {
   const productos = [].concat(body.lineaProducto || []);
   const ids = [].concat(body.lineaProductoId || []);
@@ -380,8 +584,8 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
       try { ventas = await leerVentasLocal(); } catch (lectura) { ventas = []; }
     }
   }
-  const terminos = terminosBusqueda(q).map((termino) => fold(termino));
-  let lista = ventas.filter((venta) => (!sector || !venta.esCotizacion) && terminos.every((termino) => venta.texto.includes(termino)));
+  const terminos = terminosBusqueda(q);
+  let lista = ventas.filter((venta) => (!sector || !venta.esCotizacion) && coincideBusqueda(venta.texto, terminos));
   if (sector === 'expedicion') {
     lista.forEach((venta) => {
       const estado = ESTADOS_DESPACHO[venta.estadoDespacho] ? venta.estadoDespacho : 'por-completar';
@@ -538,6 +742,40 @@ router.get('/ventas/:id/pdf', requireAlgunaSeccion(['ventas', 'ordenesVenta']), 
   }
 }));
 
+router.post('/ventas/:id/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
+  try {
+    const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
+    const telefono = usuario && (usuario.whatsappCanon || usuario.whatsapp);
+    if (!telefono) {
+      avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
+      return res.redirect(`/ventas/${id}`);
+    }
+    if (estadoSesion().estado !== 'conectado') {
+      avisar(req, 'error', 'El bot de WhatsApp no está conectado.');
+      return res.redirect(`/ventas/${id}`);
+    }
+    const orden = await OrdenVenta.findOne({ odooId: id }).select('numero').lean();
+    const { buffer, nombre } = await generarPdfCotizacion(id);
+    await enviarDocumento(telefono, buffer, nombre);
+    const numero = (orden && orden.numero) || String(id);
+    await enviarTexto(telefono, `Te mando el PDF de ${numero}.`);
+    await guardarMensajeBot({
+      clave: `web:${id}:${Date.now()}:enviado`,
+      telefonoCanon: usuario.whatsappCanon || telefono,
+      usuario,
+      direccion: 'enviado',
+      texto: `PDF de ${numero}`,
+      tokens: 0,
+    });
+    avisar(req, 'ok', 'Te mandé el PDF por WhatsApp.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo enviar el PDF por WhatsApp.'));
+  }
+  return res.redirect(`/ventas/${id}`);
+}));
+
 router.post('/ventas/:id/despachar', requireAlgunaSeccion(['stock']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   const volver = id ? `/ventas/${id}?desde=expedicion` : '/ventas?desde=expedicion';
@@ -689,7 +927,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
   const ids = [...new Set(orden.lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
   const [movimientos, locales, compras] = await Promise.all([
     resumenMovimientos(ids),
-    ProductoStock.find({ odooId: { $in: ids } }).select('odooId codigo nombre minReposicion existencia importacion fap stk rv opdf').lean(),
+    ProductoStock.find({ odooId: { $in: ids } }).select('odooId codigo nombre minReposicion existencia importacion fap stk rv opdf iva').lean(),
     comprasPorProducto(ids),
   ]);
   const localesPorId = new Map(locales.map((producto) => [producto.odooId, producto]));
@@ -708,7 +946,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     if (!porLinea.has(forzada.lineaId)) porLinea.set(forzada.lineaId, forzada);
   });
   const [copia, genericos, despieces] = await Promise.all([
-    OrdenVenta.findOne({ odooId: id }).select('equipo marcasLinea').lean(),
+    OrdenVenta.findOne({ odooId: id }).select('equipo marcasLinea proyectoId uno cambio via2 lineasUno').lean(),
     ProductoGenerico.find({}).select('productoId nombre').lean(),
     despiecesDeVenta(id, orden.lineas.filter((linea) => !linea.tipo)),
   ]);
@@ -719,7 +957,13 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     return idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(linea.producto));
   };
   orden.equipo = Boolean(copia && copia.equipo);
+  orden.uno = copia && copia.uno != null && Number.isFinite(Number(copia.uno)) ? Number(copia.uno) : null;
+  orden.cambio = copia && copia.cambio != null && Number.isFinite(Number(copia.cambio)) ? Number(copia.cambio) : null;
+  orden.via2 = Boolean(copia && copia.via2);
+  orden.proyecto = Boolean(copia && copia.proyectoId);
+  orden.proyectoId = copia && copia.proyectoId ? Number(copia.proyectoId) : null;
   const marcas = new Map(((copia && copia.marcasLinea) || []).map((marca) => [Number(marca.lineaId), marca]));
+  const unos = new Map(((copia && copia.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila]));
   orden.lineas.forEach((linea) => {
     const mov = movimientos.get(Number(linea.productoId)) || { vendidas: 0, ventas: [] };
     linea.comprometidas = mov.vendidas;
@@ -732,6 +976,15 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     const local = localesPorId.get(Number(linea.productoId));
     linea.minReposicion = !local || local.minReposicion == null ? null : local.minReposicion;
     linea.existencia = local ? Number(local.existencia) || 0 : null;
+    const guardada = unos.get(Number(linea.id));
+    linea.iva = guardada && guardada.iva != null && Number.isFinite(Number(guardada.iva))
+      ? Number(guardada.iva)
+      : (local && local.iva != null ? Number(local.iva) : 21);
+    linea.unoPorc = guardada && Number.isFinite(Number(guardada.unoPorc)) ? Number(guardada.unoPorc) : 100;
+    const subtotalLinea = Number(linea.subtotal) || 0;
+    linea.precio1 = Math.round(subtotalLinea * linea.unoPorc) / 100;
+    linea.imp = Math.round(linea.precio1 * linea.iva) / 100;
+    linea.precio2 = Math.round(subtotalLinea * (100 - linea.unoPorc)) / 100;
     const abierta = fabricacion.get(idProducto);
     linea.enFabricacion = idProducto ? (abierta ? abierta.total : 0) : null;
     linea.ofs = abierta ? abierta.ordenes : [];
@@ -775,16 +1028,71 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden.estadoDespacho = estadoDespacho;
     orden.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estadoDespacho];
   }
+  const dolar = !sector ? await cotizacionOficial() : null;
   res.render('venta', {
     title: orden.numero || 'Venta',
     seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
     orden,
+    dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     verPrecios: !sector,
     idsGenericos: [...idsGenericos],
     editarDespiece: sector === 'ingenieria',
     despachar: sector === 'expedicion',
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
+    desde: sector || '',
   });
+}));
+
+function volverVenta(id, req) {
+  const pedido = String((req.body && req.body.desde) || '');
+  const sector = sectorPedido(req.session.user, pedido);
+  return `/ventas/${id}${sector ? `?desde=${sector}` : ''}`;
+}
+
+router.post('/ventas/:id/proyecto', requireAlgunaSeccion(['ingenieria']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.redirect('/ventas');
+  const volver = volverVenta(id, req);
+  if (!veSeccion(req.session.user, 'ingenieria')) {
+    avisar(req, 'error', 'Solo Ingeniería puede crear el proyecto.');
+    return res.redirect(volver);
+  }
+  const local = await OrdenVenta.findOne({ odooId: id }).select('estado numero cliente clienteId titulo proyectoId').lean();
+  if (!local || local.estado !== 'sale') {
+    avisar(req, 'error', 'El proyecto se crea en una orden de venta aprobada.');
+    return res.redirect(volver);
+  }
+  if (local.proyectoId) return res.redirect(volver);
+  if (req.body.proyecto !== '1' && req.body.proyecto !== 'on') return res.redirect(volver);
+  try {
+    const nombre = nombreProyectoOrden(`OV-${local.numero || id}`, [local.cliente, local.titulo]);
+    const creado = await crearProyectoOrden({ nombre, clienteId: local.clienteId });
+    await OrdenVenta.updateOne({ odooId: id }, { $set: { proyecto: true, proyectoId: creado.id } });
+    avisar(req, creado.aviso ? 'error' : 'ok', creado.aviso ? `Se creó el proyecto. ${creado.aviso}` : 'Se creó el proyecto.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo crear el proyecto.'));
+  }
+  return res.redirect(volver);
+}));
+
+router.post('/ventas/:id/proyecto/borrar', requireAlgunaSeccion(['ingenieria', 'ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.redirect('/ventas');
+  const volver = volverVenta(id, req);
+  if (!req.session.user || req.session.user.nivel !== 'administrador') {
+    avisar(req, 'error', 'Solo un administrador puede eliminar el proyecto.');
+    return res.redirect(volver);
+  }
+  const local = await OrdenVenta.findOne({ odooId: id }).select('proyectoId').lean();
+  if (!local || !local.proyectoId) return res.redirect(volver);
+  try {
+    await eliminarProyectoOrden(local.proyectoId);
+    await OrdenVenta.updateOne({ odooId: id }, { $set: { proyecto: false, proyectoId: null } });
+    avisar(req, 'ok', 'Se eliminó el proyecto.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo eliminar el proyecto.'));
+  }
+  return res.redirect(volver);
 }));
 
 router.post('/ventas/:id/guardar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {

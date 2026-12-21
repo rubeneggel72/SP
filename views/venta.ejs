@@ -22,6 +22,9 @@
     <% if (!orden.consulta) { %>
     <a class="boton" href="/ventas/<%= orden.id %>/clonar">Clonar</a>
     <a class="boton" href="/ventas/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <form method="post" action="/ventas/<%= orden.id %>/whatsapp">
+      <button class="boton" type="submit">Enviarme por Whatsapp</button>
+    </form>
     <% } %>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/ventas/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar?')">
@@ -81,7 +84,12 @@
         <% } %>
       </span>
     </label>
-    <label class="busca">Cliente
+    <label class="busca">
+      <span class="etiqueta-lupa">Cliente
+        <a class="lupa-lista" href="/ventas/elegir-clientes?volver=<%= encodeURIComponent('/ventas/' + orden.id) %>" title="Ver clientes" aria-label="Ver clientes">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>
+      </span>
       <input type="text" name="cliente" value="<%= orden.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad" <%= orden.estado === 'sale' || !orden.editable ? 'readonly' : '' %>>
       <% if (orden.editable && orden.estado !== 'sale') { %>
         <input type="hidden" name="clienteId" value="">
@@ -117,75 +125,179 @@
     <label>Entrega
       <input type="date" name="entrega" value="<%= orden.entregaDia %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
     </label>
+    <%
+      const monedaActual = codigoMoneda(orden.moneda) === 'ARS' ? 'ARS' : 'USD';
+      const puedeMoneda = Boolean(orden.esCotizacion && orden.editable && !orden.consulta && orden.estado !== 'cancel');
+      let sumaUno = 0;
+      let sumaDos = 0;
+      let sumaIva = 0;
+      let sumaSubtotal = 0;
+      (orden.lineas || []).forEach(function (linea) {
+        if (!linea || linea.tipo) return;
+        const precio1 = Number(linea.precio1) || 0;
+        const precio2 = Number(linea.precio2) || 0;
+        sumaUno += precio1;
+        sumaDos += precio2;
+        sumaIva += Number(linea.imp) || 0;
+        sumaSubtotal += precio1 + precio2;
+      });
+      sumaUno = Math.round(sumaUno * 100) / 100;
+      sumaDos = Math.round(sumaDos * 100) / 100;
+      sumaIva = Math.round(sumaIva * 100) / 100;
+      sumaSubtotal = Math.round(sumaSubtotal * 100) / 100;
+      const cambioVista = orden.cambio != null ? Number(orden.cambio) : (typeof dolarVenta !== 'undefined' && dolarVenta != null ? Number(dolarVenta) : null);
+      const divisor = monedaActual === 'ARS' && cambioVista > 0 ? cambioVista : 1;
+      const unoValor = Math.round((sumaUno / divisor) * 100) / 100;
+      const dosValor = Math.round((sumaDos / divisor) * 100) / 100;
+      const ivaValor = Math.round((sumaIva / divisor) * 100) / 100;
+    %>
+    <div class="ficha-moneda ancho">
+      <label class="campo-moneda">Moneda
+        <% if (puedeMoneda) { %>
+          <select name="moneda" id="campo-moneda">
+            <option value="USD" <%= monedaActual === 'USD' ? 'selected' : '' %>>USD</option>
+            <option value="ARS" <%= monedaActual === 'ARS' ? 'selected' : '' %>>ARS</option>
+          </select>
+        <% } else { %>
+          <input type="text" id="campo-moneda" value="<%= monedaActual %>" readonly>
+        <% } %>
+      </label>
+      <% if (verPrecios) { %>
+      <label class="campo-cambio" id="campo-cambio-caja" <%= monedaActual === 'ARS' ? '' : 'hidden' %>>ARS/USD
+        <input type="text" name="cambio" id="campo-cambio" inputmode="decimal" value="<%= cambioVista == null ? '' : formatPrecio(cambioVista) %>" <%= puedeMoneda ? '' : 'readonly' %>>
+      </label>
+      <% } %>
+      <% if (orden.esCotizacion && verPrecios) { %>
+      <label>UNO <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
+        <input type="text" name="uno" id="campo-uno" inputmode="decimal" value="<%= formatPrecio(unoValor) %>" readonly>
+      </label>
+      <label>IVA <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
+        <input type="text" id="campo-iva" value="<%= formatPrecio(ivaValor) %>" readonly>
+      </label>
+      <label id="campo-dos-caja">DOS <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
+        <input type="text" id="campo-dos" value="<%= formatPrecio(dosValor) %>" readonly>
+      </label>
+      <% } %>
+      <% if (verPrecios) { %>
+      <label>Total <span class="moneda-resumen" data-moneda-resumen="total">(<%= monedaActual %>)</span>
+        <input type="text" id="campo-total" value="<%= formatPrecio(sumaSubtotal) %>" data-total="<%= sumaSubtotal %>" readonly>
+      </label>
+      <% } %>
+    </div>
+  </div>
+  <p id="forzar-aviso" class="estado" role="status"></p>
+  <div class="venta-marcas">
     <label class="check">Equipo
       <input type="checkbox" name="equipo" value="1" <%= orden.equipo ? 'checked' : '' %> <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
     </label>
-    <label>Moneda
-      <input type="text" value="<%= orden.moneda || '—' %>" readonly>
-    </label>
-    <% if (verPrecios) { %>
-    <label>Total
-      <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>
+    <% if (orden.estado === 'sale' && (nav.ingenieria || orden.proyectoId)) { %>
+    <label class="check">Proyecto
+      <% if (orden.proyectoId) { %>
+        <input type="checkbox" checked disabled aria-label="Proyecto">
+        <a href="/proyectos/<%= orden.proyectoId %>">Ver proyecto</a>
+        <% if (currentUser && currentUser.nivel === 'administrador') { %>
+          <button class="venta-proyecto-borrar" type="submit" form="form-proyecto-borrar">Eliminar proyecto</button>
+        <% } %>
+      <% } else { %>
+        <input type="checkbox" name="proyecto" value="1" form="form-proyecto" onchange="this.form.submit()" aria-label="Crear proyecto">
+      <% } %>
     </label>
     <% } %>
   </div>
-  <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="tabla-wrap compra-lineas">
-    <% const colsLinea = (verPrecios ? 16 : 13) + (despachar ? 2 : 0); %>
-    <table class="datos lineas-venta<%= despachar ? ' con-despacho' : '' %>">
+    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : 0); %>
+    <% const colsOcultas = colsLinea - 6; %>
+    <table class="datos lineas-venta<%= despachar ? ' con-despacho' : '' %>" data-cols="<%= colsLinea %>" data-cols-ocultas="<%= colsOcultas %>">
       <colgroup>
         <% if (despachar) { %>
-        <col style="width:16%">
-        <col style="width:21%">
+        <col style="width:32%">
         <col style="width:6%">
-        <col style="width:5%">
-        <col style="width:5%">
-        <col style="width:6%">
-        <col style="width:6%">
-        <col style="width:5%">
-        <col style="width:5%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:6%">
+        <col class="col-cantidades" style="width:6%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:5%">
         <col style="width:4%">
         <col style="width:4%">
         <col style="width:4%">
         <col style="width:6%">
         <col style="width:6%">
-        <col style="width:1%">
+        <col style="width:6%">
         <% } else { %>
-        <col style="width:10%">
-        <col style="width:12%">
+        <col style="width:<%= verPrecios ? 16 : 38 %>%">
         <col style="width:5%">
-        <col style="width:5%">
-        <col style="width:5%">
-        <col style="width:6%">
-        <col style="width:6%">
-        <col style="width:5%">
-        <col style="width:5%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:6%">
+        <col class="col-cantidades" style="width:6%">
+        <col class="col-cantidades" style="width:5%">
+        <col class="col-cantidades" style="width:5%">
         <% if (verPrecios) { %>
         <col style="width:6%">
+        <col style="width:4%">
         <col style="width:5%">
-        <col style="width:7%">
+        <col class="col-via2" style="width:4%">
+        <col style="width:6%">
+        <col style="width:5%">
+        <col class="col-via2" style="width:6%">
+        <col style="width:6%">
         <% } %>
         <col style="width:4%">
         <col style="width:4%">
         <col style="width:4%">
-        <col style="width:11%">
+        <col style="width:13%">
         <% } %>
       </colgroup>
       <thead>
+        <tr class="fila-mostrar-cantidades">
+          <th colspan="<%= colsOcultas %>" data-colspan-linea>
+            <span class="mostrar-cantidades-check">
+              CANT
+              <input type="checkbox" id="mostrar-cantidades" aria-label="CANT">
+            </span>
+            <% if (verPrecios) { %>
+              <%
+                const hayPrecio2 = (orden.lineas || []).some(function (linea) {
+                  return linea && !linea.tipo && Math.abs(Number(linea.precio2) || 0) > 0.0001;
+                });
+                const puedeVia2 = Boolean(orden.esCotizacion && orden.editable && !orden.consulta && (orden.estado === 'draft' || orden.estado === 'sent'));
+                const via2Activa = puedeVia2 ? (Boolean(orden.via2) || hayPrecio2) : Boolean(orden.via2);
+              %>
+              <span class="mostrar-cantidades-check">
+                VIA 2
+                <input type="hidden" name="via2" id="via2-valor" value="<%= via2Activa ? '1' : '0' %>">
+                <input type="checkbox" id="via2" aria-label="VIA 2" <%= via2Activa ? 'checked' : '' %> <%= puedeVia2 ? '' : 'disabled' %>>
+              </span>
+            <% } %>
+          </th>
+        </tr>
         <tr>
-          <th>Producto</th>
-          <th>Descripción</th>
+          <th>
+            <span class="etiqueta-lupa">Producto
+              <% if (orden.puedeAgregar) { %>
+                <a class="lupa-lista" href="/ventas/elegir-productos?volver=<%= encodeURIComponent('/ventas/' + orden.id) %>" title="Ver productos" aria-label="Ver productos">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </a>
+              <% } %>
+            </span>
+          </th>
           <th class="num" title="Cantidad">Cant</th>
-          <th class="num" title="Existencia">exist.</th>
-          <th class="num" title="Comprometidas">Compr</th>
-          <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprob</th>
-          <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">OC Aprob.</th>
-          <th class="num" title="Cantidad en órdenes de manufactura que no están completadas">OFabr</th>
-          <th class="num" title="Cantidad mínima para reposición">C.Min</th>
+          <th class="num col-cantidades" title="Existencia">exist.</th>
+          <th class="num col-cantidades" title="Comprometidas">Compr</th>
+          <th class="num col-cantidades" title="Cantidad en órdenes de compra no aprobadas">OC no aprob</th>
+          <th class="num col-cantidades" title="Cantidad en órdenes de compra aprobadas y no recibidas">OC Aprob.</th>
+          <th class="num col-cantidades" title="Cantidad en órdenes de manufactura que no están completadas">OFabr</th>
+          <th class="num col-cantidades" title="Cantidad mínima para reposición">C.Min</th>
           <% if (verPrecios) { %>
-          <th class="num">Precio USD</th>
+          <th class="num">Precio u. USD</th>
+          <th class="num">IVA</th>
           <th class="num" title="Porcentaje de descuento que se aplica al precio al imprimir">Descuento %</th>
-          <th class="num">Subtotal USD</th>
+          <th class="num col-via2">UNO %</th>
+          <th class="num">Precio 1 USD</th>
+          <th class="num">Imp USD</th>
+          <th class="num col-via2">Precio 2 USD</th>
+          <th class="num">Subtotal</th>
           <% } %>
           <th class="marca-venta" title="Fabricación a pedido">FAP</th>
           <th class="marca-venta" title="Stock">STK</th>
@@ -199,16 +311,18 @@
       </thead>
       <tbody>
         <% if (!orden.lineas.length) { %>
-          <tr><td colspan="<%= colsLinea %>" class="vacio">Esta venta no tiene líneas.</td></tr>
+          <tr><td colspan="<%= colsOcultas %>" data-colspan-linea class="vacio">Esta venta no tiene líneas.</td></tr>
         <% } %>
         <% orden.lineas.forEach(function (linea) { %>
           <% if (linea.tipo) { %>
             <tr>
-              <td colspan="<%= colsLinea %>">
+              <td colspan="<%= colsOcultas %>" data-colspan-linea>
                 <input type="hidden" name="lineaId" value="<%= linea.id %>">
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
                 <input type="hidden" name="descuento" value="">
+                <input type="hidden" name="unoPorc" value="">
+                <input type="hidden" name="ivaLinea" value="">
                 <input class="linea-nota" type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>>
               </td>
             </tr>
@@ -222,17 +336,16 @@
                   <strong><%= linea.producto || '—' %></strong>
                 <% } %>
               </td>
-              <td><input type="text" name="detalle" value="<%= linea.detalle %>" placeholder="<%= linea.generico ? 'Descripción' : '' %>" <%= orden.editable ? '' : 'readonly' %> <%= linea.generico ? 'aria-label="Descripción del producto genérico"' : '' %>></td>
-              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %> <%= despachar ? 'title="La cantidad sale de la orden."' : '' %>></td>
-              <td class="num"><%= linea.generico || linea.existencia == null ? '—' : formatCantidad(linea.existencia) %></td>
-              <td class="num">
+              <td class="num"><input class="linea-num linea-cant" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %> <%= despachar ? 'title="La cantidad sale de la orden."' : '' %>></td>
+              <td class="num col-cantidades"><%= linea.generico || linea.existencia == null ? '—' : formatCantidad(linea.existencia) %></td>
+              <td class="num col-cantidades">
                 <% if (linea.generico) { %>—<% } else if (linea.ventas && linea.ventas.length) { %>
                   <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= linea.producto %>" data-filas="<%= JSON.stringify(linea.ventas) %>"><%= formatCantidad(linea.comprometidas) %></button>
                 <% } else { %>
                   <%= formatCantidad(linea.comprometidas || 0) %>
                 <% } %>
               </td>
-              <td class="num">
+              <td class="num col-cantidades">
                 <% if (linea.generico) { %>—<% } else { %>
                 <div class="componente-cant">
                   <%= formatCantidad(linea.sinAprobar || 0) %>
@@ -246,7 +359,7 @@
                 </div>
                 <% } %>
               </td>
-              <td class="num">
+              <td class="num col-cantidades">
                 <% if (linea.generico) { %>—<% } else { %>
                 <div class="componente-cant">
                   <%= formatCantidad(linea.aprobadaSinRecibir || 0) %>
@@ -260,7 +373,7 @@
                 </div>
                 <% } %>
               </td>
-              <td class="num">
+              <td class="num col-cantidades">
                 <% if (linea.generico) { %>
                   <button type="button" class="ojo-despiece" aria-expanded="false" aria-label="Ver productos de <%= linea.producto %>" title="Ver productos">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5c5.5 0 9.6 4.2 10.8 6.1a1.7 1.7 0 0 1 0 1.8C21.6 14.8 17.5 19 12 19S2.4 14.8 1.2 12.9a1.7 1.7 0 0 1 0-1.8C2.4 9.2 6.5 5 12 5zm0 2C7.8 7 4.5 10.2 3.3 12 4.5 13.8 7.8 17 12 17s7.5-3.2 8.7-5C19.5 10.2 16.2 7 12 7zm0 2.2A2.8 2.8 0 1 1 12 15a2.8 2.8 0 0 1 0-5.6z"/></svg>
@@ -278,11 +391,27 @@
                 </div>
                 <% } %>
               </td>
-              <td class="num"><%= linea.generico || linea.minReposicion == null ? '—' : formatCantidad(linea.minReposicion) %></td>
+              <td class="num col-cantidades"><%= linea.generico || linea.minReposicion == null ? '—' : formatCantidad(linea.minReposicion) %></td>
               <% if (verPrecios) { %>
-              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
-              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="descuento" value="<%= linea.descuentoTexto %>" placeholder="0" aria-label="Descuento" title="Porcentaje" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
-              <td class="num"><%= formatPrecio(linea.subtotal) %></td>
+              <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
+              <td class="num linea-iva">
+                <% if (orden.editable) { %>
+                  <select class="linea-iva-valor" name="ivaLinea" aria-label="IVA">
+                    <% IVA_OPCIONES.forEach(function (opcion) { %>
+                      <option value="<%= opcion %>" <%= Number(linea.iva == null ? 21 : linea.iva) === opcion ? 'selected' : '' %>><%= formatIva(opcion) %>%</option>
+                    <% }) %>
+                  </select>
+                <% } else { %>
+                  <input type="hidden" name="ivaLinea" value="<%= linea.iva == null ? 21 : linea.iva %>">
+                  <span class="linea-iva-valor" data-iva="<%= linea.iva == null ? 21 : linea.iva %>"><%= formatIva(linea.iva) %>%</span>
+                <% } %>
+              </td>
+              <td class="num"><input class="linea-num linea-descuento" type="text" inputmode="decimal" name="descuento" value="<%= linea.descuentoTexto %>" placeholder="0" aria-label="Descuento" title="Porcentaje" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
+              <td class="num col-via2"><input class="linea-num linea-uno" type="text" inputmode="decimal" name="unoPorc" value="<%= String(linea.unoPorc == null ? 100 : linea.unoPorc).replace('.', ',') %>" aria-label="UNO %" <%= orden.editable ? '' : 'readonly' %>></td>
+              <td class="num linea-precio1"><%= formatPrecio(linea.precio1) %></td>
+              <td class="num linea-imp"><%= formatPrecio(linea.imp) %></td>
+              <td class="num linea-precio2 col-via2"><%= formatPrecio(linea.precio2) %></td>
+              <td class="num linea-subtotal"><%= formatPrecio((Number(linea.precio1) || 0) + (Number(linea.precio2) || 0)) %></td>
               <% } %>
               <td class="marca-venta">
                 <input type="hidden" class="marca-valor" data-marca="fap" name="marcaFap-<%= linea.id %>" value="<%= linea.marcaFap ? '1' : '0' %>">
@@ -318,9 +447,14 @@
               </td>
               <% } %>
             </tr>
+            <tr class="fila-detalle">
+              <td colspan="<%= colsOcultas %>" data-colspan-linea>
+                <textarea name="detalle" rows="2" placeholder="Descripción" aria-label="Descripción de <%= linea.producto || 'la línea' %>" <%= orden.editable ? '' : 'readonly' %>><%= linea.detalle %></textarea>
+              </td>
+            </tr>
             <% if (linea.generico) { %>
               <tr class="fila-despiece" hidden>
-                <td colspan="<%= colsLinea %>">
+                <td colspan="<%= colsOcultas %>" data-colspan-linea>
                   <% if (editarDespiece) { %>
                     <label class="busca agregar-parte">Agregar producto
                       <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
@@ -402,23 +536,36 @@
                 <input type="hidden" name="nuevoProductoId" value="">
               </div>
             </td>
-            <td>
-              <input type="text" name="nuevoDetalle" placeholder="Descripción" aria-label="Descripción del producto genérico" data-genericos="<%= (idsGenericos || []).join(',') %>" hidden disabled>
+            <td class="num"><input class="linea-num linea-cant" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
+            <td class="col-cantidades"></td>
+            <td class="col-cantidades"></td>
+            <td class="col-cantidades"></td>
+            <td class="col-cantidades"></td>
+            <td class="col-cantidades"></td>
+            <td class="col-cantidades"></td>
+            <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
+            <td class="num linea-iva">
+              <select class="linea-iva-valor" name="nuevoIva" aria-label="IVA del producto nuevo">
+                <% IVA_OPCIONES.forEach(function (opcion) { %>
+                  <option value="<%= opcion %>" <%= opcion === 21 ? 'selected' : '' %>><%= formatIva(opcion) %>%</option>
+                <% }) %>
+              </select>
             </td>
-            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
+            <td class="num"><input class="linea-num linea-descuento" type="text" inputmode="decimal" name="nuevoDescuento" placeholder="0" aria-label="Descuento del producto nuevo"></td>
+            <td class="num col-via2"><input class="linea-num linea-uno" type="text" inputmode="decimal" name="nuevoUnoPorc" value="100" aria-label="UNO % del producto nuevo"></td>
+            <td class="num linea-precio1">0,00</td>
+            <td class="num linea-imp">0,00</td>
+            <td class="num linea-precio2 col-via2">0,00</td>
+            <td class="num linea-subtotal">0,00</td>
             <td></td>
             <td></td>
             <td></td>
             <td></td>
-            <td></td>
-            <td></td>
-            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
-            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoDescuento" placeholder="0" aria-label="Descuento del producto nuevo"></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td></td>
+          </tr>
+          <tr class="fila-detalle" hidden>
+            <td colspan="<%= colsOcultas %>" data-colspan-linea>
+              <textarea name="nuevoDetalle" rows="2" placeholder="Descripción" aria-label="Descripción del producto genérico" data-genericos="<%= (idsGenericos || []).join(',') %>" hidden disabled></textarea>
+            </td>
           </tr>
         <% } %>
       </tbody>
@@ -428,6 +575,16 @@
     <button class="primario" type="submit">Guardar</button>
   <% } %>
 </form>
+<% if (orden.estado === 'sale' && nav.ingenieria && !orden.proyectoId) { %>
+<form id="form-proyecto" method="post" action="/ventas/<%= orden.id %>/proyecto">
+  <% if (desde === 'ingenieria') { %><input type="hidden" name="desde" value="ingenieria"><% } %>
+</form>
+<% } %>
+<% if (orden.estado === 'sale' && orden.proyectoId && currentUser && currentUser.nivel === 'administrador') { %>
+<form id="form-proyecto-borrar" method="post" action="/ventas/<%= orden.id %>/proyecto/borrar" onsubmit="return confirm('¿Eliminar el proyecto? También se borra de Proyectos.')">
+  <% if (desde === 'ingenieria') { %><input type="hidden" name="desde" value="ingenieria"><% } %>
+</form>
+<% } %>
 <% if (despachar) { %>
   <% orden.lineas.forEach(function (linea) { %>
     <% if (!linea.tipo && linea.productoId && linea.pendiente > 0) { %>
@@ -473,11 +630,13 @@
 <script>
 (function () {
   const idNuevo = document.querySelector('input[name="nuevoProductoId"]');
-  const desc = document.querySelector('input[name="nuevoDetalle"]');
-  if (!idNuevo || !desc) return;
+  const desc = document.querySelector('textarea[name="nuevoDetalle"]');
+  const filaDesc = desc && desc.closest('tr');
+  if (!idNuevo || !desc || !filaDesc) return;
   const genericos = new Set(String(desc.dataset.genericos || '').split(',').filter(Boolean).map(Number));
   const sync = () => {
     const es = genericos.has(Number(idNuevo.value));
+    filaDesc.hidden = !es;
     desc.hidden = !es;
     desc.disabled = !es;
     if (!es) desc.value = '';
@@ -493,7 +652,8 @@
 document.querySelectorAll('.ojo-despiece').forEach((boton) => {
   boton.addEventListener('click', () => {
     const fila = boton.closest('tr');
-    const detalle = fila && fila.nextElementSibling;
+    let detalle = fila && fila.nextElementSibling;
+    if (detalle && detalle.classList.contains('fila-detalle')) detalle = detalle.nextElementSibling;
     if (!detalle || !detalle.classList.contains('fila-despiece')) return;
     const abrir = detalle.hidden;
     detalle.hidden = !abrir;
@@ -858,7 +1018,334 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
 });
 </script>
 <% } %>
-<script src="/js/proveedores.js?v=2"></script>
+<% if (verPrecios) { %>
+<script>
+(function () {
+  const moneda = document.getElementById('campo-moneda');
+  const cambioCaja = document.getElementById('campo-cambio-caja');
+  const cambio = document.getElementById('campo-cambio');
+  const uno = document.getElementById('campo-uno');
+  const iva = document.getElementById('campo-iva');
+  const dos = document.getElementById('campo-dos');
+  const totalCampo = document.getElementById('campo-total');
+  if (!totalCampo) return;
+  function leer(valor) {
+    let limpio = String(valor || '').trim().replace(/\s/g, '').replace(/^\$/, '');
+    if (!limpio) return null;
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    return Number.isFinite(n) ? n : null;
+  }
+  function plata(n) {
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function monedaActual() {
+    return String(moneda && moneda.value || '').trim().toUpperCase() === 'ARS' ? 'ARS' : 'USD';
+  }
+  function dolarNavbar() {
+    const nav = document.getElementById('nav-dolar-venta');
+    return leer(nav && nav.textContent);
+  }
+  function mostrarCambio() {
+    if (!cambioCaja) return;
+    const enPesos = monedaActual() === 'ARS';
+    cambioCaja.hidden = !enPesos;
+    if (enPesos && cambio && !String(cambio.value || '').trim()) {
+      const nav = dolarNavbar();
+      if (nav != null) cambio.value = plata(nav);
+    }
+  }
+  function pintarEtiquetas() {
+    const totalMoneda = monedaActual();
+    document.querySelectorAll('[data-moneda-resumen]').forEach((etiqueta) => {
+      const codigo = etiqueta.dataset.monedaResumen === 'total' ? totalMoneda : 'USD';
+      etiqueta.textContent = '(' + codigo + ')';
+    });
+  }
+  function convertido(valor) {
+    if (monedaActual() !== 'ARS') return valor;
+    const tasa = leer(cambio && cambio.value);
+    if (!(tasa > 0)) return null;
+    return Math.round((valor / tasa) * 100) / 100;
+  }
+  function pintar(sumas) {
+    const unoValor = convertido(sumas.uno);
+    const dosValor = convertido(sumas.dos);
+    const ivaValor = convertido(sumas.iva);
+    if (uno) uno.value = unoValor == null ? '—' : plata(unoValor);
+    if (dos) dos.value = dosValor == null ? '—' : plata(dosValor);
+    if (iva) iva.value = ivaValor == null ? '—' : plata(ivaValor);
+    totalCampo.dataset.total = String(sumas.total);
+    totalCampo.value = plata(sumas.total);
+    pintarEtiquetas();
+  }
+  function regenerar() {
+    mostrarCambio();
+    pintar(sumasIniciales());
+    if (monedaActual() === 'ARS' && cambio && !String(cambio.value || '').trim()) {
+      fetch('/dolar')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          const tasa = data && leer(data.venta);
+          if (!(tasa > 0) || String(cambio.value || '').trim()) return;
+          cambio.value = plata(tasa);
+          pintar(sumasIniciales());
+        })
+        .catch(() => {});
+    }
+  }
+  function sumasIniciales() {
+    let unoSuma = 0;
+    let dosSuma = 0;
+    let ivaSuma = 0;
+    let total = 0;
+    document.querySelectorAll('table.lineas-venta tbody tr').forEach((fila) => {
+      if (!fila.querySelector('.linea-precio1') || fila.querySelector('[name="nuevoProductoId"]')) return;
+      const p1 = leer(fila.querySelector('.linea-precio1').textContent) || 0;
+      const p2 = leer(fila.querySelector('.linea-precio2').textContent) || 0;
+      const imp = leer((fila.querySelector('.linea-imp') || {}).textContent) || 0;
+      unoSuma += p1;
+      dosSuma += p2;
+      ivaSuma += imp;
+      total += p1 + p2;
+    });
+    return {
+      uno: Math.round(unoSuma * 100) / 100,
+      dos: Math.round(dosSuma * 100) / 100,
+      iva: Math.round(ivaSuma * 100) / 100,
+      total: Math.round(total * 100) / 100,
+    };
+  }
+  regenerar();
+  if (moneda) {
+    moneda.addEventListener('change', regenerar);
+    moneda.addEventListener('input', regenerar);
+  }
+  if (cambio) {
+    const recalcularCambio = () => pintar(sumasIniciales());
+    cambio.addEventListener('input', recalcularCambio);
+    cambio.addEventListener('change', recalcularCambio);
+    cambio.addEventListener('blur', () => {
+      const tasa = leer(cambio.value);
+      if (tasa > 0) cambio.value = plata(tasa);
+      recalcularCambio();
+    });
+  }
+  document.addEventListener('sputnik-total', (evento) => {
+    const detalle = evento.detail;
+    if (detalle && typeof detalle === 'object') pintar(detalle);
+    else pintar(sumasIniciales());
+  });
+})();
+</script>
+<% } %>
+<% if (verPrecios) { %>
+<script>
+(function () {
+  function leer(valor) {
+    let limpio = String(valor || '').trim().replace(/\s/g, '');
+    if (!limpio) return 0;
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function plata(n) {
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function ivaDeFila(fila) {
+    const campo = fila.querySelector('.linea-iva-valor');
+    if (!campo) return 21;
+    if (campo.tagName === 'SELECT') return leer(campo.value);
+    return leer(campo.dataset.iva);
+  }
+  function actualizar(fila) {
+    const cant = fila.querySelector('.linea-cant');
+    const precio = fila.querySelector('.linea-precio');
+    const descuento = fila.querySelector('.linea-descuento');
+    const uno = fila.querySelector('.linea-uno');
+    const precio1 = fila.querySelector('.linea-precio1');
+    const imp = fila.querySelector('.linea-imp');
+    const precio2 = fila.querySelector('.linea-precio2');
+    const subtotalLinea = fila.querySelector('.linea-subtotal');
+    if (!cant || !precio || !descuento || !uno || !precio1 || !imp || !precio2 || !subtotalLinea) return null;
+    const bruto = leer(cant.value) * leer(precio.value);
+    const desc = leer(descuento.value);
+    const subtotal = Math.round(bruto * (1 - desc / 100) * 100) / 100;
+    const porc = leer(uno.value);
+    const p1 = Math.round(subtotal * porc) / 100;
+    const impuesto = Math.round(p1 * ivaDeFila(fila)) / 100;
+    const p2 = Math.round(subtotal * (100 - porc)) / 100;
+    precio1.textContent = plata(p1);
+    imp.textContent = plata(impuesto);
+    precio2.textContent = plata(p2);
+    subtotalLinea.textContent = plata(Math.round((p1 + p2) * 100) / 100);
+    return { p1, impuesto, p2 };
+  }
+  function totalCotizado() {
+    let uno = 0;
+    let dos = 0;
+    let iva = 0;
+    let total = 0;
+    document.querySelectorAll('table.lineas-venta tbody tr').forEach((fila) => {
+      if (!fila.querySelector('.linea-precio1') || fila.querySelector('[name="nuevoProductoId"]')) return;
+      const p1 = leer(fila.querySelector('.linea-precio1').textContent);
+      const p2 = leer(fila.querySelector('.linea-precio2').textContent);
+      const imp = leer((fila.querySelector('.linea-imp') || {}).textContent);
+      uno += p1;
+      dos += p2;
+      iva += imp;
+      total += p1 + p2;
+    });
+    return {
+      uno: Math.round(uno * 100) / 100,
+      dos: Math.round(dos * 100) / 100,
+      iva: Math.round(iva * 100) / 100,
+      total: Math.round(total * 100) / 100,
+    };
+  }
+  function recalcular(fila) {
+    actualizar(fila);
+    if (fila.querySelector('[name="nuevoProductoId"]')) return;
+    document.dispatchEvent(new CustomEvent('sputnik-total', { detail: totalCotizado() }));
+  }
+  function filasProducto() {
+    return Array.from(document.querySelectorAll('table.lineas-venta tbody tr')).filter((fila) => fila.querySelector('.linea-cant'));
+  }
+  function camposFila(fila) {
+    return Array.from(fila.querySelectorAll('.linea-cant, .linea-precio, select.linea-iva-valor, .linea-descuento, .linea-uno'));
+  }
+  function mismoCampo(fila, campo) {
+    if (!fila || !campo) return null;
+    if (campo.classList.contains('linea-cant')) return fila.querySelector('.linea-cant');
+    if (campo.classList.contains('linea-precio')) return fila.querySelector('.linea-precio');
+    if (campo.classList.contains('linea-descuento')) return fila.querySelector('.linea-descuento');
+    if (campo.classList.contains('linea-uno')) return fila.querySelector('.linea-uno');
+    if (campo.tagName === 'SELECT') return fila.querySelector('select.linea-iva-valor');
+    return null;
+  }
+  function enfocar(campo) {
+    if (!campo || campo.disabled) return;
+    campo.focus();
+    if (typeof campo.select === 'function' && campo.tagName !== 'SELECT') campo.select();
+  }
+  function enBorde(campo, paso) {
+    if (campo.tagName === 'SELECT' || campo.selectionStart == null) return true;
+    if (campo.selectionStart !== campo.selectionEnd) return true;
+    if (paso < 0) return campo.selectionStart === 0;
+    return campo.selectionEnd === String(campo.value || '').length;
+  }
+  function mover(campo, filaPaso, campoPaso) {
+    const fila = campo.closest('tr');
+    if (filaPaso) {
+      const filas = filasProducto();
+      const destino = mismoCampo(filas[filas.indexOf(fila) + filaPaso], campo);
+      if (destino) enfocar(destino);
+      return;
+    }
+    const campos = camposFila(fila);
+    const destino = campos[campos.indexOf(campo) + campoPaso];
+    if (destino) enfocar(destino);
+  }
+  document.querySelectorAll('table.lineas-venta tbody tr').forEach((fila) => {
+    if (!fila.querySelector('.linea-uno')) return;
+    fila.addEventListener('change', () => recalcular(fila));
+    fila.addEventListener('focusout', (evento) => {
+      if (evento.target && evento.target.matches('input, select')) recalcular(fila);
+    });
+    camposFila(fila).forEach((campo) => {
+      campo.addEventListener('keydown', (evento) => {
+        if (evento.key === 'Enter' || evento.key === 'ArrowDown') {
+          evento.preventDefault();
+          recalcular(fila);
+          mover(campo, 1, 0);
+        } else if (evento.key === 'ArrowUp') {
+          evento.preventDefault();
+          mover(campo, -1, 0);
+        } else if (evento.key === 'ArrowLeft' && enBorde(campo, -1)) {
+          evento.preventDefault();
+          mover(campo, 0, -1);
+        } else if (evento.key === 'ArrowRight' && enBorde(campo, 1)) {
+          evento.preventDefault();
+          mover(campo, 0, 1);
+        }
+      });
+    });
+  });
+  const idNuevo = document.querySelector('input[name="nuevoProductoId"]');
+  if (idNuevo) {
+    idNuevo.addEventListener('change', () => {
+      const fila = idNuevo.closest('tr');
+      const iva = fila && fila.querySelector('select[name="nuevoIva"]');
+      if (!iva || !idNuevo.value) return;
+      fetch('/ventas/producto-iva?id=' + encodeURIComponent(idNuevo.value))
+        .then((res) => (res.ok ? res.json() : null))
+        .then((datos) => {
+          if (!datos || datos.iva == null) return;
+          iva.value = String(datos.iva);
+          recalcular(fila);
+        })
+        .catch(() => {});
+    });
+  }
+})();
+</script>
+<% } %>
+<script>
+(function () {
+  const tabla = document.querySelector('table.lineas-venta');
+  const check = document.getElementById('mostrar-cantidades');
+  const via2 = document.getElementById('via2');
+  const via2Valor = document.getElementById('via2-valor');
+  const dosCaja = document.getElementById('campo-dos-caja');
+  if (!tabla || !check) return;
+  function leerPrecio(texto) {
+    let limpio = String(texto || '').trim().replace(/\s/g, '');
+    if (!limpio) return 0;
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function hayPrecio2() {
+    return Array.from(tabla.querySelectorAll('.linea-precio2')).some((celda) => Math.abs(leerPrecio(celda.textContent)) > 0.0001);
+  }
+  const via2Fijo = Boolean(via2 && via2.disabled);
+  function aplicarVia2() {
+    if (!via2) return;
+    if (!via2Fijo && hayPrecio2()) via2.checked = true;
+    tabla.classList.toggle('mostrar-via2', via2.checked);
+    if (via2Valor) via2Valor.value = via2.checked ? '1' : '0';
+    if (dosCaja) dosCaja.hidden = !via2.checked;
+  }
+  function aplicar() {
+    tabla.classList.toggle('mostrar-cantidades', check.checked);
+    aplicarVia2();
+    let columnas = Number(check.checked ? tabla.dataset.cols : tabla.dataset.colsOcultas);
+    if (via2 && !via2.checked) columnas -= 2;
+    tabla.querySelectorAll('[data-colspan-linea]').forEach((celda) => {
+      celda.colSpan = columnas;
+    });
+  }
+  check.addEventListener('change', aplicar);
+  if (via2) {
+    via2.addEventListener('change', () => {
+      if (via2Fijo) {
+        via2.checked = via2Valor ? via2Valor.value === '1' : via2.checked;
+        aplicar();
+        return;
+      }
+      if (!via2.checked && hayPrecio2()) via2.checked = true;
+      aplicar();
+    });
+  }
+  document.addEventListener('sputnik-total', aplicarVia2);
+  aplicar();
+})();
+</script>
+<script src="/js/elegir-lista.js?v=2"></script>
+<script src="/js/proveedores.js?v=3"></script>
 <script src="/js/empresa.js?v=1"></script>
 <script src="/js/actividad.js?v=8"></script>
 <%- include('partials/footer') %>

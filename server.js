@@ -6,7 +6,7 @@ const MongoStore = require('connect-mongo');
 const { connectDB } = require('./src/db');
 const { attachUser, refrescarPerfil, inicioDe } = require('./src/middleware/auth');
 const { cargarNotificaciones } = require('./src/middleware/notificaciones');
-const { formatPrecio, formatFecha, formatDia, formatCantidad } = require('./src/lib/format');
+const { formatPrecio, formatFecha, formatDia, formatCantidad, formatIva, IVA_OPCIONES, codigoMoneda } = require('./src/lib/format');
 const { ROLES, etiquetaNivel } = require('./src/lib/roles');
 const { textoNotificacion } = require('./src/lib/notificar');
 const authRoutes = require('./src/routes/auth');
@@ -28,6 +28,8 @@ const ventaRoutes = require('./src/routes/ventas');
 const contabilidadRoutes = require('./src/routes/contabilidad');
 const seccionRoutes = require('./src/routes/secciones');
 const adminRoutes = require('./src/routes/admin');
+const botWhatsappRoutes = require('./src/routes/botWhatsapp');
+const { iniciarSesionWhatsapp } = require('./src/lib/botWhatsappSesion');
 const notificacionRoutes = require('./src/routes/notificaciones');
 const chatRoutes = require('./src/routes/chat');
 const { vigilarComprasKm } = require('./src/lib/comprasKm');
@@ -49,6 +51,9 @@ app.disable('x-powered-by');
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
 app.locals.formatPrecio = formatPrecio;
+app.locals.formatIva = formatIva;
+app.locals.IVA_OPCIONES = IVA_OPCIONES;
+app.locals.codigoMoneda = codigoMoneda;
 app.locals.formatDia = formatDia;
 app.locals.formatFecha = formatFecha;
 app.locals.formatCantidad = formatCantidad;
@@ -57,7 +62,10 @@ app.locals.etiquetaNivel = etiquetaNivel;
 app.locals.textoNotificacion = textoNotificacion;
 
 app.use(express.urlencoded({ extended: true }));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({
+  limit: '2mb',
+  verify: (req, res, buf) => { req.rawBody = buf; },
+}));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -84,6 +92,7 @@ app.use(cargarNotificaciones);
 app.use('/api', apiRoutes);
 app.use(capturaRoutes);
 app.use(authRoutes);
+app.use(botWhatsappRoutes);
 app.use(userRoutes);
 app.use(productRoutes);
 app.use(stockRoutes);
@@ -155,6 +164,9 @@ connectDB(MONGO_URI)
     app.listen(PORT, () => {
       console.log(`Sputnik listo en http://localhost:${PORT}`);
       vigilarComprasKm();
+      iniciarSesionWhatsapp().catch(() => {
+        console.error('No se pudo retomar la sesión de WhatsApp.');
+      });
     });
   })
   .catch((err) => {
