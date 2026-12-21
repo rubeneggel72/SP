@@ -9,9 +9,9 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=308">
-  <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
-  <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
+  <link rel="stylesheet" href="/css/app.css?v=313">
+  <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
+  <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
 <body class="<%= simple ? 'simple' : '' %><%= typeof claseCuerpo !== 'undefined' && claseCuerpo ? ' ' + claseCuerpo : '' %>">
   <header class="top">
@@ -64,12 +64,13 @@
         <% } %>
         <% if (nav.stock) { %>
         <div class="menu">
-          <a class="<%= seccion === 'stock' || seccion === 'expedicion' || seccion === 'entregas' || seccion === 'expedicion-odoo' ? 'activo' : '' %>" href="/stock" target="_blank" rel="noopener">Stock</a>
+          <a class="<%= seccion === 'stock' || seccion === 'stock-reponer' || seccion === 'expedicion' || seccion === 'entregas' || seccion === 'expedicion-odoo' ? 'activo' : '' %>" href="/stock">Stock</a>
           <div class="submenu">
             <a href="/stock/productos">Productos</a>
+            <a class="<%= seccion === 'stock-reponer' ? 'activo' : '' %>" href="/stock/reponer">Stock a Reponer</a>
             <a href="/stock/recepciones">Recepciones</a>
             <div class="anido">
-              <a class="sin-destino<%= seccion === 'expedicion' || seccion === 'entregas' ? ' activo' : '' %>" href="/expedicion">Expedición</a>
+              <a class="sin-destino<%= seccion === 'expedicion' || seccion === 'entregas' ? ' activo' : '' %>" href="/expedicion">Órdenes de entrega</a>
               <div class="submenu">
                 <a class="<%= seccion === 'entregas' ? 'activo' : '' %>" href="/entregas">Entregas</a>
               </div>

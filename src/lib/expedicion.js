@@ -121,7 +121,7 @@ async function conExistencia(filas) {
 async function entregarExpedicion(ventaId, body) {
   const doc = await Expedicion.findOne({ ventaId: Number(ventaId) });
   if (!doc) {
-    const error = new Error('Esa expedición no existe.');
+    const error = new Error('Esa orden de entrega no existe.');
     error.status = 404;
     throw error;
   }
@@ -184,7 +184,7 @@ async function entregarExpedicion(ventaId, body) {
 async function devolverExpedicion(ventaId, body) {
   const doc = await Expedicion.findOne({ ventaId: Number(ventaId) });
   if (!doc) {
-    const error = new Error('Esa expedición no existe.');
+    const error = new Error('Esa orden de entrega no existe.');
     error.status = 404;
     throw error;
   }
@@ -276,10 +276,28 @@ function listoDe(filas, existenciaPorId) {
       usado.set(id, Math.round(((usado.get(id) || 0) + pendiente) * 1000) / 1000);
     }
   });
+  let luz = '';
+  let luzTexto = '';
+  if (utiles.length) {
+    if (listos <= 0) {
+      luz = 'nada';
+      luzTexto = 'Nada para despachar';
+    } else if (listos >= utiles.length) {
+      luz = 'ya';
+      luzTexto = utiles.every((fila) => (Number(fila.pendiente) || 0) <= 0.0001)
+        ? 'Completado'
+        : 'Se puede despachar ya';
+    } else {
+      luz = 'parcial';
+      luzTexto = 'Despacho parcial';
+    }
+  }
   return {
     listos,
     total: utiles.length,
     texto: utiles.length ? `${listos} de ${utiles.length}` : '—',
+    luz,
+    luzTexto,
   };
 }
 
@@ -303,6 +321,8 @@ async function anotarExpediciones(filas) {
     const listo = listoDe(productos, existenciaPorId);
     fila.listoTexto = listo.texto;
     fila.listos = listo.listos;
+    fila.listoLuz = listo.luz;
+    fila.listoLuzTexto = listo.luzTexto;
   });
 }
 

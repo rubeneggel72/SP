@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. El ojito muestra las cantidades.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
   </div>
   <div class="acciones-top">
     <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>
@@ -32,27 +32,22 @@
   <div class="tabla-wrap">
     <table class="datos productos-stock">
       <colgroup>
-        <col style="width:4.5%">
-        <col style="width:3.5%">
-        <col style="width:3%">
-        <col style="width:3%">
-        <col style="width:3%">
-        <col style="width:5.5%">
-        <col style="width:7.5%">
-        <col style="width:15.5%">
-        <col style="width:8%">
-        <col style="width:4.5%">
-        <col style="width:4.5%">
-        <col style="width:5.5%">
-        <col style="width:7%">
-        <col style="width:5.5%">
-        <col style="width:7%">
-        <col style="width:7.5%">
-        <col style="width:4.5%">
+        <col style="width:4%">
+        <col style="width:6%">
         <col style="width:5%">
+        <col style="width:4.5%">
+        <col style="width:4.5%">
+        <col style="width:4.5%">
+        <col style="width:7%">
+        <col style="width:10%">
+        <col style="width:24%">
+        <col style="width:14%">
+        <col style="width:8%">
+        <col style="width:8%">
       </colgroup>
       <thead>
         <tr>
+          <th class="col-ojo">Cant</th>
           <th class="col-id">ID</th>
           <th class="col-importacion" title="Importación">Imp.</th>
           <th class="col-marca" title="Fabricación a pedido">FAP</th>
@@ -64,21 +59,22 @@
           <th>Categoría</th>
           <th>Unidad</th>
           <th class="num">IVA</th>
-          <th class="num">Existencia</th>
-          <th class="num">Comprometidas</th>
-          <th class="num">Entregadas</th>
-          <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
-          <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
-          <th class="num" title="Cantidad en órdenes de manufactura que no están completadas">O.F</th>
-          <th class="num" title="Cantidad mínima para reposición">C.min</th>
         </tr>
       </thead>
       <tbody>
         <% if (!productos.length) { %>
-          <tr><td colspan="18" class="vacio">No hay productos de stock para mostrar.</td></tr>
+          <tr><td colspan="12" class="vacio">No hay productos de stock para mostrar.</td></tr>
         <% } %>
         <% productos.forEach(function (producto, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %><%= typeof colaLista !== 'undefined' ? colaLista : '' %>" title="Doble clic para editar">
+            <td class="col-ojo">
+              <button type="button" class="ojo" aria-pressed="false" title="Ver cantidades" aria-label="Ver cantidades de <%= producto.nombre %>">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </button>
+            </td>
             <td class="col-id"><%= producto.odooId %></td>
             <td class="col-importacion edita-campo" data-campo="importacion" data-valor="<%= producto.importacion ? '1' : '0' %>"><span><%= producto.importacion ? 'Sí' : 'No' %></span></td>
             <td class="col-marca marca-campo" data-campo="fap" data-valor="<%= producto.fap === false ? '0' : '1' %>"><input type="checkbox" aria-label="FAP" <%= producto.fap === false ? '' : 'checked' %>></td>
@@ -96,25 +92,46 @@
             <td><%= producto.categoria %></td>
             <td><%= producto.unidad %></td>
             <td class="num"><%= formatIva(producto.iva) %></td>
-            <td class="num<%= editaExistencia ? ' edita-campo' : '' %>"<% if (editaExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (editaExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
-            <td class="num">
-              <% if (producto.ventas && producto.ventas.length) { %>
-                <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.ventas) %>"><%= cantidad(producto.vendidas) %></button>
-              <% } else { %>
-                <%= cantidad(producto.vendidas) %>
-              <% } %>
+          </tr>
+          <tr class="cant-row" hidden data-id="<%= producto.odooId %>">
+            <td colspan="12">
+              <table class="datos subtabla-cant">
+                <thead>
+                  <tr>
+                    <th class="num">Existencia</th>
+                    <th class="num">Comprometidas</th>
+                    <th class="num">Entregadas</th>
+                    <th class="num" title="Cantidad en órdenes de compra no aprobadas">OC no aprobada</th>
+                    <th class="num" title="Cantidad en órdenes de compra aprobadas y no recibidas">Aprobada sin recibir</th>
+                    <th class="num" title="Cantidad en órdenes de manufactura que no están completadas">O.F</th>
+                    <th class="num" title="Cantidad mínima para reposición">C.min</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="num<%= editaExistencia ? ' edita-campo' : '' %>"<% if (editaExistencia) { %> data-campo="existencia" data-valor="<%= Number(producto.existencia) || 0 %>"<% } %>><% if (editaExistencia) { %><span><%= cantidad(producto.existencia) %></span><% } else { %><%= cantidad(producto.existencia) %><% } %></td>
+                    <td class="num">
+                      <% if (producto.ventas && producto.ventas.length) { %>
+                        <button type="button" class="entregas-n" data-titulo="Comprometidas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.ventas) %>"><%= cantidad(producto.vendidas) %></button>
+                      <% } else { %>
+                        <%= cantidad(producto.vendidas) %>
+                      <% } %>
+                    </td>
+                    <td class="num">
+                      <% if (producto.entregas && producto.entregas.length) { %>
+                        <button type="button" class="entregas-n" data-titulo="Entregas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.entregas) %>"><%= cantidad(producto.entregadas) %></button>
+                      <% } else { %>
+                        <%= cantidad(producto.entregadas) %>
+                      <% } %>
+                    </td>
+                    <td class="num"<% if (producto.detalleSinAprobar) { %> title="<%= producto.detalleSinAprobar %>"<% } %>><%= cantidad(producto.sinAprobar || 0) %></td>
+                    <td class="num"<% if (producto.detalleAprobada) { %> title="<%= producto.detalleAprobada %>"<% } %>><%= cantidad(producto.aprobadaSinRecibir || 0) %></td>
+                    <td class="num"<% if (producto.detalleFabricacion) { %> title="<%= producto.detalleFabricacion %>"<% } %>><%= cantidad(producto.enFabricacion || 0) %></td>
+                    <td class="num edita-campo" data-campo="minReposicion" data-valor="<%= producto.minReposicion == null ? '' : producto.minReposicion %>"><span><%= producto.minReposicion == null ? '—' : cantidad(producto.minReposicion) %></span></td>
+                  </tr>
+                </tbody>
+              </table>
             </td>
-            <td class="num">
-              <% if (producto.entregas && producto.entregas.length) { %>
-                <button type="button" class="entregas-n" data-titulo="Entregas de <%= producto.nombre %>" data-filas="<%= JSON.stringify(producto.entregas) %>"><%= cantidad(producto.entregadas) %></button>
-              <% } else { %>
-                <%= cantidad(producto.entregadas) %>
-              <% } %>
-            </td>
-            <td class="num"<% if (producto.detalleSinAprobar) { %> title="<%= producto.detalleSinAprobar %>"<% } %>><%= cantidad(producto.sinAprobar || 0) %></td>
-            <td class="num"<% if (producto.detalleAprobada) { %> title="<%= producto.detalleAprobada %>"<% } %>><%= cantidad(producto.aprobadaSinRecibir || 0) %></td>
-            <td class="num"<% if (producto.detalleFabricacion) { %> title="<%= producto.detalleFabricacion %>"<% } %>><%= cantidad(producto.enFabricacion || 0) %></td>
-            <td class="num edita-campo" data-campo="minReposicion" data-valor="<%= producto.minReposicion == null ? '' : producto.minReposicion %>"><span><%= producto.minReposicion == null ? '—' : cantidad(producto.minReposicion) %></span></td>
           </tr>
         <% }) %>
       </tbody>
@@ -253,7 +270,7 @@
       const actual = valorActual(td);
       if (actual === null) invalido = true;
       if (actual == null || actual === td.dataset.valor) return;
-      const id = Number(td.closest('tr').dataset.id);
+      const id = Number(td.closest('tr[data-id]').dataset.id);
       if (!porId.has(id)) porId.set(id, { id });
       const cambio = porId.get(id);
       if (td.dataset.campo === 'minReposicion') cambio.minReposicion = actual;
@@ -298,6 +315,23 @@
     } finally {
       guardar.disabled = false;
     }
+  });
+  document.querySelectorAll('table.productos-stock .ojo').forEach((boton) => {
+    boton.addEventListener('dblclick', (event) => event.stopPropagation());
+    boton.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const fila = boton.closest('tr');
+      const detalle = fila && fila.nextElementSibling;
+      if (!detalle || !detalle.classList.contains('cant-row')) return;
+      const abierto = detalle.hasAttribute('hidden');
+      if (abierto) detalle.removeAttribute('hidden');
+      else detalle.setAttribute('hidden', '');
+      boton.classList.toggle('abierto', abierto);
+      boton.setAttribute('aria-pressed', abierto ? 'true' : 'false');
+      const etiqueta = abierto ? 'Ocultar cantidades' : 'Ver cantidades';
+      boton.title = etiqueta;
+      boton.setAttribute('aria-label', etiqueta);
+    });
   });
   document.getElementById('cerrar-entregas').addEventListener('click', () => dialogo.close());
   dialogo.addEventListener('click', (event) => {

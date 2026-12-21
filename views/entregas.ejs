@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Entregas</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'entrega' : 'entregas' %><% if (q) { %> para «<%= q %>»<% } %>. Se generan al entregar en Expedición. Doble clic abre el detalle y el remito.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'entrega' : 'entregas' %><% if (q) { %> para «<%= q %>»<% } %>. Se generan al entregar en Órdenes de entrega. Doble clic abre el detalle y el remito.</p>
   </div>
 </div>
 <section class="panel tabla-panel">
@@ -25,7 +25,7 @@
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="5" class="vacio"><%= q ? 'Ninguna entrega coincide con la búsqueda.' : 'Todavía no hay entregas. Se crean al entregar productos en Expedición.' %></td></tr>
+          <tr><td colspan="5" class="vacio"><%= q ? 'Ninguna entrega coincide con la búsqueda.' : 'Todavía no hay entregas. Se crean al entregar productos en Órdenes de entrega.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/entregas/<%= fila._id %>" title="Doble clic para ver el remito" data-numero="<%= fila.numero %>" data-orden="<%= fila.ventaNumero %>" data-cliente="<%= fila.cliente %>" data-fecha="<%= fila.fecha ? new Date(fila.fecha).getTime() : '' %>">

@@ -10,6 +10,7 @@ const {
   leerContacto,
   guardarContacto,
   crearContacto,
+  borrarContacto,
 } = require('../lib/contactos');
 
 const PAGE_SIZE = 40;
@@ -168,6 +169,21 @@ router.get('/contactos/:id', requireSeccion('contactos'), asyncRoute(async (req,
     seccion: 'contacto',
     contacto,
   });
+}));
+
+router.post('/contactos/:id/borrar', requireSeccion('contactos'), asyncRoute(async (req, res) => {
+  const id = idContacto(req.params.id);
+  if (!id) return res.redirect('/contactos');
+  try {
+    const resultado = await borrarContacto(id);
+    avisar(req, 'ok', resultado.archivado
+      ? 'El contacto quedó archivado porque Odoo no permite borrarlo.'
+      : 'Contacto borrado.');
+    return res.redirect('/contactos');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo borrar el contacto.'));
+    return res.redirect(`/contactos/${id}`);
+  }
 }));
 
 router.post('/contactos/:id/guardar', requireSeccion('contactos'), asyncRoute(async (req, res) => {

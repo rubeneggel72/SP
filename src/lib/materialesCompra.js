@@ -7,7 +7,7 @@ const OrdenCompra = require('../models/OrdenCompra');
 const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
 const OrdenProduccionDeposito = require('../models/OrdenProduccionDeposito');
 const ProductoStock = require('../models/ProductoStock');
-const { aplicarEntregasProduccionPendientes } = require('./stock');
+const { aplicarEntregasProduccionPendientes, asegurarStock, resumenMovimientos } = require('./stock');
 const { materialesPorOrdenes } = require('./manufactura');
 const { notificarTraslado } = require('./notificar');
 const { formatCantidad } = require('./format');
@@ -196,6 +196,54 @@ async function filasDesdeVentas() {
   return filas;
 }
 
+async function filasReposicionStock() {
+  await asegurarStock();
+  const productos = await ProductoStock.find({
+    activo: { $ne: false },
+    stk: { $ne: false },
+    minReposicion: { $ne: null },
+  }).select('odooId codigo nombre unidad existencia minReposicion').sort({ codigo: 1, nombre: 1 }).lean();
+  if (!productos.length) return [];
+  const movimientos = await resumenMovimientos(productos.map((producto) => producto.odooId));
+  const componentes = [];
+  productos.forEach((producto) => {
+    const movimiento = movimientos.get(producto.odooId) || { vendidas: 0, entregadas: 0 };
+    const existencia = Number(producto.existencia) || 0;
+    const comprometidas = Math.max(0, (Number(movimiento.vendidas) || 0) - (Number(movimiento.entregadas) || 0));
+    const disponible = redondearCantidad(existencia - comprometidas);
+    const minimo = Number(producto.minReposicion);
+    if (!Number.isFinite(minimo) || disponible >= minimo) return;
+    const falta = redondearCantidad(minimo - disponible);
+    if (falta <= 0) return;
+    componentes.push({
+      productoId: Number(producto.odooId),
+      nombre: producto.nombre || '',
+      codigo: producto.codigo || '',
+      unidad: producto.unidad || '',
+      porUsar: falta,
+      disponible,
+      minReposicion: minimo,
+    });
+  });
+  if (!componentes.length) return [];
+  return [{
+    id: 'reposicion-stock',
+    origen: 'Reposicion stock',
+    referencia: 'Reposicion stock',
+    cliente: '',
+    titulo: '',
+    fechaVenta: null,
+    fechaEntrega: null,
+    fechaEstimadaInicio: null,
+    fechaEstimada: null,
+    cantidad: componentes.length,
+    producto: 'Reposicion stock',
+    desdeVenta: true,
+    reposicion: true,
+    componentes,
+  }];
+}
+
 async function listarMaterialesCompra() {
   await aplicarEntregasProduccionPendientes();
   const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
@@ -225,6 +273,7 @@ async function listarMaterialesCompra() {
     });
   });
   filas.push(...await filasDesdeVentas());
+  filas.push(...await filasReposicionStock());
   const idsStock = [...new Set(filas.flatMap((fila) => fila.componentes.map((linea) => Number(linea.productoId)).filter(Boolean)))];
   paraProduccion.forEach((lista) => lista.sort((a, b) => a.numero.localeCompare(b.numero, 'es')));
   const [existencias, compras, entregado] = await Promise.all([
@@ -262,8 +311,15 @@ async function listarMaterialesCompra() {
       linea.entregaDefecto = redondearCantidad(linea.hayStock ? pide : Math.max(0, hay));
       linea.texto = textoLuz(linea);
     });
+    if (fila.reposicion) {
+      fila.componentes.forEach((linea) => {
+        linea.hayStock = false;
+        linea.texto = `Disponible ${formatCantidad(linea.disponible)}, mínimo ${formatCantidad(linea.minReposicion)}`;
+      });
+    }
   });
   filas.sort((a, b) => {
+    if (Boolean(a.reposicion) !== Boolean(b.reposicion)) return a.reposicion ? -1 : 1;
     const fa = a.fechaEntrega ? new Date(a.fechaEntrega).getTime() : 0;
     const fb = b.fechaEntrega ? new Date(b.fechaEntrega).getTime() : 0;
     if (fa !== fb) return fa - fb;

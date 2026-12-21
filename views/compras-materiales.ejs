@@ -66,9 +66,14 @@
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <% const primero = (fila.componentes && fila.componentes[0]) || {}; %>
-          <% const productoOrden = fila.productoGenerico || (fila.producto && fila.producto !== '—' ? fila.producto : ''); %>
+          <% const productoOrden = fila.reposicion ? 'Reposicion stock' : (fila.productoGenerico || (fila.producto && fila.producto !== '—' ? fila.producto : '')); %>
           <tr class="<%= fila.desdeVenta ? '' : 'abre' %> <%= i % 2 ? 'banda' : '' %>" <%= fila.desdeVenta ? '' : 'tabindex="0"' %> <% if (!fila.desdeVenta) { %>data-href="/produccion/ordenes/<%= fila.id %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>" title="Doble clic para abrir la orden"<% } %> data-origen="<%= fila.origen || '' %>" data-orden="<%= fila.referencia || '' %>" data-cantidad="<%= Number(fila.cantidad) || 0 %>" data-producto="<%= productoOrden %>" data-compra="<%= (fila.componentes || []).map(function (linea) { return linea.nombre || ''; }).filter(Boolean).join(' ') %>" data-existencia="<%= Number(primero.existencia) || 0 %>" data-paraproduccion="<%= Number(primero.paraProduccion) || 0 %>" data-enproduccion="<%= Number(primero.enProduccion) || 0 %>" data-sinaprobar="<%= Number(primero.sinAprobar) || 0 %>" data-aprobada="<%= Number(primero.aprobadaSinRecibir) || 0 %>">
             <td>
+              <% if (fila.reposicion) { %>
+                <div class="origen-pila">
+                  <strong>Reposicion stock</strong>
+                </div>
+              <% } else { %>
               <div class="origen-pila">
                 <strong><%= fila.origen || '—' %></strong>
                 <span<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span>
@@ -76,9 +81,14 @@
                 <span>Venta <%= fila.fechaVenta ? formatDia(fila.fechaVenta) : '—' %></span>
                 <span>Entrega <%= fila.fechaEntrega ? formatDia(fila.fechaEntrega) : '—' %></span>
               </div>
+              <% } %>
             </td>
             <td>
-              <% if (fila.desdeVenta) { %>
+              <% if (fila.reposicion) { %>
+                <div class="origen-pila">
+                  <strong>Reposicion stock</strong>
+                </div>
+              <% } else if (fila.desdeVenta) { %>
                 <span>—</span>
               <% } else { %>
               <div class="origen-pila">

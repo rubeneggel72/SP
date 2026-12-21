@@ -462,7 +462,7 @@ router.get('/expedicion', requireSeccion('stock'), asyncRoute(async (req, res) =
     .lean();
   await anotarExpediciones(filas);
   res.render('expedicion', {
-    title: 'Expedición',
+    title: 'Órdenes de entrega',
     seccion: 'expedicion',
     filas,
     q,
@@ -478,9 +478,9 @@ router.get('/expedicion/:id', requireSeccion('stock'), asyncRoute(async (req, re
   const fila = Number.isInteger(ventaId) && ventaId > 0
     ? await Expedicion.findOne({ ventaId }).lean()
     : null;
-  if (!fila) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa expedición no existe.' });
+  if (!fila) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa orden de entrega no existe.' });
   return res.render('expedicion-detalle', {
-    title: fila.numero || 'Expedición',
+    title: fila.numero || 'Órdenes de entrega',
     seccion: 'expedicion',
     fila,
     productos: await conExistencia(await filasEntrega(fila)),

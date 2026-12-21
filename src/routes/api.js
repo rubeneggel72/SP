@@ -78,7 +78,7 @@ function sesionDe(user) {
   if (nav.stock) {
     activos.push(
       { id: 'recepcion', titulo: 'Recepción', grupo: 'Logística' },
-      { id: 'expedicion', titulo: 'Expedición', grupo: 'Logística' },
+      { id: 'expedicion', titulo: 'Órdenes de entrega', grupo: 'Logística' },
       { id: 'entregas', titulo: 'Entregas', grupo: 'Logística' },
     );
   }
@@ -324,6 +324,8 @@ router.get('/expediciones', verStock, asyncRoute(async (req, res) => {
       fecha: diaDe(fila.fecha),
       entrega: diaDe(fila.entrega),
       listo: fila.listoTexto || '',
+      luz: fila.listoLuz || '',
+      luzTexto: fila.listoLuzTexto || '',
       estado: fila.estadoEntrega,
       estadoEtiqueta: fila.estadoEntregaEtiqueta,
     })),
@@ -335,7 +337,7 @@ router.get('/expediciones/:id', verStock, asyncRoute(async (req, res) => {
   const fila = Number.isInteger(ventaId) && ventaId > 0
     ? await Expedicion.findOne({ ventaId }).lean()
     : null;
-  if (!fila) return res.status(404).json({ error: 'Esa expedición no existe.' });
+  if (!fila) return res.status(404).json({ error: 'Esa orden de entrega no existe.' });
   await anotarExpediciones([fila]);
   const productos = await conExistencia(await filasEntrega(fila));
   res.json({

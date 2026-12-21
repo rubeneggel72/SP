@@ -144,7 +144,11 @@ router.post('/stock/actualizar', verStock, asyncRoute(async (req, res) => {
   res.redirect(destino);
 }));
 
-router.get('/stock', verStock, asyncRoute(async (req, res) => {
+router.get('/stock', verStock, (req, res) => {
+  res.redirect('/stock/productos');
+});
+
+router.get('/stock/reponer', verStock, asyncRoute(async (req, res) => {
   await asegurarStock();
   const q = String(req.query.q || '').trim();
   const filtro = filtroProducto(q, {
@@ -180,8 +184,8 @@ router.get('/stock', verStock, asyncRoute(async (req, res) => {
   const pagina = Math.min(pageNum(req.query.page), paginas);
   const productos = todos.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   res.render('stock-reposicion', {
-    title: 'Stock',
-    seccion: 'stock',
+    title: 'Stock a Reponer',
+    seccion: 'stock-reponer',
     productos,
     total,
     q,

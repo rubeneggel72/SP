@@ -206,6 +206,28 @@ async function guardarContacto(id, body) {
   return copiarUno(uid, id);
 }
 
+function rechazoDeBorrado(err) {
+  const textoError = String((err && err.message) || '').toLowerCase();
+  return /cannot|no se puede|no puede|violat|foreign|restrict|referenced|utilizado|enlace|another model|otro modelo|delete|borrar|eliminar/.test(textoError);
+}
+
+async function borrarContacto(id) {
+  const uid = await sesion();
+  const existe = await Contacto.findOne({ odooId: id }).select('_id').lean();
+  if (!existe) throw fallo('No se encontró el contacto.', 404);
+  try {
+    await ejecutar(uid, 'res.partner', 'unlink', [[id]], { context: IDIOMA });
+    await Contacto.deleteOne({ odooId: id });
+    await Contacto.updateMany({ empresaId: id }, { $set: { empresaId: null, empresa: '' } });
+    return { archivado: false };
+  } catch (err) {
+    if (!rechazoDeBorrado(err)) throw err;
+    await ejecutar(uid, 'res.partner', 'write', [[id], { active: false }], { context: IDIOMA });
+    await Contacto.updateOne({ odooId: id }, { $set: { activo: false } });
+    return { archivado: true };
+  }
+}
+
 async function crearContacto(body) {
   const uid = await sesion();
   const nombre = String(body.nombre || '').replace(/\s+/g, ' ').trim();
@@ -224,4 +246,5 @@ module.exports = {
   leerContacto,
   guardarContacto,
   crearContacto,
+  borrarContacto,
 };

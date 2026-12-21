@@ -1,7 +1,7 @@
 <%- include('partials/header') %>
 <div class="encabezado">
   <div>
-    <h1><%= fila.numero || 'Expedición' %></h1>
+    <h1><%= fila.numero || 'Órdenes de entrega' %></h1>
     <p class="ayuda"><%= fila.cliente || 'Sin cliente' %><% if (fila.titulo) { %> · <%= fila.titulo %><% } %></p>
   </div>
   <div class="acciones-top">
@@ -40,7 +40,19 @@
         <% } %>
         <% productos.forEach(function (linea, i) { %>
           <tr class="<%= linea.hijo ? 'parte-generico' : '' %> <%= i % 2 ? 'banda' : '' %>">
-            <td class="<%= linea.hijo ? 'parte' : '' %>"><%= linea.producto || '—' %></td>
+            <td class="<%= linea.hijo ? 'parte' : '' %>">
+              <% if (!linea.generico && linea.existencia != null) {
+                const hay = Number(linea.existencia) || 0;
+                const pide = Number(linea.pendiente) || 0;
+                const hayStock = hay + 0.0001 >= pide;
+                const textoLuz = hayStock
+                  ? 'Hay ' + formatCantidad(hay)
+                  : 'Hay ' + formatCantidad(hay) + ', se necesitan ' + formatCantidad(pide);
+              %>
+                <span class="luz-stock <%= hayStock ? 'hay' : 'no' %>" title="<%= textoLuz %>" aria-label="<%= textoLuz %>"></span>
+              <% } %>
+              <%= linea.producto || '—' %>
+            </td>
             <td><%= linea.detalle && linea.detalle !== linea.producto ? linea.detalle : '—' %></td>
             <td class="num"><%= linea.existencia == null ? '—' : formatCantidad(linea.existencia) %></td>
             <td class="num"><%= linea.generico || linea.cantidad == null ? '—' : formatCantidad(linea.cantidad) %></td>

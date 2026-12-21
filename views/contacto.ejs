@@ -5,22 +5,26 @@
     <p class="ayuda"><%= contacto.esEmpresa ? 'Empresa' : 'Persona' %><% if (contacto.ciudad) { %> · <%= contacto.ciudad %><% } %><% if (contacto.pais) { %>, <%= contacto.pais %><% } %></p>
   </div>
   <div class="acciones-top">
+    <button class="boton" type="button" id="contacto-editar">Editar</button>
+    <form method="post" action="/contactos/<%= contacto.id %>/borrar" onsubmit="return confirm('¿Borrar este contacto?');">
+      <button class="boton borrar" type="submit">Borrar</button>
+    </form>
     <a class="boton" href="/contactos">Volver</a>
   </div>
 </div>
-<form class="panel carga" method="post" action="/contactos/<%= contacto.id %>/guardar">
+<form class="panel carga" id="ficha-contacto" method="post" action="/contactos/<%= contacto.id %>/guardar">
   <div class="ficha">
     <label>Nombre
-      <input type="text" name="nombre" maxlength="200" required value="<%= contacto.nombre %>">
+      <input type="text" name="nombre" maxlength="200" required readonly value="<%= contacto.nombre %>">
     </label>
     <label>Tipo
-      <select name="tipo">
+      <select name="tipo" disabled>
         <option value="empresa" <%= contacto.esEmpresa ? 'selected' : '' %>>Empresa</option>
         <option value="persona" <%= contacto.esEmpresa ? '' : 'selected' %>>Persona</option>
       </select>
     </label>
     <label>Empresa relacionada
-      <select name="empresaId">
+      <select name="empresaId" disabled>
         <option value="">—</option>
         <% contacto.empresas.forEach(function (empresa) { %>
           <option value="<%= empresa.id %>" <%= String(contacto.empresaId) === String(empresa.id) ? 'selected' : '' %>><%= empresa.nombre %></option>
@@ -28,19 +32,19 @@
       </select>
     </label>
     <label>Puesto
-      <input type="text" name="puesto" maxlength="200" value="<%= contacto.puesto %>">
+      <input type="text" name="puesto" maxlength="200" readonly value="<%= contacto.puesto %>">
     </label>
     <label class="ancho">Calle
-      <input type="text" name="calle" maxlength="200" value="<%= contacto.calle %>">
+      <input type="text" name="calle" maxlength="200" readonly value="<%= contacto.calle %>">
     </label>
     <label class="ancho">Calle 2
-      <input type="text" name="calle2" maxlength="200" value="<%= contacto.calle2 %>">
+      <input type="text" name="calle2" maxlength="200" readonly value="<%= contacto.calle2 %>">
     </label>
     <label>Ciudad
-      <input type="text" name="ciudad" maxlength="120" value="<%= contacto.ciudad %>">
+      <input type="text" name="ciudad" maxlength="120" readonly value="<%= contacto.ciudad %>">
     </label>
     <label>Código postal
-      <input type="text" name="cp" maxlength="20" value="<%= contacto.cp %>">
+      <input type="text" name="cp" maxlength="20" readonly value="<%= contacto.cp %>">
     </label>
     <label>Provincia
       <input type="text" value="<%= contacto.provincia || '—' %>" readonly>
@@ -49,16 +53,16 @@
       <input type="text" value="<%= contacto.pais || '—' %>" readonly>
     </label>
     <label>Teléfono
-      <input type="text" name="telefono" maxlength="60" value="<%= contacto.telefono %>">
+      <input type="text" name="telefono" maxlength="60" readonly value="<%= contacto.telefono %>">
     </label>
     <label>Correo
-      <input type="email" name="email" maxlength="200" value="<%= contacto.email %>">
+      <input type="email" name="email" maxlength="200" readonly value="<%= contacto.email %>">
     </label>
     <label>Sitio web
-      <input type="text" name="web" maxlength="200" value="<%= contacto.web %>">
+      <input type="text" name="web" maxlength="200" readonly value="<%= contacto.web %>">
     </label>
     <label>Identificación fiscal
-      <input type="text" name="fiscal" maxlength="40" value="<%= contacto.fiscal %>">
+      <input type="text" name="fiscal" maxlength="40" readonly value="<%= contacto.fiscal %>">
     </label>
     <label>Vendedor
       <input type="text" value="<%= contacto.vendedor || '—' %>" readonly>
@@ -72,13 +76,36 @@
       </label>
     <% } %>
     <label class="ancho">Notas
-      <textarea name="notas" rows="4" maxlength="4000"><%= contacto.notas %></textarea>
+      <textarea name="notas" rows="4" maxlength="4000" readonly><%= contacto.notas %></textarea>
     </label>
   </div>
   <div class="acciones-top" style="margin: 12px 0 4px;">
-    <button class="primario" type="submit">Guardar</button>
+    <button class="primario" type="submit" id="contacto-guardar" hidden>Guardar</button>
+    <button class="boton" type="button" id="contacto-cancelar" hidden>Cancelar</button>
   </div>
 </form>
+<script>
+  (function () {
+    const form = document.getElementById('ficha-contacto');
+    const editar = document.getElementById('contacto-editar');
+    const guardar = document.getElementById('contacto-guardar');
+    const cancelar = document.getElementById('contacto-cancelar');
+    if (!form || !editar || !guardar || !cancelar) return;
+    function modoEdicion(activo) {
+      form.querySelectorAll('input[name], textarea[name]').forEach(function (campo) {
+        campo.readOnly = !activo;
+      });
+      form.querySelectorAll('select[name]').forEach(function (campo) {
+        campo.disabled = !activo;
+      });
+      editar.hidden = activo;
+      guardar.hidden = !activo;
+      cancelar.hidden = !activo;
+    }
+    editar.addEventListener('click', function () { modoEdicion(true); });
+    cancelar.addEventListener('click', function () { window.location.reload(); });
+  })();
+</script>
 <% if (contacto.hijos.length) { %>
   <section class="panel tabla-panel" style="margin-top: 16px;">
     <h2>Contactos</h2>

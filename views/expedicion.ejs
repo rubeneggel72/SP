@@ -1,13 +1,13 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>Expedición</h1>
+    <h1>Órdenes de entrega</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Entran al aprobar una orden de venta. Doble clic abre el detalle.</p>
   </div>
 </div>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/expedicion">
-    <input type="search" name="q" value="<%= q %>" placeholder="número+cliente+título" aria-label="Filtrar expediciones">
+    <input type="search" name="q" value="<%= q %>" placeholder="número+cliente+título" aria-label="Filtrar órdenes de entrega">
     <button class="boton" type="submit">Buscar</button>
     <% if (q) { %><a class="boton" href="/expedicion">Limpiar</a><% } %>
   </form>
@@ -28,7 +28,7 @@
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="8" class="vacio"><%= q ? 'Ningún registro coincide con la búsqueda.' : 'Todavía no hay expediciones. Se crean al aprobar una orden de venta.' %></td></tr>
+          <tr><td colspan="8" class="vacio"><%= q ? 'Ningún registro coincide con la búsqueda.' : 'Todavía no hay órdenes de entrega. Se crean al aprobar una orden de venta.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/expedicion/<%= fila.ventaId %>" title="Doble clic para ver los productos" data-numero="<%= fila.numero %>" data-cliente="<%= fila.cliente %>" data-titulo="<%= fila.titulo %>" data-fecha="<%= fila.fecha ? new Date(fila.fecha).getTime() : '' %>" data-entrega="<%= fila.entrega ? new Date(fila.entrega).getTime() : '' %>" data-listo="<%= fila.listoTexto %>" data-estado="<%= fila.estadoEntregaEtiqueta %>">
@@ -47,7 +47,7 @@
             <td><%= fila.titulo || '—' %></td>
             <td><%= fila.fecha ? formatDia(fila.fecha) : '—' %></td>
             <td><%= fila.entrega ? formatDia(fila.entrega) : '—' %></td>
-            <td><%= fila.listoTexto %></td>
+            <td class="listo-celda"><%= fila.listoTexto %><% if (fila.listoLuz) { %> <span class="luz-despacho <%= fila.listoLuz %>" title="<%= fila.listoLuzTexto %>" aria-label="<%= fila.listoLuzTexto %>"></span><% } %></td>
             <td><span class="estado-prod <%= fila.estadoEntrega %>"><%= fila.estadoEntregaEtiqueta %></span></td>
           </tr>
         <% }) %>

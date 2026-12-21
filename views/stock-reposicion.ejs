@@ -1,16 +1,16 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>Stock</h1>
+    <h1>Stock a Reponer</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %> con STK marcado y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.</p>
   </div>
 </div>
 
 <section class="panel tabla-panel">
-  <form class="buscador" method="get" action="/stock">
+  <form class="buscador" method="get" action="/stock/reponer">
     <input type="search" name="q" value="<%= q %>" placeholder="código+nombre" aria-label="Filtrar productos">
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/stock">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="/stock/reponer">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">

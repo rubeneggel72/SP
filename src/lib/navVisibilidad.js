@@ -10,7 +10,7 @@ const SECCIONES_NAV = [
   { id: 'tableros', etiqueta: 'Tableros' },
   { id: 'contactos', etiqueta: 'Contactos' },
   { id: 'stock', etiqueta: 'Stock' },
-  { id: 'expedicion', etiqueta: 'Expedición' },
+  { id: 'expedicion', etiqueta: 'Órdenes de entrega' },
   { id: 'ingenieria', etiqueta: 'Ingeniería' },
   { id: 'compras', etiqueta: 'Compras' },
   { id: 'produccion', etiqueta: 'Producción' },
