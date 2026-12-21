@@ -16,6 +16,56 @@ const Comprador = require('../models/Comprador');
 
 const avatares = new Map();
 
+const CONDICIONES_VENTA = [
+  'CONDICIONES DE VENTA',
+  '',
+  '- Los valores cotizados no incluyen: Flete, I.V.A., instalación o puesta en marcha, servicios de grúa (para descarga y armado de equipos) ni aquellos elementos y/o servicios no descriptos en la presente.',
+].join('\n');
+
+function escaparHtml(valor) {
+  return String(valor || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function notaPlana(html) {
+  if (html == null || html === false) return '';
+  return String(html)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/p>/gi, '\n')
+    .replace(/<\/div>/gi, '\n')
+    .replace(/<\/li>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\r/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function notaHtml(valor) {
+  const plano = String(valor || '').replace(/\r/g, '').trim();
+  if (!plano) return false;
+  return plano.split('\n').map((linea) => {
+    const limpia = linea.trim();
+    if (!limpia) return '<p><br></p>';
+    if (/^condiciones de venta$/i.test(limpia)) {
+      return `<p><strong><u>${escaparHtml(limpia)}</u></strong></p>`;
+    }
+    return `<p>${escaparHtml(linea)}</p>`;
+  }).join('');
+}
+
+function condicionesPedidas(body) {
+  if (!(body && (body.condiciones === '1' || body.condiciones === 'on'))) return '';
+  return String(body.condicionesTexto || '').replace(/\r/g, '').trim();
+}
+
 const CAMPOS = [
   'name',
   'partner_id',
@@ -525,7 +575,7 @@ async function urlReporte(uid, id) {
 async function leerOrden(id) {
   const uid = await sesion();
   const pedidos = await ejecutar(uid, 'sale.order', 'search_read', [[['id', '=', id]]], {
-    fields: CAMPOS,
+    fields: CAMPOS.concat(['note']),
     limit: 1,
   });
   if (!pedidos.length) return null;
@@ -544,6 +594,7 @@ async function leerOrden(id) {
   orden.cambio = local && local.cambio != null && Number.isFinite(Number(local.cambio)) ? Number(local.cambio) : null;
   orden.via2 = Boolean(local && local.via2);
   orden.pricelistId = Array.isArray(pedidos[0].pricelist_id) ? pedidos[0].pricelist_id[0] : null;
+  orden.nota = notaPlana(pedidos[0].note);
   return orden;
 }
 
@@ -973,6 +1024,10 @@ async function guardarOrden(id, body, userId) {
       valores.pricelist_id = await listaParaMoneda(uid, moneda, orden.pricelistId);
     }
   }
+  if (body.condicionesPresente === '1' && orden.estado !== 'sale') {
+    const pedida = condicionesPedidas(body);
+    if (pedida !== String(orden.nota || '').trim()) valores.note = pedida ? notaHtml(pedida) : false;
+  }
   await ejecutar(uid, 'sale.order', 'write', [[id], valores]);
   if (orden.editable) {
     const propias = new Map(orden.lineas.map((linea) => [linea.id, linea]));
@@ -1081,6 +1136,10 @@ async function crearCotizacion(body) {
   if (referencia) valores.client_order_ref = referencia;
   const vendedor = Number(body.vendedor);
   if (Number.isInteger(vendedor) && vendedor > 0) valores.user_id = vendedor;
+  if (body.condicionesForm === '1') {
+    const pedida = condicionesPedidas(body);
+    valores.note = pedida ? notaHtml(pedida) : false;
+  }
   const creado = await ejecutar(uid, 'sale.order', 'create', [[valores]]);
   const id = idCreado(creado);
   if (!id) throw fallo('No se pudo crear la cotización.', 502);
@@ -1177,4 +1236,5 @@ module.exports = {
   buscarProductos,
   marcaDeLinea,
   leerVendedores,
+  CONDICIONES_VENTA,
 };

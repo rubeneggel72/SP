@@ -837,6 +837,7 @@ function datosProducto(body) {
       fap: body.fap === '1',
       stk: body.stk === '1',
       rv: body.rv === '1',
+      opdf: body.opdf === 'stk' || body.opdf === 'rv' ? body.opdf : 'fap',
     } : null,
   };
 }
@@ -1085,6 +1086,7 @@ async function guardarProducto(odooId, datos) {
     local.fap = Boolean(datos.marcas.fap);
     local.stk = Boolean(datos.marcas.stk);
     local.rv = Boolean(datos.marcas.rv);
+    local.opdf = datos.marcas.opdf === 'stk' || datos.marcas.opdf === 'rv' ? datos.marcas.opdf : 'fap';
   }
   await ProductoStock.updateOne({ odooId: ficha.odooId }, { $set: local });
   ficha.minReposicion = datos.minReposicion;

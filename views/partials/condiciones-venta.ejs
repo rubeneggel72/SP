@@ -1,0 +1,13 @@
+<div class="condiciones-venta<%= typeof condicionesAncho !== 'undefined' && condicionesAncho ? ' ancho' : '' %>" data-condiciones>
+  <label class="check">Condiciones de venta
+    <input type="checkbox" name="condiciones" value="1" <%= condiciones ? 'checked' : '' %> <%= condicionesEditable ? '' : 'disabled' %> data-condiciones-check>
+  </label>
+  <% if (condicionesEditable) { %>
+    <input type="hidden" name="condicionesPresente" value="1">
+    <input type="hidden" name="condicionesForm" value="1">
+  <% } %>
+  <div class="condiciones-caja" data-condiciones-caja <%= condiciones ? '' : 'hidden' %>>
+    <textarea name="condicionesTexto" rows="5" data-condiciones-texto <%= condicionesEditable ? '' : 'readonly' %> <%= condiciones && condicionesEditable ? '' : 'disabled' %>><%= condicionesTexto %></textarea>
+  </div>
+  <textarea hidden data-condiciones-defecto><%= condicionesDefecto %></textarea>
+</div>

@@ -359,13 +359,14 @@ router.get('/stock/productos/:id', verProducto, asyncRoute(async (req, res) => {
   try {
     const producto = await leerFichaProducto(id);
     if (producto) {
-      const local = await ProductoStock.findOne({ odooId: id }).select('minReposicion importacion iva fap stk rv').lean();
+      const local = await ProductoStock.findOne({ odooId: id }).select('minReposicion importacion iva fap stk rv opdf').lean();
       producto.minReposicion = local && local.minReposicion != null ? local.minReposicion : null;
       producto.importacion = Boolean(local && local.importacion);
       producto.iva = local && local.iva != null ? local.iva : 21;
       producto.fap = !local || local.fap !== false;
       producto.stk = !local || local.stk !== false;
       producto.rv = !local || local.rv !== false;
+      producto.opdf = local && (local.opdf === 'stk' || local.opdf === 'rv') ? local.opdf : 'fap';
     }
     if (!producto) {
       avisar(req, 'error', 'Ese producto no está en Odoo.');

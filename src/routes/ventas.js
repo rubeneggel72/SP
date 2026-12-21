@@ -19,6 +19,7 @@ const {
   buscarClientes,
   buscarProductos,
   marcaDeLinea,
+  CONDICIONES_VENTA,
 } = require('../lib/ventas');
 const { resumenMovimientos, fabricacionAbierta, despacharVenta, asegurarStock } = require('../lib/stock');
 const { leerContactos, sincronizarContactos } = require('../lib/contactos');
@@ -534,6 +535,9 @@ function datosNueva(body) {
     lineas,
     clon: Boolean(lineas.length || body.referencia || body.plazo || body.vendedor),
     origen: '',
+    condiciones: body.condiciones === '1' || body.condiciones === 'on',
+    condicionesTexto: String(body.condicionesTexto || ''),
+    condicionesDefecto: CONDICIONES_VENTA,
   };
 }
 
@@ -878,6 +882,9 @@ router.get('/ventas/:id/clonar', requireAlgunaSeccion(['ventas', 'ordenesVenta']
       lineas,
       clon: true,
       origen: orden.numero || '',
+      condiciones: Boolean(String(orden.nota || '').trim()),
+      condicionesTexto: orden.nota || '',
+      condicionesDefecto: CONDICIONES_VENTA,
     },
   });
 }));
@@ -1036,6 +1043,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     verPrecios: !sector,
+    condicionesDefecto: CONDICIONES_VENTA,
     idsGenericos: [...idsGenericos],
     editarDespiece: sector === 'ingenieria',
     despachar: sector === 'expedicion',

@@ -64,6 +64,14 @@
         <input type="checkbox" name="rv" value="1" data-campo="rv" data-valor="<%= producto.rv === false ? '0' : '1' %>" <%= producto.rv === false ? '' : 'checked' %>>
         RV
       </label>
+      <label class="opdf-producto" title="Opción por defecto">
+        Opción por defecto
+        <select name="opdf" data-campo="opdf" data-valor="<%= producto.opdf === 'stk' || producto.opdf === 'rv' ? producto.opdf : 'fap' %>" aria-label="Opción por defecto">
+          <option value="fap" <%= producto.opdf === 'stk' || producto.opdf === 'rv' ? '' : 'selected' %>>FAP</option>
+          <option value="stk" <%= producto.opdf === 'stk' ? 'selected' : '' %>>STK</option>
+          <option value="rv" <%= producto.opdf === 'rv' ? 'selected' : '' %>>RV</option>
+        </select>
+      </label>
       <button type="button" class="primario" id="guardar-marcas" hidden>Guardar</button>
       <span id="guardar-marcas-estado" class="ayuda" role="status"></span>
     </div>
@@ -694,9 +702,12 @@
   const guardar = document.getElementById('guardar-marcas');
   const aviso = document.getElementById('guardar-marcas-estado');
   if (!caja || !guardar || !aviso) return;
-  const campos = [...caja.querySelectorAll('input[data-campo]')];
+  const campos = [...caja.querySelectorAll('[data-campo]')];
+  function valorCampo(campo) {
+    return campo.tagName === 'SELECT' ? campo.value : (campo.checked ? '1' : '0');
+  }
   function mostrarGuardar() {
-    const cambio = campos.some((campo) => (campo.checked ? '1' : '0') !== campo.dataset.valor);
+    const cambio = campos.some((campo) => valorCampo(campo) !== campo.dataset.valor);
     guardar.hidden = !cambio;
     if (!cambio) {
       aviso.textContent = '';
@@ -707,7 +718,7 @@
   guardar.addEventListener('click', async () => {
     const cambio = { id: Number(caja.dataset.id) };
     campos.forEach((campo) => {
-      cambio[campo.dataset.campo] = campo.checked;
+      cambio[campo.dataset.campo] = campo.tagName === 'SELECT' ? campo.value : campo.checked;
     });
     guardar.disabled = true;
     aviso.classList.remove('error');
@@ -725,7 +736,7 @@
         return;
       }
       campos.forEach((campo) => {
-        campo.dataset.valor = campo.checked ? '1' : '0';
+        campo.dataset.valor = valorCampo(campo);
       });
       mostrarGuardar();
     } catch (error) {

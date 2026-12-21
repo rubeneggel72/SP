@@ -568,6 +568,15 @@
       </tbody>
     </table>
   </div>
+  <% if (orden.esCotizacion) { %>
+    <%- include('partials/condiciones-venta', {
+      condiciones: Boolean(String(orden.nota || '').trim()),
+      condicionesTexto: orden.nota || '',
+      condicionesDefecto: typeof condicionesDefecto !== 'undefined' ? condicionesDefecto : '',
+      condicionesEditable: Boolean(!orden.consulta && orden.estado !== 'cancel' && orden.editable),
+      condicionesAncho: false,
+    }) %>
+  <% } %>
   <% if (!orden.consulta && orden.estado !== 'cancel') { %>
     <button class="primario" type="submit">Guardar</button>
   <% } %>
@@ -1345,4 +1354,5 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
 <script src="/js/proveedores.js?v=3"></script>
 <script src="/js/empresa.js?v=1"></script>
 <script src="/js/actividad.js?v=8"></script>
+<% if (orden.esCotizacion) { %><script src="/js/condiciones-venta.js?v=1"></script><% } %>
 <%- include('partials/footer') %>

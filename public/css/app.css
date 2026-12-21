@@ -637,6 +637,13 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
 }
 .marcas-producto .check { margin: 0; }
 .marcas-producto .check input { width: 18px; height: 18px; margin: 0; }
+.marcas-producto .opdf-producto {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.marcas-producto .opdf-producto select { width: auto; min-width: 4.5em; }
 #guardar-marcas[hidden] { display: none; }
 #guardar-marcas-estado:empty { display: none; }
 #guardar-marcas-estado.error { color: var(--danger); }
@@ -1109,6 +1116,14 @@ fieldset.niveles { border: 1px solid var(--line); border-radius: 10px; margin: 0
   margin: 2px 0 12px;
 }
 .venta-marcas .check { margin: 0; }
+.condiciones-venta { margin: 4px 0 12px; }
+.condiciones-venta .check { margin: 0 0 8px; }
+.condiciones-caja textarea {
+  width: 100%;
+  min-height: 7.5em;
+  white-space: pre-wrap;
+}
+.condiciones-venta [hidden] { display: none; }
 .venta-proyecto-borrar {
   margin: 0;
   padding: 0;

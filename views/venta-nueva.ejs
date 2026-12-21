@@ -128,6 +128,13 @@
       <input type="text" name="descuento" inputmode="decimal" value="<%= datos.descuento || '' %>" placeholder="0" aria-label="Descuento" title="Porcentaje que se descuenta del precio al imprimir">
     </label>
     <% } %>
+    <%- include('partials/condiciones-venta', {
+      condiciones: Boolean(datos.condiciones),
+      condicionesTexto: datos.condicionesTexto || '',
+      condicionesDefecto: datos.condicionesDefecto || '',
+      condicionesEditable: true,
+      condicionesAncho: true,
+    }) %>
     <div class="ancho">
       <button class="primario" type="submit">Crear cotización</button>
     </div>
@@ -136,4 +143,5 @@
 <script src="/js/elegir-lista.js?v=1"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
+<script src="/js/condiciones-venta.js?v=1"></script>
 <%- include('partials/footer') %>
