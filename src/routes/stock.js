@@ -144,6 +144,54 @@ router.post('/stock/actualizar', verStock, asyncRoute(async (req, res) => {
   res.redirect(destino);
 }));
 
+router.get('/stock', verStock, asyncRoute(async (req, res) => {
+  await asegurarStock();
+  const q = String(req.query.q || '').trim();
+  const filtro = filtroProducto(q, {
+    stk: { $ne: false },
+    minReposicion: { $ne: null },
+  });
+  const candidatos = await ProductoStock.find(filtro)
+    .sort({ codigo: 1, nombre: 1 })
+    .select('odooId codigo nombre unidad existencia minReposicion stk')
+    .lean();
+  const movimientos = await resumenMovimientos(candidatos.map((producto) => producto.odooId));
+  const todos = [];
+  candidatos.forEach((producto) => {
+    const movimiento = movimientos.get(producto.odooId) || { vendidas: 0, entregadas: 0 };
+    const existencia = Number(producto.existencia) || 0;
+    const comprometidas = Math.max(0, (Number(movimiento.vendidas) || 0) - (Number(movimiento.entregadas) || 0));
+    const disponible = Math.round((existencia - comprometidas) * 1000) / 1000;
+    const minimo = Number(producto.minReposicion);
+    if (!Number.isFinite(minimo) || disponible >= minimo) return;
+    todos.push({
+      odooId: producto.odooId,
+      codigo: producto.codigo || '',
+      nombre: producto.nombre || '',
+      unidad: producto.unidad || '',
+      existencia,
+      comprometidas,
+      disponible,
+      minReposicion: minimo,
+    });
+  });
+  const total = todos.length;
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const productos = todos.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  res.render('stock-reposicion', {
+    title: 'Stock',
+    seccion: 'stock',
+    productos,
+    total,
+    q,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q),
+    cantidad,
+  });
+}));
+
 router.get('/stock/productos/buscar', verProducto, asyncRoute(async (req, res) => {
   const productos = await buscarProductos(req.query.q);
   res.json(productos.map((producto) => ({

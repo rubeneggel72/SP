@@ -198,9 +198,10 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
     'Usá las herramientas para consultar clientes, stock, entregas pendientes, cotizaciones y para armar una cotización.',
     'Si preguntan cuántas unidades hay que entregar, qué le debemos a los clientes o qué falta entregar de un producto, usá entregas_pendientes. Si no nombran un cliente, sumá todos. GH2 Super es la matriz GH2 S. No digas que no podés consultar entregas pendientes si el usuario tiene Stock, Expedición, Ventas o Cotizaciones y órdenes.',
     'Si el usuario tiene Pre-Editor, podés entrar al Pre-Editor. Para un silo, un equipo del catálogo o una precotización, usá buscar_preeditor, buscar_precotizaciones o ver_precotizacion. Buscá los equipos en Producto-Venta con las palabras del pedido, por ejemplo silo 30 tn cono 60, y mostrá código, modelo, nombre y familia. No digas que no tenés permiso para el Pre-Editor si esa zona está en su lista.',
-    'Si piden una pre-edición de cotización, buscá cada equipo en Producto-Venta y armala con preparar_precotizacion. No uses preparar_cotizacion para el Pre-Editor: esa herramienta es solo para cotizaciones de venta.',
+    'Si piden una pre-edición de cotización, buscá cada equipo en Producto-Venta y armala con preparar_precotizacion. No uses preparar_cotizacion para el Pre-Editor: esa herramienta es solo para cotizaciones de venta. No pidas CONFIRMAR si preparar_precotizacion no dejó la pre-edición pendiente. Si falta un equipo o un precio, igual llamá a preparar_precotizacion con los que sí encontraste, avisale al usuario y después pedí CONFIRMAR.',
+    'Si dicen crear la cotización, pasar esto a cotización o transformarla en cotización, y están hablando de una precotización, usá preparar_pasar_precotizacion. Preguntá de a dos: si usa el mismo título, si el vendedor es el usuario, si es cotización de equipos, si incluye VIA 2 y, si incluye, en qué porcentaje de UNO. No crees la cotización hasta que responda CONFIRMAR.',
     'Si preguntan qué vino comprando un cliente, usá compras_cliente. Para matrices, filtrá producto matriz. Resumí producto, cantidad, última fecha y, si puede ver precios, el precio pagado. No abras las órdenes una por una.',
-    'Una cotización o una pre-edición se crea solo después de que el usuario confirma. Antes mostrale el resumen y pedile que responda CONFIRMAR.',
+    'Una cotización o una pre-edición se crea solo después de que el usuario confirma. Antes mostrale el resumen y pedile que responda CONFIRMAR. Si confirma, llamá a confirmar_cotizacion. No digas que la creaste o generaste si esa herramienta no devolvió creada.',
     'Si pide el PDF de una cotización, o dice enviarme pdf, mandale el PDF con enviar_pdf_cotizacion. Si no dice el número, usá la última cotización de la charla. No digas que no tenés permiso para el PDF.',
     'No apruebes, canceles, borres ni despaches nada.',
     'Si no encontrás un dato, decilo.',
@@ -215,17 +216,16 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
   ];
   const tools = definiciones(usuario);
   let tokens = 0;
+  let contexto = input.slice();
   let data = await pedirGrok({
     model: modeloUsado,
     reasoning: { effort: esfuerzoDe(modeloUsado) },
-    input,
+    input: contexto,
     tools,
   });
   tokens += (usoDe(data) || {}).total || 0;
 
-  for (let vuelta = 0; vuelta < 6; vuelta += 1) {
-    const pendientes = llamadas(data);
-    if (!pendientes.length) break;
+  async function correrLlamadas(pendientes) {
     const salidas = [];
     for (const llamada of pendientes) {
       let args = {};
@@ -242,16 +242,42 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
         output: JSON.stringify(resultado),
       });
     }
+    return salidas;
+  }
+
+  for (let vuelta = 0; vuelta < 6; vuelta += 1) {
+    const pendientes = llamadas(data);
+    if (!pendientes.length) break;
+    const salidas = await correrLlamadas(pendientes);
+    contexto = contexto.concat(data.output || [], salidas);
     data = await pedirGrok({
       model: modeloUsado,
       reasoning: { effort: esfuerzoDe(modeloUsado) },
-      input: [...input, ...(data.output || []), ...salidas],
+      input: contexto,
       tools,
     });
     tokens += (usoDe(data) || {}).total || 0;
   }
 
-  const respuesta = textoSalida(data) || 'No pude armar una respuesta.';
+  let respuesta = textoSalida(data);
+  if (!respuesta) {
+    const pendientes = llamadas(data);
+    if (pendientes.length) {
+      const salidas = await correrLlamadas(pendientes);
+      contexto = contexto.concat(data.output || [], salidas);
+    }
+    data = await pedirGrok({
+      model: modeloUsado,
+      reasoning: { effort: esfuerzoDe(modeloUsado) },
+      input: contexto.concat([{
+        role: 'user',
+        content: 'Respondé ahora en texto, corto y claro, con lo que ya averiguaste. No uses herramientas.',
+      }]),
+    });
+    tokens += (usoDe(data) || {}).total || 0;
+    respuesta = textoSalida(data);
+  }
+  if (!respuesta) respuesta = 'No pude completar esa consulta. Probá de nuevo con el nombre más completo.';
   const mensajes = historial.concat([
     { rol: 'user', texto, en: new Date() },
     { rol: 'assistant', texto: respuesta, en: new Date() },

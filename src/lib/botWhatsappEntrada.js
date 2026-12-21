@@ -4,7 +4,8 @@ const BotWhatsappMensaje = require('../models/BotWhatsappMensaje');
 const { leerConfig, usuarioDeTelefono, guardarMensajeBot, guardarInstrucciones, pedidoNika } = require('./botWhatsapp');
 const { bajarMedia, enviarTexto, enviarAudio } = require('./botWhatsappApi');
 const { responder, transcribir, hablar, interpretarEnsenanza } = require('./botWhatsappGrok');
-const { confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion } = require('./botWhatsappHerramientas');
+const { confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion, preguntasPasar } = require('./botWhatsappHerramientas');
+const Quote = require('../models/Quote');
 
 function firmaValida(raw, encabezado, secret) {
   if (!secret) return true;
@@ -28,9 +29,32 @@ function mensajesDe(body) {
 }
 
 function esSi(texto) {
-  const limpio = String(texto || '').trim();
-  return /^(s[ií]|confirmo|confirmar|confirmado|dale|ok|de acuerdo)[.!]?$/i.test(limpio)
-    || /^(s[ií],?\s+)?confirmad[oa][.!]?$/i.test(limpio);
+  const limpio = String(texto || '').trim().replace(/\s+/g, ' ');
+  return /^(s[ií]|confirmo|confirmar|confirmado|confirmada|dale|ok|de acuerdo)[.!]?$/i.test(limpio)
+    || /^(s[ií],?\s+)?confirmad[oa][.!]?$/i.test(limpio)
+    || /^(s[ií]|dale|ok|de acuerdo)[,.]?\s+(confirmar|confirmo|confirmado|confirmada)([.!].*)?$/i.test(limpio);
+}
+
+function ultimoBotPidioConfirmar(charla) {
+  const mensajes = (charla && charla.mensajes) || [];
+  for (let i = mensajes.length - 1; i >= 0; i -= 1) {
+    if (mensajes[i] && mensajes[i].rol === 'assistant') {
+      const texto = String(mensajes[i].texto || '');
+      return /\bCONFIRMAR\b/.test(texto) || /respond[eé]\s+confirmar/i.test(texto);
+    }
+  }
+  return false;
+}
+
+function diceQueCreo(texto) {
+  const limpio = String(texto || '');
+  if (/\bconfirmar\b/i.test(limpio)) return false;
+  return /(gener[eé]|cre[eé]).{0,60}(pre-?cotizaci[oó]n|pre-?edici[oó]n|cotizaci[oó]n)/i.test(limpio);
+}
+
+function pideRespuestaConfirmar(texto) {
+  const limpio = String(texto || '');
+  return /\bCONFIRMAR\b/.test(limpio) || /respond[eé]\s+confirmar/i.test(limpio);
 }
 
 function esNo(texto) {
@@ -83,6 +107,16 @@ async function recordarCharla(telefonoCanon, usuarioTexto, botTexto) {
     { $set: { mensajes }, $setOnInsert: { telefonoCanon } },
     { upsert: true }
   );
+}
+
+async function corregirUltimaRespuesta(telefonoCanon, texto) {
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).select('mensajes').lean();
+  const mensajes = (charla && charla.mensajes) || [];
+  if (!mensajes.length) return;
+  const ultimo = mensajes[mensajes.length - 1];
+  if (!ultimo || ultimo.rol !== 'assistant') return;
+  ultimo.texto = texto;
+  await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { mensajes } });
 }
 
 async function yaVisto(telefonoCanon, id) {
@@ -166,9 +200,13 @@ async function atenderMensaje(mensaje) {
   const modeloPedido = configPedido ? configPedido.modeloNika : '';
 
   const charla = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).lean();
-  const pendiente = charla && charla.pendiente && (charla.pendiente.tipo === 'cotizacion' || charla.pendiente.tipo === 'precotizacion');
+  const pendiente = charla && charla.pendiente && (charla.pendiente.tipo === 'cotizacion' || charla.pendiente.tipo === 'precotizacion' || charla.pendiente.tipo === 'pasar_precotizacion');
+  const afirma = esSi(textoPedido);
+  const pidioConfirmar = ultimoBotPidioConfirmar(charla);
   let respuesta;
   let tokens = 0;
+  let viaGrok = false;
+  let textoGrok = '';
   try {
     const ensenanza = pedidoAprende(textoPedido);
     if (ensenanza !== null) {
@@ -199,16 +237,18 @@ async function atenderMensaje(mensaje) {
           }
         }
       }
-    } else if (pendiente && esSi(textoPedido)) {
+    } else if (pendiente && afirma && !(pendiente.tipo === 'pasar_precotizacion' && preguntasPasar(pendiente).length)) {
       const creada = await confirmarCotizacion(registrado.usuario, registrado.telefonoCanon);
       respuesta = creada.error
         ? creada.error
         : (creada.aviso || `Listo. Creé la cotización ${creada.numero}.`);
-    } else if (pendiente && esNo(textoPedido)) {
+    } else if (pendiente && esNo(textoPedido) && !(pendiente.tipo === 'pasar_precotizacion' && preguntasPasar(pendiente).length)) {
       await cancelarPendiente(registrado.telefonoCanon);
       respuesta = pendiente.tipo === 'precotizacion'
         ? 'Listo, no creé la pre-edición.'
         : 'Listo, no creé la cotización.';
+    } else if (!pendiente && afirma && pidioConfirmar) {
+      respuesta = 'No quedó nada pendiente para crear. Pedime de nuevo la precotización con el cliente y los equipos.';
     } else if (pidePdf(textoPedido)) {
       const numero = await cotizacionPedida(textoPedido, registrado.telefonoCanon, charla && charla.mensajes);
       if (!numero) {
@@ -225,15 +265,43 @@ async function atenderMensaje(mensaje) {
         vinoAudio: contenido.audio,
         modelo: modeloPedido || undefined,
       });
+      viaGrok = true;
+      textoGrok = salida.texto;
       respuesta = salida.texto;
       tokens = salida.tokens || 0;
+      if (pideRespuestaConfirmar(respuesta)) {
+        const ahora = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
+        if (!(ahora && ahora.pendiente)) {
+          respuesta = 'No pude dejarla lista para crear. Pedime de nuevo el cliente y los equipos.';
+        }
+      }
+      if (diceQueCreo(respuesta)) {
+        const ahora = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
+        if (ahora && ahora.pendiente) {
+          respuesta = 'Todavía no la creé. Respondé CONFIRMAR para guardarla.';
+        } else {
+          const usuarioId = registrado.usuario._id || registrado.usuario.id;
+          const reciente = usuarioId
+            ? await Quote.findOne({
+              usuario: usuarioId,
+              createdAt: { $gte: new Date(Date.now() - 2 * 60 * 1000) },
+            }).select('_id cliente').lean()
+            : null;
+          if (!reciente) {
+            respuesta = 'No llegué a guardarla. Pedime de nuevo la precotización y confirmá cuando te lo pida.';
+          }
+        }
+      }
       if (salida.audio) {
+        if (respuesta !== textoGrok) await corregirUltimaRespuesta(registrado.telefonoCanon, respuesta);
         await mandarRespuesta(de, registrado, mensaje, respuesta, tokens, true);
         return;
       }
     }
 
-    if (pedidoAprende(textoPedido) !== null || pidePdf(textoPedido) || (pendiente && (esSi(textoPedido) || esNo(textoPedido)))) {
+    if (viaGrok) {
+      if (respuesta !== textoGrok) await corregirUltimaRespuesta(registrado.telefonoCanon, respuesta);
+    } else {
       await recordarCharla(registrado.telefonoCanon, contenido.texto, respuesta);
     }
 

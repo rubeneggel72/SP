@@ -458,6 +458,7 @@ main { width: min(1280px, calc(100% - 32px)); margin: 24px auto 48px; }
 }
 .encabezado.chico { align-items: center; margin-top: 18px; }
 .acciones-top, .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.acciones-top [hidden] { display: none; }
 form.fijar-fecha { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 form.fijar-fecha label { margin: 0; }
 form.fijar-fecha input { width: 6em; }
@@ -641,6 +642,39 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
 }
 .ficha-moneda .campo-cambio { flex: 0 0 7em; min-width: 7em; }
 .ficha-moneda [hidden] { display: none; }
+.ficha.ficha-venta {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.ficha-venta .col-1 { grid-column: span 1; }
+.ficha-venta .col-2 { grid-column: span 2; }
+.ficha-venta .col-3 { grid-column: span 3; }
+.ficha-venta .col-4 { grid-column: span 4; }
+.ficha-venta .col-5 { grid-column: span 5; }
+.ficha-venta .campo-equipo {
+  align-items: flex-start;
+}
+.ficha-venta .campo-equipo input {
+  width: 16px;
+  height: 16px;
+  margin: 10px 0 0;
+  accent-color: var(--logo);
+}
+.ficha-venta .recuadro-totales {
+  margin: 4px 0 12px;
+  padding: 12px 12px 0;
+  border: 0.5px solid var(--borde-tabla);
+  border-radius: 10px;
+  background: var(--card);
+}
+@media (max-width: 900px) {
+  .ficha.ficha-venta { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .ficha-venta .col-1,
+  .ficha-venta .col-2,
+  .ficha-venta .col-3 { grid-column: span 3; }
+  .ficha-venta .col-4,
+  .ficha-venta .col-5 { grid-column: span 6; }
+}
 .usos-producto { margin-top: 16px; }
 .fila-generico { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .fila-generico form { margin: 0; }

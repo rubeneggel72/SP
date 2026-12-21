@@ -1,0 +1,50 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Stock</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %> con STK marcado y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.</p>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/stock">
+    <input type="search" name="q" value="<%= q %>" placeholder="código+nombre" aria-label="Filtrar productos">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/stock">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Nombre</th>
+          <th>Unidad</th>
+          <th class="num">Existencia</th>
+          <th class="num">Comprometidas</th>
+          <th class="num">Disponible</th>
+          <th class="num" title="Cantidad mínima para reposición">C.min</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!productos.length) { %>
+          <tr><td colspan="7" class="vacio">No hay productos STK por debajo de la cantidad mínima.</td></tr>
+        <% } %>
+        <% productos.forEach(function (producto, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/stock/productos/<%= producto.odooId %>" title="Doble clic para abrir">
+            <td><%= producto.codigo %></td>
+            <td><%= producto.nombre %></td>
+            <td><%= producto.unidad %></td>
+            <td class="num"><%= cantidad(producto.existencia) %></td>
+            <td class="num"><%= cantidad(producto.comprometidas) %></td>
+            <td class="num"><%= cantidad(producto.disponible) %></td>
+            <td class="num"><%= cantidad(producto.minReposicion) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <%- include('partials/paginacion') %>
+</section>
+<script src="/js/lista.js"></script>
+<%- include('partials/footer') %>

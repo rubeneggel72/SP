@@ -6,6 +6,7 @@ const Quote = require('../models/Quote');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
 const { buscarProductos } = require('./stock');
 const { crearCotizacion, leerOrden, buscarClientes, buscarProductos: buscarProductosVenta } = require('./ventas');
+const { pasarPrecotizacion, vendedorPorNombre, porcentajeDe } = require('./precotizacionVenta');
 const { fold, terminosBusqueda, coincideBusqueda } = require('./texto');
 const { formatPrecio, formatCantidad, parseCantidad } = require('./format');
 const { puede, vePrecios } = require('./botWhatsapp');
@@ -28,11 +29,18 @@ function sinPermiso(zona) {
 async function buscarClientesBot(consulta) {
   const q = termino(consulta);
   if (q.length < 2) return { error: 'Pedí al menos 2 letras del cliente.' };
-  const filas = await Contacto.find({
+  let filas = await Contacto.find({
     activo: { $ne: false },
     cliente: true,
     $or: [{ nombre: regex(q) }, { empresa: regex(q) }, { fiscal: regex(q) }],
   }).sort({ nombre: 1 }).limit(8).select('odooId nombre empresa ciudad telefono').lean();
+  if (!filas.length) {
+    const cerca = await clientesCerca(q);
+    const ids = cerca.slice(0, 8).map((item) => item.fila.odooId);
+    if (ids.length) {
+      filas = await Contacto.find({ odooId: { $in: ids } }).select('odooId nombre empresa ciudad telefono').lean();
+    }
+  }
   return {
     clientes: filas.map((fila) => ({
       id: fila.odooId,
@@ -82,8 +90,40 @@ function distancia(a, b) {
   return filas[uno.length][otro.length];
 }
 
+const PALABRAS_CLIENTE = new Set([
+  'hijos', 'hija', 'hijas', 'hnos', 'hermanos', 'sociedad', 'limitada',
+  'cooperativa', 'asociacion', 'compania', 'argentina', 'srl', 'sas',
+]);
+
 function tokensNombre(valor) {
-  return fold(valor).split(/[^a-z0-9]+/).filter((parte) => parte.length >= 4);
+  return fold(valor).split(/[^a-z0-9]+/).filter((parte) => (
+    parte.length >= 4 && !PALABRAS_CLIENTE.has(parte)
+  ));
+}
+
+function puntajeCliente(pedidos, nombres) {
+  if (!pedidos.length || !nombres.length) return null;
+  let suma = 0;
+  for (const pedido of pedidos) {
+    let mejor = 99;
+    nombres.forEach((nombre) => {
+      mejor = Math.min(mejor, distancia(pedido, nombre));
+    });
+    const tope = pedido.length <= 5 ? 1 : 2;
+    if (mejor > tope) return null;
+    suma += mejor;
+  }
+  return suma;
+}
+
+async function clientesCerca(consulta) {
+  const pedidos = tokensNombre(consulta);
+  if (!pedidos.length) return [];
+  const todos = await Contacto.find({ activo: { $ne: false }, cliente: true }).select('odooId nombre').lean();
+  return todos.map((fila) => ({
+    fila,
+    puntaje: puntajeCliente(pedidos, tokensNombre(fila.nombre)),
+  })).filter((item) => item.puntaje != null).sort((a, b) => a.puntaje - b.puntaje || a.fila.nombre.localeCompare(b.fila.nombre, 'es'));
 }
 
 async function clienteParecido(consulta) {
@@ -97,21 +137,9 @@ async function clienteParecido(consulta) {
   if (directos.length === 1) return { cliente: directos[0] };
   if (directos.length > 1) return { error: 'Hay varios clientes con ese nombre. Pedí el nombre más completo.' };
 
-  const pedidos = tokensNombre(q);
-  if (!pedidos.length) return { error: 'No encontré ese cliente.' };
-  const todos = await Contacto.find({ activo: { $ne: false }, cliente: true }).select('odooId nombre').lean();
-  const cerca = todos.map((fila) => {
-    const nombres = tokensNombre(fila.nombre);
-    let mejor = 99;
-    pedidos.forEach((pedido) => {
-      nombres.forEach((nombre) => {
-        mejor = Math.min(mejor, distancia(pedido, nombre));
-      });
-    });
-    return { fila, mejor };
-  }).filter((item) => item.mejor <= 2).sort((a, b) => a.mejor - b.mejor);
+  const cerca = await clientesCerca(q);
   if (!cerca.length) return { error: 'No encontré ese cliente.' };
-  if (cerca.length > 1 && cerca[0].mejor === cerca[1].mejor) {
+  if (cerca.length > 1 && cerca[0].puntaje === cerca[1].puntaje) {
     return { error: 'Hay varios clientes parecidos. Pedí el nombre más completo.' };
   }
   return { cliente: cerca[0].fila };
@@ -636,19 +664,53 @@ async function completarPrecotizacion(pendiente) {
   const cliente = await clientePrecotizacion(pendiente.cliente);
   if (cliente.error) return cliente;
   const lineas = [];
+  const faltantes = [];
+  const sinPrecio = [];
   for (const linea of pendiente.lineas || []) {
-    const hallado = await hallarProductoVenta(linea.codigo || linea.modelo || linea.producto);
-    if (hallado.error) return hallado;
-    lineas.push({
+    let hallado;
+    if (linea.productoId) {
+      const producto = await Product.findById(linea.productoId).lean();
+      hallado = producto
+        ? { producto }
+        : { error: `No encontré ${linea.modelo || linea.producto || linea.codigo} en Producto-Venta.` };
+    } else {
+      hallado = await hallarProductoVenta(linea.codigo || linea.modelo || linea.producto);
+    }
+    if (hallado.error) {
+      faltantes.push({
+        pedido: linea.modelo || linea.producto || linea.codigo,
+        cantidad: linea.cantidad,
+        error: hallado.error,
+        opciones: hallado.opciones,
+      });
+      continue;
+    }
+    const item = {
       producto: hallado.producto.nombre || linea.producto,
       codigo: hallado.producto.codigo || '',
       modelo: hallado.producto.modelo || '',
       productoId: String(hallado.producto._id),
       cantidad: parseCantidad(linea.cantidad),
       precioEst: hallado.producto.precioEst,
-    });
+    };
+    lineas.push(item);
+    if (item.precioEst == null) sinPrecio.push(item.modelo || item.producto);
   }
-  return { ...pendiente, cliente: cliente.cliente, lineas };
+  if (!lineas.length) {
+    return {
+      error: (faltantes[0] && faltantes[0].error) || 'Falta al menos un equipo de Producto-Venta.',
+      faltantes,
+    };
+  }
+  const faltantesPrevios = Array.isArray(pendiente.faltantes) ? pendiente.faltantes : [];
+  const sinPrecioPrevios = Array.isArray(pendiente.sinPrecio) ? pendiente.sinPrecio : [];
+  return {
+    ...pendiente,
+    cliente: cliente.cliente,
+    lineas,
+    faltantes: faltantes.length ? faltantes : faltantesPrevios,
+    sinPrecio: sinPrecio.length ? sinPrecio : sinPrecioPrevios,
+  };
 }
 
 async function prepararPrecotizacion(args, usuario, telefonoCanon) {
@@ -675,11 +737,20 @@ async function prepararPrecotizacion(args, usuario, telefonoCanon) {
     { $set: { pendiente } },
     { upsert: true }
   );
+  const avisos = ['Todavía no se creó. Pedile al usuario que responda CONFIRMAR para crear la pre-edición, o NO para cancelar.'];
+  if (pendiente.faltantes && pendiente.faltantes.length) {
+    avisos.push(`No encontré: ${pendiente.faltantes.map((item) => item.pedido).join(', ')}. Avisale antes de pedir CONFIRMAR. Se puede armar igual con los equipos encontrados.`);
+  }
+  if (pendiente.sinPrecio && pendiente.sinPrecio.length) {
+    avisos.push(`Faltan precios de: ${pendiente.sinPrecio.join(', ')}. Avisale que puede armarla igual y que esos precios hay que completarlos.`);
+  }
   return {
     pendiente: true,
-    aviso: 'Todavía no se creó. Pedile al usuario que responda CONFIRMAR para crear la pre-edición, o NO para cancelar.',
+    aviso: avisos.join(' '),
     cliente: pendiente.cliente,
     titulo: pendiente.titulo,
+    faltantes: pendiente.faltantes || [],
+    sinPrecio: pendiente.sinPrecio || [],
     lineas: pendiente.lineas.map((linea) => ({
       codigo: linea.codigo,
       modelo: linea.modelo,
@@ -738,22 +809,169 @@ async function confirmarPrecotizacion(usuario, telefonoCanon) {
     cambios: ['Creó la cotización.', ...quote.items.map((item) => `Se agregó «${item.modelo || item.nombre || 'Ítem'}».`)],
   });
   await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+  const avisos = [`Listo. Creé la pre-edición de cotización para ${quote.cliente}.`];
+  if (listo.faltantes && listo.faltantes.length) {
+    avisos.push(`No incluí: ${listo.faltantes.map((item) => item.pedido).join(', ')}.`);
+  }
+  if (listo.sinPrecio && listo.sinPrecio.length) {
+    avisos.push(`Faltan precios de: ${listo.sinPrecio.join(', ')}. Hay que completarlos.`);
+  }
   return {
     creada: true,
     tipo: 'precotizacion',
     id: String(quote._id),
     titulo: quote.titulo,
     cliente: quote.cliente,
-    aviso: `Listo. Creé la pre-edición de cotización para ${quote.cliente}.`,
+    faltantes: listo.faltantes || [],
+    aviso: avisos.join(' '),
   };
+}
+
+function siNo(valor) {
+  if (valor === true || valor === false) return valor;
+  const limpio = String(valor || '').trim().toLowerCase();
+  if (!limpio) return null;
+  if (/^(s[ií]|si|dale|ok|correcto|true|1)$/i.test(limpio)) return true;
+  if (/^(no|false|0)$/i.test(limpio)) return false;
+  return null;
+}
+
+function preguntasPasar(pendiente) {
+  const faltan = [];
+  if (pendiente.mismoTitulo == null) faltan.push(`¿Usamos el mismo título «${pendiente.tituloActual || 'Sin título'}»?`);
+  else if (pendiente.mismoTitulo === false && !pendiente.titulo) faltan.push('¿Qué título le ponemos?');
+  if (pendiente.vendedorYo == null && !pendiente.vendedor) faltan.push('¿El vendedor sos vos?');
+  else if (pendiente.vendedorYo === false && !pendiente.vendedor) faltan.push('¿Quién es el vendedor?');
+  if (pendiente.equipo == null) faltan.push('¿Es una cotización de equipos?');
+  if (pendiente.via2 == null) faltan.push('¿Incluye VIA 2?');
+  else if (pendiente.via2 && pendiente.unoPorc == null) faltan.push('¿En qué porcentaje de UNO?');
+  return faltan.slice(0, 2);
+}
+
+async function hallarPrecotizacion(consulta, usuario) {
+  const q = termino(consulta);
+  const filtro = veTodasPrecotizaciones(usuario) ? {} : { usuario: usuario._id || usuario.id };
+  if (!q) {
+    return Quote.findOne(filtro).sort({ createdAt: -1 });
+  }
+  return Quote.findOne({
+    ...filtro,
+    $or: [{ titulo: regex(q) }, { numero: regex(q) }, { cliente: regex(q) }],
+  }).sort({ createdAt: -1 });
+}
+
+async function prepararPasarPrecotizacion(args, usuario, telefonoCanon) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('pasar una precotización a cotización');
+  if (!puede(usuario, ['ventas', 'ordenesVenta'])) return sinPermiso('armar cotizaciones');
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).lean();
+  const previo = charla && charla.pendiente && charla.pendiente.tipo === 'pasar_precotizacion'
+    ? charla.pendiente
+    : null;
+  let quote = null;
+  if (previo && previo.quoteId) quote = await Quote.findById(previo.quoteId);
+  if (!quote) quote = await hallarPrecotizacion(args.consulta, usuario);
+  if (!quote) return { error: 'No encontré esa precotización.' };
+  const pendiente = {
+    tipo: 'pasar_precotizacion',
+    creado: Date.now(),
+    quoteId: String(quote._id),
+    tituloActual: quote.titulo || '',
+    cliente: quote.cliente || '',
+    numero: quote.numero || '',
+    mismoTitulo: previo && previo.mismoTitulo != null ? previo.mismoTitulo : siNo(args.mismoTitulo),
+    titulo: String(args.titulo || (previo && previo.titulo) || '').trim().slice(0, 200),
+    vendedorYo: previo && previo.vendedorYo != null ? previo.vendedorYo : siNo(args.vendedorYo),
+    vendedor: String(args.vendedor || (previo && previo.vendedor) || '').trim(),
+    equipo: previo && previo.equipo != null ? previo.equipo : siNo(args.equipo),
+    via2: previo && previo.via2 != null ? previo.via2 : siNo(args.via2),
+    unoPorc: porcentajeDe(args.unoPorc != null ? args.unoPorc : (previo && previo.unoPorc)),
+  };
+  if (pendiente.mismoTitulo === true) pendiente.titulo = pendiente.tituloActual;
+  if (pendiente.via2 === false) pendiente.unoPorc = 100;
+  const preguntas = preguntasPasar(pendiente);
+  await BotWhatsappCharla.updateOne(
+    { telefonoCanon },
+    { $set: { pendiente } },
+    { upsert: true }
+  );
+  if (preguntas.length) {
+    return {
+      pendiente: true,
+      preguntar: preguntas,
+      aviso: `Preguntale de a dos: ${preguntas.join(' ')}`,
+      cliente: pendiente.cliente,
+      titulo: pendiente.tituloActual,
+      numero: pendiente.numero,
+    };
+  }
+  return {
+    pendiente: true,
+    aviso: 'Todavía no se creó. Pedile al usuario que responda CONFIRMAR para pasar la precotización a cotización, o NO para cancelar.',
+    cliente: pendiente.cliente,
+    titulo: pendiente.titulo,
+    vendedor: pendiente.vendedorYo ? (usuario.nombre || 'el usuario') : (pendiente.vendedor || 'sin vendedor'),
+    equipo: pendiente.equipo,
+    via2: pendiente.via2,
+    unoPorc: pendiente.unoPorc,
+    numero: pendiente.numero,
+  };
+}
+
+async function confirmarPasarPrecotizacion(usuario, telefonoCanon) {
+  if (!puede(usuario, ['preeditor'])) return sinPermiso('pasar una precotización a cotización');
+  if (!puede(usuario, ['ventas', 'ordenesVenta'])) return sinPermiso('armar cotizaciones');
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).lean();
+  const pendiente = charla && charla.pendiente;
+  if (!pendiente || pendiente.tipo !== 'pasar_precotizacion') {
+    return { error: 'No hay una precotización esperando para pasar a cotización.' };
+  }
+  if (preguntasPasar(pendiente).length) {
+    return { error: `Todavía faltan datos. ${preguntasPasar(pendiente).join(' ')}` };
+  }
+  if (Date.now() - Number(pendiente.creado || 0) > 30 * 60 * 1000) {
+    await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+    return { error: 'El pedido venció. Hay que armarlo de nuevo.' };
+  }
+  const quote = await Quote.findById(pendiente.quoteId);
+  if (!quote) return { error: 'No encontré esa precotización.' };
+  let vendedorId = null;
+  if (pendiente.vendedorYo) {
+    const hallado = await vendedorPorNombre(usuario.nombre || usuario.email);
+    vendedorId = hallado && hallado.id;
+  } else if (pendiente.vendedor) {
+    const hallado = await vendedorPorNombre(pendiente.vendedor);
+    if (!hallado) return { error: 'No encontré ese vendedor.' };
+    vendedorId = hallado.id;
+  }
+  try {
+    const resultado = await pasarPrecotizacion(quote, {
+      titulo: pendiente.titulo || quote.titulo,
+      equipo: Boolean(pendiente.equipo),
+      via2: Boolean(pendiente.via2),
+      unoPorc: pendiente.unoPorc,
+      vendedorId,
+    });
+    await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
+    return {
+      creada: true,
+      numero: resultado.numero,
+      aviso: resultado.numero
+        ? `Listo. Quedó la cotización ${resultado.numero}.`
+        : 'Listo. Quedó la cotización.',
+    };
+  } catch (err) {
+    return { error: err.message || 'No se pudo pasar a cotización.' };
+  }
 }
 
 async function confirmarCotizacion(usuario, telefonoCanon) {
   const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).lean();
   const pendiente = charla && charla.pendiente;
   if (pendiente && pendiente.tipo === 'precotizacion') return confirmarPrecotizacion(usuario, telefonoCanon);
+  if (pendiente && pendiente.tipo === 'pasar_precotizacion') return confirmarPasarPrecotizacion(usuario, telefonoCanon);
+  if (!pendiente) return { error: 'No hay una cotización ni una pre-edición esperando confirmación.' };
   if (!puede(usuario, ['ventas', 'ordenesVenta'])) return sinPermiso('armar cotizaciones');
-  if (!pendiente || pendiente.tipo !== 'cotizacion') return { error: 'No hay una cotización esperando confirmación.' };
+  if (pendiente.tipo !== 'cotizacion') return { error: 'No hay una cotización esperando confirmación.' };
   if (Date.now() - Number(pendiente.creado || 0) > 30 * 60 * 1000) {
     await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
     return { error: 'La cotización pendiente venció. Hay que armarla de nuevo.' };
@@ -935,6 +1153,24 @@ function definiciones(usuario) {
     });
     tools.push({
       type: 'function',
+      name: 'preparar_pasar_precotizacion',
+      description: 'Pasa una precotización a cotización de venta. Si faltan datos, devuelve hasta dos preguntas. No crea nada hasta que el usuario confirme. Usala cuando digan crear la cotización, pasar esto a cotización o transformarla en cotización, si están hablando de una precotización.',
+      parameters: {
+        type: 'object',
+        properties: {
+          consulta: { type: 'string', description: 'Título, número o cliente de la precotización. Vacío usa la última.' },
+          mismoTitulo: { type: 'string', description: 'sí o no, si usa el mismo título.' },
+          titulo: { type: 'string', description: 'Título nuevo si no usa el mismo.' },
+          vendedorYo: { type: 'string', description: 'sí si el vendedor es el usuario.' },
+          vendedor: { type: 'string', description: 'Nombre del vendedor si no es el usuario.' },
+          equipo: { type: 'string', description: 'sí o no, si es cotización de equipos.' },
+          via2: { type: 'string', description: 'sí o no, si incluye VIA 2.' },
+          unoPorc: { type: 'string', description: 'Porcentaje de UNO si incluye VIA 2.' },
+        },
+      },
+    });
+    tools.push({
+      type: 'function',
       name: 'preparar_precotizacion',
       description: 'Arma una pre-edición de cotización del Pre-Editor con equipos de Producto-Venta y la deja pendiente. No la crea hasta que el usuario confirme. Usala cuando pidan una pre-edición, no una cotización de venta.',
       parameters: {
@@ -991,13 +1227,26 @@ function definiciones(usuario) {
     tools.push({
       type: 'function',
       name: 'confirmar_cotizacion',
-      description: 'Crea en Sputnik la cotización pendiente, solo después de que el usuario confirmó.',
+      description: 'Crea en Sputnik la cotización o pre-edición pendiente, solo después de que el usuario confirmó.',
       parameters: { type: 'object', properties: {} },
     });
     tools.push({
       type: 'function',
       name: 'cancelar_pendiente',
       description: 'Descarta la cotización que estaba esperando confirmación.',
+      parameters: { type: 'object', properties: {} },
+    });
+  } else if (puede(usuario, ['preeditor'])) {
+    tools.push({
+      type: 'function',
+      name: 'confirmar_cotizacion',
+      description: 'Crea en Sputnik la pre-edición pendiente, solo después de que el usuario confirmó.',
+      parameters: { type: 'object', properties: {} },
+    });
+    tools.push({
+      type: 'function',
+      name: 'cancelar_pendiente',
+      description: 'Descarta la pre-edición que estaba esperando confirmación.',
       parameters: { type: 'object', properties: {} },
     });
   }
@@ -1018,6 +1267,7 @@ async function ejecutarHerramienta(nombre, args, usuario, telefonoCanon) {
   if (nombre === 'buscar_precotizaciones') return buscarPrecotizaciones(args.consulta, usuario);
   if (nombre === 'ver_precotizacion') return verPrecotizacion(args.consulta, usuario);
   if (nombre === 'preparar_precotizacion') return prepararPrecotizacion(args, usuario, telefonoCanon);
+  if (nombre === 'preparar_pasar_precotizacion') return prepararPasarPrecotizacion(args, usuario, telefonoCanon);
   if (nombre === 'buscar_cotizaciones') {
     if (!puede(usuario, ['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock'])) {
       return sinPermiso('consultar cotizaciones');
@@ -1038,4 +1288,4 @@ async function ejecutarHerramienta(nombre, args, usuario, telefonoCanon) {
   return { error: 'Esa consulta no está disponible.' };
 }
 
-module.exports = { definiciones, ejecutarHerramienta, confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion };
+module.exports = { definiciones, ejecutarHerramienta, confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion, preguntasPasar };

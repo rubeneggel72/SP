@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=305">
+  <link rel="stylesheet" href="/css/app.css?v=308">
   <link rel="icon" href="/favicon.ico?v=2" sizes="64x64">
   <link rel="icon" href="/favicon.png?v=2" type="image/png" sizes="64x64">
 </head>
@@ -64,7 +64,7 @@
         <% } %>
         <% if (nav.stock) { %>
         <div class="menu">
-          <span class="sin-destino<%= seccion === 'stock' || seccion === 'expedicion' || seccion === 'entregas' || seccion === 'expedicion-odoo' ? ' activo' : '' %>">Stock</span>
+          <a class="<%= seccion === 'stock' || seccion === 'expedicion' || seccion === 'entregas' || seccion === 'expedicion-odoo' ? 'activo' : '' %>" href="/stock" target="_blank" rel="noopener">Stock</a>
           <div class="submenu">
             <a href="/stock/productos">Productos</a>
             <a href="/stock/recepciones">Recepciones</a>

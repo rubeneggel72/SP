@@ -428,6 +428,44 @@ function elegirModoOdoo() {
   });
 }
 
+function sincronizarBotonesCotizacion() {
+  const numero = String((document.getElementById('numero-cotizacion') || {}).value || '').trim();
+  const pasar = document.getElementById('btn-odoo');
+  const crear = document.getElementById('btn-crear-cotizacion');
+  if (pasar) pasar.hidden = !numero;
+  if (crear) crear.hidden = Boolean(numero);
+}
+
+const campoNumero = document.getElementById('numero-cotizacion');
+if (campoNumero) {
+  campoNumero.addEventListener('input', sincronizarBotonesCotizacion);
+  sincronizarBotonesCotizacion();
+}
+
+const btnCrear = document.getElementById('btn-crear-cotizacion');
+if (btnCrear) {
+  btnCrear.addEventListener('click', async () => {
+    const ok = await guardar();
+    if (!ok) return;
+    if (String((document.getElementById('numero-cotizacion') || {}).value || '').trim()) {
+      sincronizarBotonesCotizacion();
+      return;
+    }
+    setEstado('Creando cotización…');
+    const res = await fetch(`/cotizaciones/${quoteId}/crear-venta`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.numero) {
+      document.getElementById('numero-cotizacion').value = data.numero;
+      sincronizarBotonesCotizacion();
+    }
+    setEstado(data.mensaje || data.error || 'No se pudo crear la cotización.');
+  });
+}
+
 document.getElementById('btn-odoo').addEventListener('click', async () => {
   const modo = await elegirModoOdoo();
   if (!modo) return;

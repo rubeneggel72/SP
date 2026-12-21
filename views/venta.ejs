@@ -51,8 +51,8 @@
   </div>
 </div>
 <form class="panel carga ficha-plana" method="post" action="/ventas/<%= orden.id %>/guardar">
-  <div class="ficha">
-    <label class="ancho">Empresa
+  <div class="ficha ficha-venta">
+    <label class="col-2">Empresa
       <span class="empresa-desplegable">
         <input type="hidden" name="empresa" value="<%= orden.empresa === 'ec2' ? 'ec2' : 'ec' %>">
         <button type="button" class="empresa-actual" aria-haspopup="listbox" aria-expanded="false" aria-label="Empresa" <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
@@ -84,7 +84,7 @@
         <% } %>
       </span>
     </label>
-    <label class="busca">
+    <label class="busca col-4">
       <span class="etiqueta-lupa">Cliente
         <a class="lupa-lista" href="/ventas/elegir-clientes?volver=<%= encodeURIComponent('/ventas/' + orden.id) %>" title="Ver clientes" aria-label="Ver clientes">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -95,13 +95,14 @@
         <input type="hidden" name="clienteId" value="">
       <% } %>
     </label>
-    <label>Título
+    <label class="col-1 campo-equipo">Equipo
+      <input type="checkbox" name="equipo" value="1" <%= orden.equipo ? 'checked' : '' %> <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
+    </label>
+    <label class="col-5">Título
       <input type="text" name="titulo" maxlength="200" value="<%= orden.titulo %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
     </label>
-    <label>Referencia del cliente
-      <input type="text" name="referencia" maxlength="120" value="<%= orden.referencia %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
-    </label>
-    <label>Vendedor
+    <input type="hidden" name="referencia" value="<%= orden.referencia %>">
+    <label class="col-3">Vendedor
       <% if (orden.vendedores.length) { %>
         <select name="vendedor" <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
           <option value="">—</option>
@@ -113,16 +114,15 @@
         <input type="text" value="<%= orden.vendedor %>" readonly>
       <% } %>
     </label>
+    <label class="col-3">Fecha creación
+      <input type="text" value="<%= orden.fechaCreacion ? formatDia(orden.fechaCreacion) : '—' %>" readonly>
+    </label>
     <% if (orden.estado === 'sale') { %>
-      <label>Fecha
-        <input type="text" value="<%= orden.fecha ? formatDia(orden.fecha) : '—' %>" readonly>
-      </label>
-    <% } else { %>
-      <label>Fecha
-        <input type="date" name="plazo" value="<%= orden.plazo %>" <%= orden.editable ? '' : 'readonly' %>>
+      <label class="col-3">Fecha venta
+        <input type="text" value="<%= orden.fechaVenta ? formatDia(orden.fechaVenta) : (orden.fecha ? formatDia(orden.fecha) : '—') %>" readonly>
       </label>
     <% } %>
-    <label>Entrega
+    <label class="col-3">Fecha entrega
       <input type="date" name="entrega" value="<%= orden.entregaDia %>" <%= orden.consulta || orden.estado === 'cancel' ? 'readonly' : '' %>>
     </label>
     <%
@@ -151,7 +151,7 @@
       const dosValor = Math.round((sumaDos / divisor) * 100) / 100;
       const ivaValor = Math.round((sumaIva / divisor) * 100) / 100;
     %>
-    <div class="ficha-moneda ancho">
+    <div class="ficha-moneda recuadro-totales ancho">
       <label class="campo-moneda">Moneda
         <% if (puedeMoneda) { %>
           <select name="moneda" id="campo-moneda">
@@ -168,13 +168,13 @@
       </label>
       <% } %>
       <% if (orden.esCotizacion && verPrecios) { %>
-      <label>UNO <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
+      <label>Precio 1 <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
         <input type="text" name="uno" id="campo-uno" inputmode="decimal" value="<%= formatPrecio(unoValor) %>" readonly>
       </label>
       <label>IVA <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
         <input type="text" id="campo-iva" value="<%= formatPrecio(ivaValor) %>" readonly>
       </label>
-      <label id="campo-dos-caja">DOS <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
+      <label id="campo-dos-caja">Precio 2 <span class="moneda-resumen" data-moneda-resumen="usd">(USD)</span>
         <input type="text" id="campo-dos" value="<%= formatPrecio(dosValor) %>" readonly>
       </label>
       <% } %>
@@ -187,9 +187,6 @@
   </div>
   <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="venta-marcas">
-    <label class="check">Equipo
-      <input type="checkbox" name="equipo" value="1" <%= orden.equipo ? 'checked' : '' %> <%= orden.consulta || orden.estado === 'cancel' ? 'disabled' : '' %>>
-    </label>
     <% if (orden.estado === 'sale' && (nav.ingenieria || orden.proyectoId)) { %>
     <label class="check">Proyecto
       <% if (orden.proyectoId) { %>

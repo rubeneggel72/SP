@@ -29,6 +29,7 @@ const {
 const Tablero = require('../models/Tablero');
 const Sensor = require('../models/Sensor');
 const { enviarCotizacion } = require('../lib/odoo');
+const { crearDesdePrecotizacion, vendedorPorNombre } = require('../lib/precotizacionVenta');
 const { fotoCotizacion, anotar, registrarDiferencias, listar } = require('../lib/actividadCotizacion');
 
 const CODIGOS_AUTO = {
@@ -628,6 +629,44 @@ router.post('/cotizaciones/:id/guardar', requireSeccion('preeditor'), asyncRoute
   }
   avisar(req, 'ok', 'Cotización guardada.');
   res.redirect(`/cotizaciones/${quote._id}`);
+}));
+
+router.post('/cotizaciones/:id/crear-venta', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return denegada(req, res);
+  if (String(quote.numero || '').trim()) {
+    const mensaje = 'Esta precotización ya tiene número. Usá Pasar a cotización.';
+    if (quiereJson(req)) return res.status(400).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+    return res.redirect(`/cotizaciones/${quote._id}`);
+  }
+  try {
+    const vendedor = await vendedorPorNombre(req.session.user && req.session.user.nombre);
+    const resultado = await crearDesdePrecotizacion(quote, {
+      titulo: quote.titulo,
+      equipo: true,
+      via2: false,
+      vendedorId: vendedor && vendedor.id,
+    });
+    await anotar(quote._id, req.session.user.id, {
+      tipo: 'cambio',
+      cambios: [`Se creó la cotización${resultado.numero ? ` ${resultado.numero}` : ''}.`],
+    });
+    const mensaje = resultado.numero
+      ? `Se creó la cotización ${resultado.numero}.`
+      : 'Se creó la cotización.';
+    if (quiereJson(req)) {
+      return res.json({ ok: true, mensaje, numero: resultado.numero, id: resultado.id });
+    }
+    avisar(req, 'ok', mensaje);
+    return res.redirect(`/cotizaciones/${quote._id}`);
+  } catch (err) {
+    if (!err.status) console.error(err);
+    const mensaje = err.status ? err.message : 'No se pudo crear la cotización.';
+    if (quiereJson(req)) return res.status(err.status || 500).json({ error: mensaje });
+    avisar(req, 'error', mensaje);
+    return res.redirect(`/cotizaciones/${quote._id}`);
+  }
 }));
 
 router.post('/cotizaciones/:id/odoo', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
