@@ -2,8 +2,18 @@
   const tablero = document.querySelector('.kanban');
   if (!tablero) return;
   const api = tablero.dataset.api || '/ventas/crm';
+  const puedeOrdenar = api === '/proyectos' || api === '/proyectos/tareas';
+  const reducirMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let arrastrada = null;
   let movio = false;
+  let modo = '';
+  let hueco = null;
+  let fantasma = null;
+  let origenLista = null;
+  let origenSiguiente = null;
+  let soltada = false;
+
+  const idsDe = (columna) => [...columna.querySelectorAll('.kanban-card:not(.arrastrando)')].map((tarjeta) => Number(tarjeta.dataset.id)).filter((id) => id > 0);
 
   const dinero = (valor, moneda) => {
     const n = Number(valor) || 0;
@@ -38,22 +48,132 @@
     return data;
   });
 
-  tablero.querySelectorAll('.kanban-card').forEach((tarjeta) => {
-    tarjeta.addEventListener('dragstart', (event) => {
-      if (event.target.closest('.tarea-editar, .estrellas')) {
+  const moverFantasma = (event) => {
+    if (!fantasma || (!event.clientX && !event.clientY)) return;
+    fantasma.style.left = `${event.clientX + 10}px`;
+    fantasma.style.top = `${event.clientY + 10}px`;
+  };
+
+  const limpiarArrastre = () => {
+    if (fantasma) fantasma.remove();
+    if (hueco) hueco.remove();
+    fantasma = null;
+    hueco = null;
+    tablero.querySelectorAll('.kanban-col.sobre').forEach((columna) => columna.classList.remove('sobre'));
+    tablero.querySelectorAll('.kanban-card').forEach((tarjeta) => {
+      tarjeta.style.transition = '';
+      tarjeta.style.transform = '';
+    });
+  };
+
+  const restaurar = () => {
+    if (arrastrada && !soltada && origenLista) {
+      if (origenSiguiente && origenSiguiente.parentElement === origenLista) origenLista.insertBefore(arrastrada, origenSiguiente);
+      else origenLista.appendChild(arrastrada);
+    }
+    if (arrastrada) arrastrada.classList.remove('arrastrando');
+    limpiarArrastre();
+    window.setTimeout(() => {
+      arrastrada = null;
+      modo = '';
+      origenLista = null;
+      origenSiguiente = null;
+      soltada = false;
+    }, 0);
+  };
+
+  const animarLista = (lista, mover) => {
+    const piezas = [...lista.querySelectorAll('.kanban-card, .kanban-hueco')];
+    const antes = new Map(piezas.map((pieza) => [pieza, pieza.getBoundingClientRect().top]));
+    mover();
+    if (reducirMovimiento) return;
+    piezas.forEach((pieza) => {
+      if (pieza === hueco || !pieza.isConnected) return;
+      const dy = antes.get(pieza) - pieza.getBoundingClientRect().top;
+      if (!dy) return;
+      pieza.style.transition = 'none';
+      pieza.style.transform = `translateY(${dy}px)`;
+      requestAnimationFrame(() => {
+        pieza.style.transition = 'transform 0.16s ease';
+        pieza.style.transform = '';
+      });
+    });
+  };
+
+  const ponerHueco = (lista, referencia, despues) => {
+    if (!hueco || !lista) return;
+    if (referencia === hueco) return;
+    const yaEsta = despues ? referencia.nextElementSibling === hueco : referencia.previousElementSibling === hueco;
+    if (hueco.parentElement === lista && yaEsta) return;
+    animarLista(lista, () => {
+      if (despues) referencia.after(hueco);
+      else referencia.before(hueco);
+    });
+    if (hueco.parentElement !== lista) lista.append(hueco);
+  };
+
+  const empezarArrastre = (tarjeta, event, nuevoModo) => {
+    arrastrada = tarjeta;
+    modo = nuevoModo;
+    movio = false;
+    soltada = false;
+    origenLista = tarjeta.parentElement;
+    origenSiguiente = tarjeta.nextElementSibling;
+    hueco = document.createElement('div');
+    hueco.className = 'kanban-hueco';
+    hueco.style.height = `${tarjeta.offsetHeight}px`;
+    tarjeta.before(hueco);
+    fantasma = tarjeta.cloneNode(true);
+    fantasma.classList.add('kanban-fantasma');
+    fantasma.classList.remove('arrastrando', 'soltar-antes', 'soltar-despues');
+    fantasma.style.width = `${tarjeta.offsetWidth}px`;
+    document.body.appendChild(fantasma);
+    moverFantasma(event);
+    tarjeta.classList.add('arrastrando');
+    const vacio = document.createElement('canvas');
+    vacio.width = 1;
+    vacio.height = 1;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', tarjeta.dataset.id);
+    event.dataTransfer.setDragImage(vacio, 0, 0);
+  };
+
+  const columnaOrigen = () => (origenLista ? origenLista.closest('.kanban-col') : null);
+
+  tablero.querySelectorAll('.kanban-asa').forEach((asa) => {
+    asa.addEventListener('mousedown', (event) => event.stopPropagation());
+    asa.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    asa.addEventListener('dragstart', (event) => {
+      const tarjeta = asa.closest('.kanban-card');
+      if (!tarjeta) {
         event.preventDefault();
         return;
       }
-      arrastrada = tarjeta;
-      movio = false;
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', tarjeta.dataset.id);
-      tarjeta.classList.add('arrastrando');
+      empezarArrastre(tarjeta, event, 'orden');
+      event.stopPropagation();
     });
-    tarjeta.addEventListener('dragend', () => {
-      tarjeta.classList.remove('arrastrando');
-      tablero.querySelectorAll('.kanban-col.sobre').forEach((columna) => columna.classList.remove('sobre'));
-      window.setTimeout(() => { arrastrada = null; }, 0);
+  });
+
+  tablero.querySelectorAll('.kanban-card').forEach((tarjeta) => {
+    tarjeta.addEventListener('dragstart', (event) => {
+      if (event.target.closest('.estrellas')) {
+        event.preventDefault();
+        return;
+      }
+      if (event.target.closest('.kanban-asa')) return;
+      empezarArrastre(tarjeta, event, 'etapa');
+    });
+    tarjeta.addEventListener('dragover', (event) => {
+      if (!arrastrada || !hueco || tarjeta.classList.contains('arrastrando')) return;
+      const columna = tarjeta.closest('.kanban-col');
+      if (modo === 'orden' && columna !== columnaOrigen()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const caja = tarjeta.getBoundingClientRect();
+      ponerHueco(tarjeta.parentElement, tarjeta, event.clientY > caja.top + caja.height / 2);
     });
     tarjeta.addEventListener('click', (event) => {
       if (movio) {
@@ -84,6 +204,17 @@
     });
   });
 
+  document.addEventListener('dragover', (event) => {
+    if (!arrastrada) return;
+    moverFantasma(event);
+  });
+  document.addEventListener('dragend', () => {
+    window.setTimeout(() => {
+      if (!arrastrada) return;
+      restaurar();
+    }, 0);
+  });
+
   tablero.querySelectorAll('.kanban-mas').forEach((boton) => {
     boton.addEventListener('click', () => {
       const form = boton.closest('.kanban-col').querySelector('.kanban-nueva');
@@ -107,8 +238,14 @@
 
   tablero.querySelectorAll('.kanban-col').forEach((columna) => {
     columna.addEventListener('dragover', (event) => {
+      if (!arrastrada || !hueco) return;
+      if (modo === 'orden' && columna !== columnaOrigen()) return;
       event.preventDefault();
       columna.classList.add('sobre');
+      const lista = columna.querySelector('.kanban-lista');
+      if (!lista) return;
+      if (event.target.closest('.kanban-card')) return;
+      if (hueco.parentElement !== lista) animarLista(lista, () => lista.append(hueco));
     });
     columna.addEventListener('dragleave', (event) => {
       if (!columna.contains(event.relatedTarget)) columna.classList.remove('sobre');
@@ -117,20 +254,36 @@
       event.preventDefault();
       columna.classList.remove('sobre');
       const tarjeta = arrastrada;
-      if (!tarjeta) return;
+      if (!tarjeta || !hueco) return;
       const lista = columna.querySelector('.kanban-lista');
-      const origen = tarjeta.closest('.kanban-col');
-      if (!lista || !origen || origen === columna) return;
-      lista.prepend(tarjeta);
+      const origen = columnaOrigen();
+      if (!lista || !origen) return;
+      if (modo === 'orden' && origen !== columna) return;
+      if (hueco.parentElement !== lista) lista.append(hueco);
+      hueco.before(tarjeta);
+      hueco.remove();
+      hueco = null;
+      tarjeta.classList.remove('arrastrando');
+      soltada = true;
       movio = true;
+      limpiarArrastre();
+      if (modo === 'orden' || origen === columna) {
+        if (puedeOrdenar) {
+          enviar(`${api}/orden`, { ids: idsDe(columna) }).catch((err) => {
+            window.alert(err.message);
+            window.location.reload();
+          });
+        }
+        return;
+      }
       pintarColumna(origen);
       pintarColumna(columna);
-      enviar(`${api}/${tarjeta.dataset.id}/etapa`, { etapa: columna.dataset.etapa }).catch((err) => {
-        const vuelta = origen.querySelector('.kanban-lista');
-        if (vuelta) vuelta.prepend(tarjeta);
-        pintarColumna(origen);
-        pintarColumna(columna);
+      enviar(`${api}/${tarjeta.dataset.id}/etapa`, { etapa: columna.dataset.etapa }).then(() => {
+        if (!puedeOrdenar) return null;
+        return enviar(`${api}/orden`, { ids: idsDe(columna) });
+      }).catch((err) => {
         window.alert(err.message);
+        window.location.reload();
       });
     });
   });

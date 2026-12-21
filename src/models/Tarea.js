@@ -15,6 +15,7 @@ const tareaSchema = new mongoose.Schema(
     tieneAvatar: { type: Boolean, default: false },
     cliente: { type: String, default: '' },
     limite: { type: String, default: '' },
+    orden: { type: Number, default: 0 },
     activo: { type: Boolean, default: true },
     texto: { type: String, default: '' },
   },

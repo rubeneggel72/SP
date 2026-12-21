@@ -2320,7 +2320,50 @@ body.proyectos main h1 { font-size: 18px; font-weight: 500; }
 .kanban-card.actividad-today { border-left-color: #e6a317; }
 .kanban-card.actividad-planned { border-left-color: #2e9e57; }
 .kanban-card.actividad-nada { border-left-color: var(--line); }
-.kanban-card.arrastrando { opacity: 0.45; }
+.kanban-card.arrastrando {
+  height: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.kanban-hueco {
+  min-height: 42px;
+  border: 1px dashed #7f8b96;
+  border-radius: 4px;
+  background: rgba(127, 139, 150, 0.16);
+}
+.kanban-fantasma {
+  position: fixed;
+  z-index: 40;
+  margin: 0;
+  pointer-events: none;
+  opacity: 1;
+  transform: rotate(1.4deg) scale(1.02);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.32);
+  cursor: grabbing;
+}
+.kanban-card.con-asa { position: relative; padding-left: 22px; }
+.kanban-asa {
+  position: absolute;
+  left: 2px;
+  top: 7px;
+  width: 16px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: -2px;
+  cursor: grab;
+}
+.kanban-asa:active { cursor: grabbing; }
 .kanban-titulo { display: block; color: var(--ink); font-size: 14px; font-weight: 500; text-decoration: none; line-height: 1.3; overflow-wrap: anywhere; }
 .kanban-ingreso { margin-top: 2px; font-size: 14px; font-weight: 400; }
 .kanban-cliente { margin-top: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2492,16 +2535,6 @@ html[data-tema="oscuro"] .actividad-item p.nota-cuerpo {
 .actividad-cambios li { margin: 2px 0; }
 .proyecto-editar { margin: 0 0 16px; }
 .proyecto-editar summary { cursor: pointer; font-weight: 650; }
-.tarea-editar {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-  text-decoration: underline;
-}
 dialog.panel {
   border: 1px solid var(--line);
   border-radius: 8px;

@@ -32,7 +32,8 @@
       </form>
       <div class="kanban-lista">
         <% columna.tarjetas.forEach(function (proyecto) { %>
-          <article class="kanban-card" draggable="true" tabindex="0" data-id="<%= proyecto.odooId %>" data-href="/proyectos/<%= proyecto.odooId %>" data-actividad="<%= proyecto.estado %>" data-texto="<%= proyecto.texto %>">
+          <article class="kanban-card con-asa" draggable="true" tabindex="0" data-id="<%= proyecto.odooId %>" data-href="/proyectos/<%= proyecto.odooId %>" data-actividad="<%= proyecto.estado %>" data-texto="<%= proyecto.texto %>">
+            <button type="button" class="kanban-asa" draggable="true" aria-label="Mover" title="Arrastrar para mover">⋮⋮</button>
             <a class="kanban-titulo" href="/proyectos/<%= proyecto.odooId %>"><%= proyecto.nombre || 'Sin nombre' %></a>
             <% if (proyecto.cliente) { %><div class="kanban-cliente"><%= proyecto.cliente %></div><% } %>
             <div class="kanban-cliente"><% if (!proyecto.tareas) { %>Sin tareas<% } else if (proyecto.abiertas && proyecto.abiertas !== proyecto.tareas) { %><%= proyecto.abiertas %> abiertas · <%= proyecto.tareas %><% } else { %><%= proyecto.tareas %> <%= proyecto.tareas === 1 ? 'tarea' : 'tareas' %><% } %></div>
@@ -54,5 +55,5 @@
     </section>
   <% }) %>
 </div>
-<script src="/js/crm.js?v=7"></script>
+<script src="/js/crm.js?v=11"></script>
 <%- include('partials/footer') %>

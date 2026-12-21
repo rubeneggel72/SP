@@ -42,7 +42,7 @@
         <input type="date" name="fin" value="<%= proyecto.fin || '' %>">
       </label>
     </div>
-    <button class="primario" type="submit">Guardar en Odoo</button>
+    <button class="primario" type="submit">Guardar</button>
   </form>
 </details>
 <div class="kanban" data-api="/proyectos/tareas">
@@ -70,12 +70,12 @@
       </form>
       <div class="kanban-lista">
         <% columna.tarjetas.forEach(function (tarea) { %>
-          <article class="kanban-card" draggable="true" tabindex="0" data-id="<%= tarea.odooId %>" data-actividad="<%= tarea.estado %>" data-texto="<%= tarea.texto %>">
+          <article class="kanban-card con-asa" draggable="true" tabindex="0" data-id="<%= tarea.odooId %>" data-nombre="<%= tarea.nombre %>" data-limite="<%= tarea.limite || '' %>" data-prioridad="<%= tarea.prioridad || '0' %>" data-etapa="<%= tarea.etapaId || '' %>" data-responsable="<%= tarea.responsableId || '' %>" data-actividad="<%= tarea.estado %>" data-texto="<%= tarea.texto %>" title="Doble clic para editar">
+            <button type="button" class="kanban-asa" draggable="true" aria-label="Mover" title="Arrastrar para mover">⋮⋮</button>
             <span class="kanban-titulo"><%= tarea.nombre || 'Sin nombre' %></span>
             <% if (tarea.cliente) { %><div class="kanban-cliente"><%= tarea.cliente %></div><% } %>
             <% if (tarea.limite) { %><div class="kanban-cliente"><%= diaVisible(tarea.limite) %></div><% } %>
             <footer>
-              <button type="button" class="tarea-editar" data-id="<%= tarea.odooId %>" data-nombre="<%= tarea.nombre %>" data-limite="<%= tarea.limite || '' %>" data-prioridad="<%= tarea.prioridad || '0' %>" data-etapa="<%= tarea.etapaId || '' %>" data-responsable="<%= tarea.responsableId || '' %>">Editar</button>
               <span class="estrellas" aria-label="Prioridad">
                 <% [1, 2, 3].forEach(function (nivel) { %>
                   <button type="button" data-prioridad="<%= nivel %>" class="<%= Number(tarea.prioridad) >= nivel ? 'llena' : '' %>" aria-label="Prioridad <%= nivel %>">★</button>
@@ -128,12 +128,12 @@
       </label>
     </div>
     <div class="acciones-top">
-      <button class="primario" type="submit">Guardar en Odoo</button>
+      <button class="primario" type="submit">Guardar</button>
       <button class="boton" type="button" id="cerrar-tarea">Cancelar</button>
     </div>
   </form>
 </dialog>
-<script src="/js/crm.js?v=7"></script>
+<script src="/js/crm.js?v=11"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script>
   const dialogo = document.getElementById('dlg-tarea');
@@ -145,19 +145,18 @@
     extra.textContent = texto;
     select.appendChild(extra);
   }
-  document.querySelectorAll('.tarea-editar').forEach((boton) => {
-    boton.addEventListener('mousedown', (event) => event.stopPropagation());
-    boton.addEventListener('click', (event) => {
+  document.querySelectorAll('.kanban-card').forEach((tarjeta) => {
+    tarjeta.addEventListener('dblclick', (event) => {
+      if (event.target.closest('button, a, input, form')) return;
       event.preventDefault();
-      event.stopPropagation();
-      formulario.action = '/proyectos/tareas/' + boton.dataset.id + '/guardar';
-      formulario.nombre.value = boton.dataset.nombre || '';
-      formulario.limite.value = boton.dataset.limite || '';
-      formulario.prioridad.value = boton.dataset.prioridad || '0';
-      asegurarOpcion(formulario.etapa, boton.dataset.etapa, 'Etapa actual');
-      asegurarOpcion(formulario.responsable, boton.dataset.responsable, 'Responsable actual');
-      formulario.etapa.value = boton.dataset.etapa || '';
-      formulario.responsable.value = boton.dataset.responsable || '';
+      formulario.action = '/proyectos/tareas/' + tarjeta.dataset.id + '/guardar';
+      formulario.nombre.value = tarjeta.dataset.nombre || '';
+      formulario.limite.value = tarjeta.dataset.limite || '';
+      formulario.prioridad.value = tarjeta.dataset.prioridad || '0';
+      asegurarOpcion(formulario.etapa, tarjeta.dataset.etapa, 'Etapa actual');
+      asegurarOpcion(formulario.responsable, tarjeta.dataset.responsable, 'Responsable actual');
+      formulario.etapa.value = tarjeta.dataset.etapa || '';
+      formulario.responsable.value = tarjeta.dataset.responsable || '';
       dialogo.showModal();
     });
   });

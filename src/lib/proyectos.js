@@ -247,7 +247,7 @@ async function sincronizarProyectos() {
 
 async function leerTablero() {
   const etapas = await EtapaProyecto.find({}).sort({ secuencia: 1, odooId: 1 }).lean();
-  const filas = await Proyecto.find({ activo: { $ne: false } }).sort({ nombre: 1 }).lean();
+  const filas = await Proyecto.find({ activo: { $ne: false } }).sort({ orden: 1, nombre: 1 }).lean();
   const proyectos = filas.filter(proyectoVisible);
   return { etapas, proyectos };
 }
@@ -257,7 +257,7 @@ async function leerProyecto(id) {
   if (!proyecto || !proyectoVisible(proyecto)) return null;
   const [ligadas, tareas] = await Promise.all([
     EtapaTarea.find({ proyectoIds: id }).sort({ secuencia: 1, odooId: 1 }).lean(),
-    Tarea.find({ proyectoId: id, activo: { $ne: false } }).sort({ nombre: 1 }).lean(),
+    Tarea.find({ proyectoId: id, activo: { $ne: false } }).sort({ orden: 1, nombre: 1 }).lean(),
   ]);
   const porId = new Map(ligadas.map((etapa) => [etapa.odooId, etapa]));
   tareas.forEach((tarea) => {
@@ -281,9 +281,13 @@ async function aplicarEtapa(Modelo, Etapa, id, etapaId, modeloOdoo) {
   const anterior = await Modelo.findOne({ odooId: id, activo: { $ne: false } }).lean();
   if (!anterior) throw fallo('No encontré el registro.', 404);
   if (anterior.etapaId === etapa) return anterior;
+  const filtroTope = { etapaId: etapa, activo: { $ne: false } };
+  if (anterior.proyectoId) filtroTope.proyectoId = anterior.proyectoId;
+  const tope = await Modelo.findOne(filtroTope).sort({ orden: 1, nombre: 1 }).select('orden').lean();
   const siguiente = {
     etapaId: etapa,
     etapa: columna.nombre,
+    orden: (Number(tope && tope.orden) || 10) - 10,
     texto: fold([anterior.nombre, anterior.cliente, anterior.responsable, columna.nombre].filter(Boolean).join(' ')),
   };
   await Modelo.updateOne({ odooId: id }, { $set: siguiente });
@@ -294,6 +298,7 @@ async function aplicarEtapa(Modelo, Etapa, id, etapaId, modeloOdoo) {
     await Modelo.updateOne({ odooId: id, etapaId: etapa }, { $set: {
       etapaId: anterior.etapaId,
       etapa: anterior.etapa,
+      orden: anterior.orden || 0,
       texto: anterior.texto,
     } });
     throw err;
@@ -307,6 +312,29 @@ function moverProyecto(id, etapaId) {
 
 function moverTarea(id, etapaId) {
   return aplicarEtapa(Tarea, EtapaTarea, id, etapaId, 'project.task');
+}
+
+async function reordenar(Modelo, ids, extra) {
+  const limpios = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((id) => Number.isInteger(id) && id > 0))];
+  if (limpios.length < 2) throw fallo('No hay nada para ordenar.', 400);
+  const filas = await Modelo.find({ odooId: { $in: limpios }, activo: { $ne: false }, ...extra }).select('odooId etapaId proyectoId').lean();
+  if (filas.length !== limpios.length) throw fallo('No se pudo ordenar.', 400);
+  const etapaId = filas[0].etapaId;
+  const proyectoId = filas[0].proyectoId || null;
+  if (filas.some((fila) => fila.etapaId !== etapaId || (fila.proyectoId || null) !== proyectoId)) {
+    throw fallo('Solo se puede mover dentro de la misma columna.', 400);
+  }
+  await Modelo.bulkWrite(limpios.map((id, i) => ({
+    updateOne: { filter: { odooId: id }, update: { $set: { orden: (i + 1) * 10 } } },
+  })));
+}
+
+function reordenarProyectos(ids) {
+  return reordenar(Proyecto, ids, {});
+}
+
+function reordenarTareas(ids) {
+  return reordenar(Tarea, ids, {});
 }
 
 async function cambiarPrioridad(id, valor) {
@@ -771,6 +799,8 @@ module.exports = {
   datosEdicion,
   moverProyecto,
   moverTarea,
+  reordenarProyectos,
+  reordenarTareas,
   cambiarPrioridad,
   crearProyecto,
   crearProyectoOrden,

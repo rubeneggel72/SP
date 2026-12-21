@@ -11,6 +11,8 @@ const {
   datosEdicion,
   moverProyecto,
   moverTarea,
+  reordenarProyectos,
+  reordenarTareas,
   cambiarPrioridad,
   crearProyecto,
   crearTarea,
@@ -112,6 +114,30 @@ router.post('/proyectos', asyncRoute(async (req, res) => {
     avisar(req, 'error', mensajeError(err, 'No se pudo crear el proyecto.'));
   }
   return res.redirect('/proyectos');
+}));
+
+router.post('/proyectos/orden', asyncRoute(async (req, res) => {
+  try {
+    await reordenarProyectos(req.body.ids);
+    if (quiereJson(req)) return res.json({ ok: true });
+    return res.redirect('/proyectos');
+  } catch (err) {
+    if (quiereJson(req)) return res.status(err.status || 502).json({ ok: false, error: mensajeError(err, 'No se pudo ordenar.') });
+    avisar(req, 'error', mensajeError(err, 'No se pudo ordenar.'));
+    return res.redirect('/proyectos');
+  }
+}));
+
+router.post('/proyectos/tareas/orden', asyncRoute(async (req, res) => {
+  try {
+    await reordenarTareas(req.body.ids);
+    if (quiereJson(req)) return res.json({ ok: true });
+    return res.redirect(req.get('Referrer') || '/proyectos');
+  } catch (err) {
+    if (quiereJson(req)) return res.status(err.status || 502).json({ ok: false, error: mensajeError(err, 'No se pudo ordenar.') });
+    avisar(req, 'error', mensajeError(err, 'No se pudo ordenar.'));
+    return res.redirect(req.get('Referrer') || '/proyectos');
+  }
 }));
 
 router.post('/proyectos/tareas/:id/guardar', asyncRoute(async (req, res) => {
