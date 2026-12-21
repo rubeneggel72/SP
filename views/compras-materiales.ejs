@@ -21,7 +21,7 @@
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/compras/materiales">
     <% if (desde === 'ingenieria') { %><input type="hidden" name="desde" value="ingenieria"><% } %>
-    <input type="search" name="q" value="<%= q %>" placeholder="origen+cliente" aria-label="Filtrar listas de materiales">
+    <input type="search" name="q" value="<%= q %>" placeholder="origen o cliente" aria-label="Filtrar listas de materiales">
     <button class="boton" type="submit">Buscar</button>
     <% if (q) { %><a class="boton" href="/compras/materiales<%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>">Limpiar</a><% } %>
   </form>

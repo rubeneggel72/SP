@@ -422,9 +422,33 @@ document.getElementById('btn-pdf').addEventListener('click', async () => {
 function elegirModoOdoo() {
   const dlg = document.getElementById('dlg-odoo');
   dlg.returnValue = '';
+  dlg.dataset.animando = '';
   dlg.showModal();
   return new Promise((resolve) => {
-    dlg.addEventListener('close', () => resolve(dlg.returnValue), { once: true });
+    const alCerrar = () => {
+      dlg.removeEventListener('actualizar-elegido', alElegir);
+      resolve(dlg.returnValue);
+    };
+    const alElegir = () => {
+      dlg.removeEventListener('close', alCerrar);
+      resolve('actualizar');
+    };
+    dlg.addEventListener('close', alCerrar, { once: true });
+    dlg.addEventListener('actualizar-elegido', alElegir, { once: true });
+  });
+}
+
+const dlgOdoo = document.getElementById('dlg-odoo');
+if (dlgOdoo) {
+  dlgOdoo.querySelector('form').addEventListener('submit', (event) => {
+    const boton = event.submitter;
+    if (!boton || boton.value !== 'actualizar' || !window.SputnikActualizar) return;
+    event.preventDefault();
+    if (dlgOdoo.dataset.animando === '1') return;
+    dlgOdoo.dataset.animando = '1';
+    dlgOdoo.returnValue = 'actualizar';
+    window.SputnikActualizar.preparar(boton);
+    dlgOdoo.dispatchEvent(new Event('actualizar-elegido'));
   });
 }
 
@@ -469,8 +493,29 @@ if (btnCrear) {
 document.getElementById('btn-odoo').addEventListener('click', async () => {
   const modo = await elegirModoOdoo();
   if (!modo) return;
+  const dlg = document.getElementById('dlg-odoo');
+  const boton = dlg.querySelector('button[value="actualizar"]');
+  const animar = modo === 'actualizar' && window.SputnikActualizar && boton;
+  const inicio = Date.now();
+  const cerrarAnimacion = async (exito) => {
+    if (!animar) return;
+    const falta = window.SputnikActualizar.MINIMO - (Date.now() - inicio);
+    if (falta > 0) await window.SputnikActualizar.esperar(falta);
+    if (exito) {
+      window.SputnikActualizar.listo(boton);
+      await window.SputnikActualizar.esperar(window.SputnikActualizar.CIERRE);
+    } else {
+      window.SputnikActualizar.restaurar(boton);
+    }
+    dlg.dataset.animando = '';
+    if (dlg.open) dlg.close();
+    if (exito) window.SputnikActualizar.restaurar(boton);
+  };
   const ok = await guardar();
-  if (!ok) return;
+  if (!ok) {
+    await cerrarAnimacion(false);
+    return;
+  }
   setEstado('Pasando a cotización…');
   const res = await fetch(`/cotizaciones/${quoteId}/odoo`, {
     method: 'POST',
@@ -484,6 +529,7 @@ document.getElementById('btn-odoo').addEventListener('click', async () => {
   }
   sumarActividades(data.actividades);
   setEstado(data.mensaje || data.error || 'No se pudo pasar a cotización.');
+  await cerrarAnimacion(res.ok);
 });
 
 document.getElementById('agregar').addEventListener('click', () => {

@@ -146,7 +146,7 @@ html[data-tema="oscuro"] .mark.navidad {
   box-shadow: 0 12px 28px rgba(20, 56, 43, 0.18);
   z-index: 6;
 }
-.menu:hover > .submenu, .menu:focus-within > .submenu { display: grid; }
+.menu:hover > .submenu, .menu:focus-within > .submenu, .menu.menu-actualizando > .submenu { display: grid; }
 .rol-menu:hover > .submenu, .rol-menu:focus-within > .submenu { display: none; }
 .rol-menu.abierto > .submenu { display: grid; }
 .anido { position: relative; }
@@ -3178,4 +3178,78 @@ dialog.panel.popup-foto[open] {
 @media (max-width: 900px) {
   .tablero-pagina { grid-template-columns: 1fr; }
   .tablero-lado { position: static; }
+}
+
+button.actualizando {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: progress;
+}
+button.actualizando:disabled { opacity: 1; }
+.top nav .submenu button.actualizando {
+  display: flex;
+  justify-content: flex-start;
+}
+.actualizar-marca {
+  position: relative;
+  width: 18px;
+  height: 16px;
+  flex: 0 0 18px;
+  display: inline-grid;
+  place-items: center;
+}
+.actualizar-logo {
+  width: 18px;
+  height: 14px;
+  object-fit: contain;
+  display: block;
+  transform-origin: center;
+  animation: actualizar-giro 0.75s linear infinite;
+}
+.actualizar-check {
+  position: absolute;
+  inset: -1px 0 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  opacity: 0;
+  transform: scale(0.35);
+  pointer-events: none;
+}
+.actualizar-check path {
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+}
+button.actualizando.listo .actualizar-logo {
+  animation: actualizar-logo-sale 0.32s ease forwards;
+}
+button.actualizando.listo .actualizar-check {
+  animation: actualizar-check-entra 0.28s ease 0.14s forwards;
+}
+button.actualizando.listo .actualizar-check path {
+  animation: actualizar-check-trazo 0.4s ease 0.22s forwards;
+}
+html:not([data-tema="oscuro"]) button.boton.actualizando .actualizar-logo,
+html:not([data-tema="oscuro"]) .top nav .submenu button.actualizando .actualizar-logo {
+  filter: brightness(0) saturate(100%) invert(27%) sepia(42%) saturate(1200%) hue-rotate(176deg) brightness(0.92);
+}
+@keyframes actualizar-giro {
+  to { transform: rotate(360deg); }
+}
+@keyframes actualizar-logo-sale {
+  to { opacity: 0; transform: rotate(160deg) scale(0.3); }
+}
+@keyframes actualizar-check-entra {
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes actualizar-check-trazo {
+  to { stroke-dashoffset: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .actualizar-logo { animation: none; }
+  button.actualizando.listo .actualizar-logo,
+  button.actualizando.listo .actualizar-check,
+  button.actualizando.listo .actualizar-check path { animation-duration: 0.01ms; animation-delay: 0s; }
 }

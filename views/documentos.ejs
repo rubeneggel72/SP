@@ -8,7 +8,7 @@
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/produccion/documentos">
-    <input type="search" name="q" value="<%= q %>" placeholder="orden+archivo" aria-label="Filtrar documentos">
+    <input type="search" name="q" value="<%= q %>" placeholder="orden o archivo" aria-label="Filtrar documentos">
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">

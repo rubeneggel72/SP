@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold, coincideBusqueda } = require('../lib/texto');
 const {
@@ -72,7 +73,7 @@ router.post('/contactos/actualizar', requireSeccion('contactos'), asyncRoute(asy
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudieron actualizar los contactos.'));
   }
-  return res.redirect('/contactos');
+  return terminarActualizacion(req, res, '/contactos');
 }));
 
 router.post('/contactos/nuevo', requireSeccion('contactos'), asyncRoute(async (req, res) => {

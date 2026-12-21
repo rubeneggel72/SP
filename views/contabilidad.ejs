@@ -18,7 +18,7 @@
     <% }) %>
   </nav>
   <form class="buscador" method="get" action="/administracion/contabilidad">
-    <input type="search" name="q" value="<%= q %>" placeholder="contacto+número+referencia" aria-label="Filtrar comprobantes">
+    <input type="search" name="q" value="<%= q %>" placeholder="contacto, número o referencia" aria-label="Filtrar comprobantes">
     <% if (tipo) { %><input type="hidden" name="tipo" value="<%= tipo %>"><% } %>
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">

@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireAlgunaSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { clip, formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const { anotar, listar } = require('../lib/actividadCotizacion');
@@ -283,7 +284,7 @@ router.post('/ventas/actualizar', requireAlgunaSeccion(['ventas', 'ordenesVenta'
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudieron sincronizar las ventas.'));
   }
-  return res.redirect('/ventas');
+  return terminarActualizacion(req, res, '/ventas');
 }));
 
 router.get('/ventas/clientes', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
@@ -389,7 +390,7 @@ router.get('/ventas/elegir-clientes', requireAlgunaSeccion(['ventas', 'ordenesVe
     title: 'Clientes',
     seccion: 'ventas',
     accion: '/ventas/elegir-clientes',
-    placeholder: 'nombre+ciudad',
+    placeholder: 'nombre o ciudad',
     volver,
     q,
     col,
@@ -465,7 +466,7 @@ router.get('/ventas/elegir-productos', requireAlgunaSeccion(['ventas', 'ordenesV
     title: 'Productos',
     seccion: 'ventas',
     accion: '/ventas/elegir-productos',
-    placeholder: 'código+nombre',
+    placeholder: 'código o nombre',
     volver,
     q,
     col,

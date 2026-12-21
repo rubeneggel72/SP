@@ -51,7 +51,7 @@
 <% } %>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="<%= base %>">
-    <input type="search" name="q" value="<%= q %>" placeholder="número+contacto" aria-label="Filtrar operaciones">
+    <input type="search" name="q" value="<%= q %>" placeholder="número o contacto" aria-label="Filtrar operaciones">
     <select name="almacen" aria-label="Almacén">
       <option value="">Todos los almacenes</option>
       <% almacenes.forEach(function (almacen) { %>

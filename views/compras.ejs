@@ -14,7 +14,7 @@
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/compras">
-    <input type="search" name="q" value="<%= q %>" placeholder="proveedor+título" aria-label="Filtrar órdenes de compra">
+    <input type="search" name="q" value="<%= q %>" placeholder="proveedor o título" aria-label="Filtrar órdenes de compra">
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">

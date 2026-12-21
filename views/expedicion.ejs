@@ -7,7 +7,7 @@
 </div>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/expedicion">
-    <input type="search" name="q" value="<%= q %>" placeholder="número+cliente+título" aria-label="Filtrar órdenes de entrega">
+    <input type="search" name="q" value="<%= q %>" placeholder="número, cliente o título" aria-label="Filtrar órdenes de entrega">
     <button class="boton" type="submit">Buscar</button>
     <% if (q) { %><a class="boton" href="/expedicion">Limpiar</a><% } %>
   </form>

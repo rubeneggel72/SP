@@ -52,22 +52,20 @@ function terminosBusqueda(q) {
   const crudo = String(q || '').slice(0, 300);
   const terminos = [];
   let i = 0;
-  while (i < crudo.length && terminos.length < 12) {
-    while (i < crudo.length && crudo[i] !== '+' && /\s/.test(crudo[i])) i += 1;
+  while (i < crudo.length && terminos.length < 16) {
+    while (i < crudo.length && (crudo[i] === '+' || /\s/.test(crudo[i])) && !crudo.startsWith('++', i)) i += 1;
     if (i >= crudo.length) break;
     let prefijo = false;
     if (crudo.startsWith('++', i)) {
       prefijo = true;
       i += 2;
-    } else if (crudo[i] === '+') {
-      i += 1;
-      continue;
+      while (i < crudo.length && /\s/.test(crudo[i])) i += 1;
     }
-    const fin = crudo.indexOf('+', i);
-    const corte = fin < 0 ? crudo.length : fin;
-    const texto = crudo.slice(i, corte).trim().slice(0, 80);
+    let fin = i;
+    while (fin < crudo.length && crudo[fin] !== '+' && !/\s/.test(crudo[fin])) fin += 1;
+    const texto = crudo.slice(i, fin).trim().slice(0, 80);
     if (texto) terminos.push({ texto, prefijo });
-    i = corte;
+    i = fin;
   }
   return terminos;
 }
@@ -98,8 +96,9 @@ function coincideProducto(codigo, nombre, terminos) {
 
 function terminosSugerencia(q) {
   const crudo = String(q || '');
-  if (!crudo.includes('+')) return null;
-  return terminosBusqueda(crudo);
+  const terminos = terminosBusqueda(crudo);
+  if (crudo.includes('+') || terminos.length > 1) return terminos;
+  return null;
 }
 
 function filtroProductos(q) {

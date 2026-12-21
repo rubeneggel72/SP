@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const {
@@ -94,7 +95,7 @@ router.post('/administracion/contabilidad/actualizar', requireSeccion('contabili
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo sincronizar la contabilidad.'));
   }
-  return res.redirect('/administracion/contabilidad');
+  return terminarActualizacion(req, res, '/administracion/contabilidad');
 }));
 
 router.get('/administracion/contabilidad', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {

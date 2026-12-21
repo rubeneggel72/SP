@@ -8,7 +8,8 @@ const Corte = require('../models/Corte');
 const Documento = require('../models/Documento');
 const User = require('../models/User');
 const Notificacion = require('../models/Notificacion');
-const { requireProduccionNav, requireAlgunaSeccion } = require('../middleware/auth');
+const { requireProduccionNav, requireAlgunaSeccion, quiereJson } = require('../middleware/auth');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { veSeccion } = require('../lib/navVisibilidad');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -1327,6 +1328,7 @@ router.post('/produccion/actualizar', requireAlgunaSeccion(['actualizar', 'ingen
     ? veSeccion(req.session.user, sector)
     : veSeccion(req.session.user, 'actualizar');
   if (!permitido) {
+    if (quiereJson(req)) return res.status(403).json({ error: 'Esta sección no está habilitada para tu rol.' });
     return res.status(403).render('error', {
       title: 'Acceso denegado',
       mensaje: 'Esta sección no está habilitada para tu rol.',
@@ -1336,13 +1338,13 @@ router.post('/produccion/actualizar', requireAlgunaSeccion(['actualizar', 'ingen
   try {
     const resumen = await sincronizarOrdenes();
     avisar(req, 'ok', resumen.mensaje);
-    return res.redirect(volver);
+    return terminarActualizacion(req, res, volver);
   } catch (err) {
     const mensaje = err.status
       ? err.message
       : 'No se pudieron actualizar las órdenes de manufactura.';
     avisar(req, 'error', mensaje);
-    return res.redirect(sector ? volver : '/produccion');
+    return terminarActualizacion(req, res, sector ? volver : '/produccion');
   }
 }));
 
@@ -1581,7 +1583,7 @@ function textoVenta(venta) {
 
 router.post('/produccion/ventas/actualizar', requireProduccionNav, (req, res) => {
   olvidarVentas();
-  return res.redirect('/produccion/ventas');
+  return terminarActualizacion(req, res, '/produccion/ventas');
 });
 
 router.get('/produccion/ventas', requireProduccionNav, asyncRoute(async (req, res) => {

@@ -2,6 +2,7 @@ const express = require('express');
 const { requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const ProductoStock = require('../models/ProductoStock');
 const OperacionStock = require('../models/OperacionStock');
@@ -141,7 +142,7 @@ router.post('/stock/actualizar', verStock, asyncRoute(async (req, res) => {
   } catch (err) {
     avisar(req, 'error', mensaje(err));
   }
-  res.redirect(destino);
+  return terminarActualizacion(req, res, destino);
 }));
 
 router.get('/stock', verStock, (req, res) => {

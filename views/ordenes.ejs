@@ -25,7 +25,7 @@ try {
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/produccion/ordenes">
-    <input type="search" name="q" value="<%= q %>" placeholder="taperitas+soporte" aria-label="Filtrar órdenes de manufactura">
+    <input type="search" name="q" value="<%= q %>" placeholder="taperitas soporte" aria-label="Filtrar órdenes de manufactura">
     <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <% if (verOcultos) { %><input type="hidden" name="ocultos" value="1"><% } %>
     <% if (col) { %><input type="hidden" name="col" value="<%= col %>"><input type="hidden" name="dir" value="<%= dir %>"><% } %>

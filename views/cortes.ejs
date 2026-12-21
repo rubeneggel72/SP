@@ -20,7 +20,7 @@ try {
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/produccion/cortes">
-    <input type="search" name="q" value="<%= q %>" placeholder="proveedor+plano" aria-label="Filtrar cortes">
+    <input type="search" name="q" value="<%= q %>" placeholder="proveedor o plano" aria-label="Filtrar cortes">
     <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">

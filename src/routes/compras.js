@@ -3,6 +3,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { requireUser, requireSeccion, requireAlgunaSeccion } = require('../middleware/auth');
 const { veSeccion } = require('../lib/navVisibilidad');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold, termRegex, coincideBusqueda } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
@@ -96,7 +97,7 @@ router.post('/compras/actualizar', requireSeccion('compras'), asyncRoute(async (
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudieron sincronizar las compras.'));
   }
-  return res.redirect('/compras');
+  return terminarActualizacion(req, res, '/compras');
 }));
 
 router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) => {

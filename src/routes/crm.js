@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion, quiereJson } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const {
   sincronizarCrm,
   leerTablero,
@@ -47,7 +48,7 @@ router.post('/ventas/crm/actualizar', requireSeccion('crm'), asyncRoute(async (r
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo sincronizar el CRM.'));
   }
-  return res.redirect('/ventas/crm');
+  return terminarActualizacion(req, res, '/ventas/crm');
 }));
 
 router.get('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => {

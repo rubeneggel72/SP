@@ -16,7 +16,7 @@
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/ventas">
     <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
-    <input type="search" name="q" value="<%= q %>" placeholder="cliente+título" aria-label="Filtrar ventas">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente o título" aria-label="Filtrar ventas">
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">

@@ -2,6 +2,7 @@ const express = require('express');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { requireSeccion, quiereJson } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { terminarActualizacion } = require('../lib/actualizar');
 const Tarea = require('../models/Tarea');
 const {
   sincronizarProyectos,
@@ -79,7 +80,7 @@ router.post('/proyectos/actualizar', asyncRoute(async (req, res) => {
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo sincronizar los proyectos.'));
   }
-  return res.redirect(volverSeguro(req.body.volver));
+  return terminarActualizacion(req, res, volverSeguro(req.body.volver));
 }));
 
 router.get('/proyectos', asyncRoute(async (req, res) => {

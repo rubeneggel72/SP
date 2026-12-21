@@ -18,7 +18,7 @@
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/stock/productos">
-    <input type="search" name="q" value="<%= q %>" placeholder="código+nombre" aria-label="Filtrar productos">
+    <input type="search" name="q" value="<%= q %>" placeholder="código o nombre" aria-label="Filtrar productos">
     <select name="almacen" aria-label="Almacén">
       <option value="">Todos los almacenes</option>
       <% almacenes.forEach(function (almacen) { %>

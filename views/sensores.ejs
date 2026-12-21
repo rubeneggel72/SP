@@ -26,7 +26,7 @@
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/administrador/sensores">
-    <input type="search" name="q" value="<%= q %>" placeholder="grupo+sensor" aria-label="Filtrar sensores">
+    <input type="search" name="q" value="<%= q %>" placeholder="grupo o sensor" aria-label="Filtrar sensores">
     <button class="boton" type="submit">Buscar</button>
     <% if (q) { %><a class="boton" href="/administrador/sensores">Limpiar</a><% } %>
   </form>

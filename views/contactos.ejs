@@ -25,7 +25,7 @@
     <% }) %>
   </nav>
   <form class="buscador" method="get" action="/contactos">
-    <input type="search" name="q" value="<%= q %>" placeholder="nombre+teléfono+correo" aria-label="Buscar contactos">
+    <input type="search" name="q" value="<%= q %>" placeholder="nombre, teléfono o correo" aria-label="Buscar contactos">
     <% if (filtro) { %><input type="hidden" name="filtro" value="<%= filtro %>"><% } %>
     <% if (!(col === 'nombre' && dir === 'asc')) { %>
       <input type="hidden" name="col" value="<%= col %>">

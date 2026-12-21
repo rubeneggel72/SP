@@ -8,7 +8,7 @@
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/ingenieria/productos-genericos">
-    <input type="search" name="q" value="<%= q %>" placeholder="cliente+producto" aria-label="Filtrar productos genéricos">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente o producto" aria-label="Filtrar productos genéricos">
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">
