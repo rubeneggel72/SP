@@ -19,6 +19,8 @@ const {
   crearTarea,
   guardarProyecto,
   guardarTarea,
+  eliminarTarea,
+  eliminarTareasProyecto,
 } = require('../lib/proyectos');
 
 const router = express.Router();
@@ -155,6 +157,20 @@ router.post('/proyectos/tareas/:id/guardar', asyncRoute(async (req, res) => {
   return res.redirect(volver);
 }));
 
+router.post('/proyectos/tareas/:id/borrar', asyncRoute(async (req, res) => {
+  const id = idNum(req.params.id);
+  const tarea = id ? await Tarea.findOne({ odooId: id }).select('proyectoId').lean() : null;
+  const volver = tarea && tarea.proyectoId ? `/proyectos/${tarea.proyectoId}` : '/proyectos';
+  if (!id) return res.redirect(volver);
+  try {
+    await eliminarTarea(id);
+    avisar(req, 'ok', 'Se borró la tarea.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo borrar la tarea.'));
+  }
+  return res.redirect(volver);
+}));
+
 router.post('/proyectos/tareas/:id/etapa', asyncRoute(async (req, res) => {
   const id = idNum(req.params.id);
   if (!id) return quiereJson(req) ? res.status(404).json({ ok: false }) : res.redirect('/proyectos');
@@ -179,6 +195,21 @@ router.post('/proyectos/tareas/:id/prioridad', asyncRoute(async (req, res) => {
     avisar(req, 'error', mensajeError(err, 'No se pudo cambiar la prioridad.'));
     return res.redirect('/proyectos');
   }
+}));
+
+router.post('/proyectos/:id/tareas/borrar', asyncRoute(async (req, res) => {
+  const id = idNum(req.params.id);
+  if (!id) return res.redirect('/proyectos');
+  try {
+    const resultado = await eliminarTareasProyecto(id, req.body.etapa);
+    const cantidad = resultado.cantidad;
+    avisar(req, 'ok', cantidad === 1
+      ? `Se borró 1 tarea de ${resultado.columna}.`
+      : `Se borraron ${cantidad} tareas de ${resultado.columna}.`);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudieron borrar las tareas.'));
+  }
+  return res.redirect(`/proyectos/${id}`);
 }));
 
 router.post('/proyectos/:id/tareas', asyncRoute(async (req, res) => {

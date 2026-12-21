@@ -791,6 +791,56 @@ async function guardarTarea(id, body) {
   return actual.proyectoId;
 }
 
+async function eliminarTarea(id) {
+  const actual = await Tarea.findOne({ odooId: id }).select('odooId proyectoId').lean();
+  if (!actual) throw fallo('No encontré la tarea.', 404);
+  const uid = await sesion();
+  const existe = await ejecutar(uid, 'project.task', 'search_read', [[['id', '=', id]]], {
+    fields: ['id'],
+    limit: 1,
+  });
+  if (existe.length) await ejecutar(uid, 'project.task', 'unlink', [[id]]);
+  await Tarea.deleteOne({ odooId: id });
+  if (actual.proyectoId) {
+    try {
+      await refrescarProyecto(actual.proyectoId);
+    } catch (err) {
+      // La tarea ya se borró. Al volver a abrir el proyecto se vuelve a leer.
+    }
+  }
+  return actual.proyectoId;
+}
+
+async function eliminarTareasProyecto(proyectoId, etapaId) {
+  const id = Number(proyectoId);
+  const etapa = Number(etapaId);
+  const proyecto = Number.isInteger(id) && id > 0
+    ? await Proyecto.findOne({ odooId: id }).select('odooId').lean()
+    : null;
+  if (!proyecto) throw fallo('No encontré el proyecto.', 404);
+  if (!Number.isInteger(etapa) || etapa <= 0) throw fallo('Esa columna no existe.', 400);
+  const columna = await EtapaTarea.findOne({ odooId: etapa }).select('odooId nombre').lean();
+  if (!columna) throw fallo('Esa columna no existe.', 400);
+  const uid = await sesion();
+  const tareas = await ejecutar(uid, 'project.task', 'search_read', [[
+    ['project_id', '=', id],
+    ['stage_id', '=', etapa],
+  ]], {
+    fields: ['id'],
+    limit: 500,
+    context: { active_test: false },
+  });
+  const ids = tareas.map((tarea) => tarea.id).filter((tareaId) => Number.isInteger(tareaId) && tareaId > 0);
+  if (ids.length) await ejecutar(uid, 'project.task', 'unlink', [ids]);
+  await Tarea.deleteMany({ proyectoId: id, etapaId: etapa });
+  try {
+    await refrescarProyecto(id);
+  } catch (err) {
+    // Las tareas ya se borraron. Al volver a abrir el proyecto se vuelve a leer.
+  }
+  return { cantidad: ids.length, columna: columna.nombre || 'la columna' };
+}
+
 module.exports = {
   sincronizarProyectos,
   leerTablero,
@@ -809,4 +859,6 @@ module.exports = {
   crearTarea,
   guardarProyecto,
   guardarTarea,
+  eliminarTarea,
+  eliminarTareasProyecto,
 };

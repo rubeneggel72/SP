@@ -53,6 +53,10 @@
           <strong><%= columna.nombre %></strong>
           <span class="kanban-cuenta"><%= columna.total %></span>
           <button type="button" class="kanban-mas" aria-label="Agregar en <%= columna.nombre %>">+</button>
+          <form class="kanban-borrar" method="post" action="/proyectos/<%= proyecto.odooId %>/tareas/borrar">
+            <input type="hidden" name="etapa" value="<%= columna.odooId %>">
+            <button class="boton borrar" type="submit" data-columna="<%= columna.nombre %>">Borrar todo</button>
+          </form>
         </div>
         <div class="kanban-barra" aria-hidden="true">
           <i class="en-curso" data-estado="01_in_progress" style="width:<%= columna.barra['01_in_progress'] || 0 %>%"></i>
@@ -130,14 +134,25 @@
     <div class="acciones-top">
       <button class="primario" type="submit">Guardar</button>
       <button class="boton" type="button" id="cerrar-tarea">Cancelar</button>
+      <button class="boton borrar" type="submit" form="form-borrar-tarea">Borrar</button>
     </div>
   </form>
+  <form id="form-borrar-tarea" method="post" action=""></form>
+</dialog>
+<dialog id="dlg-confirmar" class="panel">
+  <h2>Confirmar</h2>
+  <p id="confirmar-texto" class="ayuda"></p>
+  <div class="acciones-top">
+    <button class="boton borrar" type="button" id="confirmar-si">Borrar</button>
+    <button class="boton" type="button" id="confirmar-no">Cancelar</button>
+  </div>
 </dialog>
 <script src="/js/crm.js?v=12"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script>
   const dialogo = document.getElementById('dlg-tarea');
   const formulario = document.getElementById('form-tarea');
+  const borrar = document.getElementById('form-borrar-tarea');
   function asegurarOpcion(select, valor, texto) {
     if (!valor || [...select.options].some((opcion) => opcion.value === valor)) return;
     const extra = document.createElement('option');
@@ -150,6 +165,7 @@
       if (event.target.closest('button, a, input, form')) return;
       event.preventDefault();
       formulario.action = '/proyectos/tareas/' + tarjeta.dataset.id + '/guardar';
+      borrar.action = '/proyectos/tareas/' + tarjeta.dataset.id + '/borrar';
       formulario.nombre.value = tarjeta.dataset.nombre || '';
       formulario.limite.value = tarjeta.dataset.limite || '';
       formulario.prioridad.value = tarjeta.dataset.prioridad || '0';
@@ -161,5 +177,42 @@
     });
   });
   document.getElementById('cerrar-tarea').addEventListener('click', () => dialogo.close());
+  const confirmar = document.getElementById('dlg-confirmar');
+  const confirmarTexto = document.getElementById('confirmar-texto');
+  let formularioPendiente = null;
+  function pedirConfirmacion(form, texto) {
+    formularioPendiente = form;
+    confirmarTexto.textContent = texto;
+    confirmar.showModal();
+  }
+  document.querySelectorAll('.kanban-borrar').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+      if (event.currentTarget.dataset.confirmado === '1') return;
+      event.preventDefault();
+      const columna = event.currentTarget.querySelector('button').dataset.columna || 'esta columna';
+      pedirConfirmacion(event.currentTarget, '¿Borrar todas las tareas de ' + columna + '? No se puede deshacer.');
+    });
+  });
+  borrar.addEventListener('submit', (event) => {
+    if (event.currentTarget.dataset.confirmado === '1') return;
+    event.preventDefault();
+    dialogo.close();
+    pedirConfirmacion(event.currentTarget, '¿Borrar esta tarea? No se puede deshacer.');
+  });
+  document.getElementById('confirmar-si').addEventListener('click', () => {
+    if (!formularioPendiente) return;
+    const form = formularioPendiente;
+    formularioPendiente = null;
+    form.dataset.confirmado = '1';
+    confirmar.close();
+    form.submit();
+  });
+  document.getElementById('confirmar-no').addEventListener('click', () => {
+    formularioPendiente = null;
+    confirmar.close();
+  });
+  confirmar.addEventListener('close', () => {
+    formularioPendiente = null;
+  });
 </script>
 <%- include('partials/footer') %>
