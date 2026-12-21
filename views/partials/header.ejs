@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=324">
+  <link rel="stylesheet" href="/css/app.css?v=325">
   <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
   <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
@@ -67,7 +67,7 @@
           <a class="<%= seccion === 'stock' || seccion === 'stock-reponer' || seccion === 'expedicion' || seccion === 'entregas' || seccion === 'expedicion-odoo' ? 'activo' : '' %>" href="/stock">Stock</a>
           <div class="submenu">
             <a href="/stock/productos">Productos</a>
-            <a class="<%= seccion === 'stock-reponer' ? 'activo' : '' %>" href="/stock/reponer">Stock a Reponer</a>
+            <a class="<%= seccion === 'stock-reponer' ? 'activo' : '' %>" href="/stock/reponer">Stock a reponer</a>
             <a href="/stock/recepciones">Recepciones</a>
             <div class="anido">
               <a class="sin-destino<%= seccion === 'expedicion' || seccion === 'entregas' ? ' activo' : '' %>" href="/expedicion">Órdenes de entrega</a>
@@ -124,7 +124,7 @@
         <div class="menu">
           <% const produccionDesplegable = nav.produccion || nav.actualizar || nav.manufactura || nav.ventasProduccion || nav.cortes || nav.documentos || nav.asignacion || nav.personal || nav.tercerizacion; %>
           <% if (produccionDesplegable || !nav.produccion) { %>
-          <span class="sin-destino<%= seccion === 'produccion' ? ' activo' : '' %>">Producción</span>
+          <span class="sin-destino<%= seccion === 'produccion' || seccion === 'stock-reponer-produccion' ? ' activo' : '' %>">Producción</span>
           <% } else { %>
           <a class="<%= seccion === 'produccion' ? 'activo' : '' %>" href="/produccion">Producción</a>
           <% } %>
@@ -137,6 +137,7 @@
             <% } %>
             <a href="/stock/productos">Productos</a>
             <a href="/ventas?desde=produccion">Órdenes de venta</a>
+            <a class="<%= seccion === 'stock-reponer-produccion' ? 'activo' : '' %>" href="/produccion/stock-reponer">Stock a reponer</a>
             <% if (nav.manufactura) { %><a href="/produccion/ordenes">Ordenes de manufactura</a><% } %>
             <% if (nav.manufactura) { %><a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a><% } %>
             <% if (nav.manufactura) { %><a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a><% } %>

@@ -1,4 +1,5 @@
 <%- include('partials/header') %>
+<div class="flash error" id="aviso-stk" hidden>Se necesita marcar algo más.</div>
 <div class="encabezado">
   <div>
     <h1><%= producto ? 'Editar producto' : 'Crear producto' %></h1>
@@ -706,6 +707,22 @@
   function valorCampo(campo) {
     return campo.tagName === 'SELECT' ? campo.value : (campo.checked ? '1' : '0');
   }
+  function marcaMarcada(nombre) {
+    const campo = campos.find((item) => item.dataset.campo === nombre);
+    return Boolean(campo && campo.checked);
+  }
+  function stkSolo() {
+    return marcaMarcada('stk') && !marcaMarcada('fap') && !marcaMarcada('rv');
+  }
+  function avisoStk() {
+    return document.getElementById('aviso-stk');
+  }
+  function avisarStkSolo() {
+    const banner = avisoStk();
+    if (banner) banner.hidden = false;
+    aviso.textContent = '';
+    aviso.classList.remove('error');
+  }
   function mostrarGuardar() {
     const cambio = campos.some((campo) => valorCampo(campo) !== campo.dataset.valor);
     guardar.hidden = !cambio;
@@ -713,9 +730,23 @@
       aviso.textContent = '';
       aviso.classList.remove('error');
     }
+    const banner = avisoStk();
+    if (banner && !stkSolo()) banner.hidden = true;
   }
   campos.forEach((campo) => campo.addEventListener('change', mostrarGuardar));
+  const form = caja.closest('form');
+  if (form) {
+    form.addEventListener('submit', (evento) => {
+      if (!stkSolo()) return;
+      evento.preventDefault();
+      avisarStkSolo();
+    });
+  }
   guardar.addEventListener('click', async () => {
+    if (stkSolo()) {
+      avisarStkSolo();
+      return;
+    }
     const cambio = { id: Number(caja.dataset.id) };
     campos.forEach((campo) => {
       cambio[campo.dataset.campo] = campo.tagName === 'SELECT' ? campo.value : campo.checked;
@@ -731,6 +762,10 @@
       });
       const datos = await respuesta.json().catch(() => ({}));
       if (!respuesta.ok) {
+        if (datos.error === 'Se necesita marcar algo más.') {
+          avisarStkSolo();
+          return;
+        }
         aviso.classList.add('error');
         aviso.textContent = datos.error || 'No se pudieron guardar los cambios.';
         return;

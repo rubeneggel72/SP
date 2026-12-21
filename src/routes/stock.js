@@ -154,6 +154,7 @@ router.get('/stock/reponer', verStock, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '').trim();
   const filtro = filtroProducto(q, {
     stk: { $ne: false },
+    rv: { $ne: false },
     minReposicion: { $ne: null },
   });
   const candidatos = await ProductoStock.find(filtro)
@@ -185,7 +186,7 @@ router.get('/stock/reponer', verStock, asyncRoute(async (req, res) => {
   const pagina = Math.min(pageNum(req.query.page), paginas);
   const productos = todos.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   res.render('stock-reposicion', {
-    title: 'Stock a Reponer',
+    title: 'Stock a reponer',
     seccion: 'stock-reponer',
     productos,
     total,

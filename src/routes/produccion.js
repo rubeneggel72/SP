@@ -26,6 +26,7 @@ const { clip, parseCantidad, formatCantidad, formatDia, formatFecha, parsePrecio
 const { ROLES: ROLES_EMPLEADO, costosDeOrdenes, leerValores, leerIndices, guardarValores } = require('../lib/manoObra');
 const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUrlCompra } = require('../lib/compra');
 const { crearOrdenTercerizacion, anularOrdenTercerizacion, comprasVivas } = require('../lib/compras');
+const { listarReposicionProduccion } = require('../lib/materialesCompra');
 const { etiquetaNivel } = require('../lib/roles');
 const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
 const { crearProyectoOrden, eliminarProyectoOrden, nombreProyectoOrden } = require('../lib/proyectos');
@@ -496,6 +497,41 @@ async function mostrarOrden(res, orden, extra) {
 router.get('/produccion', requireProduccionNav, (req, res) => {
   res.render('produccion', { title: 'Producción', seccion: 'produccion' });
 });
+
+router.get('/produccion/stock-reponer', requireAlgunaSeccion(['produccion', 'manufactura']), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const terminos = terminosBusqueda(q);
+  let filas = [];
+  let aviso = '';
+  try {
+    filas = await listarReposicionProduccion();
+  } catch (err) {
+    aviso = 'No se pudo leer el stock a reponer.';
+  }
+  if (terminos.length) {
+    filas = filas.filter((fila) => {
+      const texto = fold([
+        fila.origen,
+        fila.referencia,
+        fila.producto,
+        ...fila.componentes.map((linea) => `${linea.nombre} ${linea.codigo}`),
+      ].join(' '));
+      return coincideBusqueda(texto, terminos);
+    });
+  }
+  res.render('compras-materiales', {
+    title: 'Stock a reponer',
+    seccion: 'stock-reponer-produccion',
+    filas,
+    q,
+    aviso,
+    desde: '',
+    puedeOperar: false,
+    titulo: 'Stock a reponer',
+    accionBusqueda: '/produccion/stock-reponer',
+    vacio: q ? 'Ningún producto coincide con la búsqueda.' : 'No hay productos STK y FAP por debajo de la cantidad mínima.',
+  });
+}));
 
 function esAdministrador(user) {
   return !!user && (user.nivel === 'administrador' || user.nivel === 'supervisor');

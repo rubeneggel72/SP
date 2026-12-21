@@ -1156,6 +1156,7 @@ fieldset.niveles { border: 1px solid var(--line); border-radius: 10px; margin: 0
 .boton.borrar:hover { background: #fdecec; }
 
 .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; }
+.flash[hidden] { display: none; }
 .flash.ok { background: #e5f6ea; color: #145c32; }
 .flash.error { background: #fdecec; color: var(--danger); }
 .estado { min-height: 1.2em; color: var(--green); margin: 0 0 8px; }

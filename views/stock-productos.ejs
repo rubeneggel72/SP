@@ -1,5 +1,6 @@
 <% var editaExistencia = typeof puedeExistencia !== 'undefined' && puedeExistencia; %>
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="flash error" id="aviso-stk" hidden>Se necesita marcar algo más.</div>
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
@@ -225,6 +226,8 @@
       aviso.textContent = '';
       aviso.classList.remove('error');
     }
+    const avisoStk = document.getElementById('aviso-stk');
+    if (avisoStk && !cambio) avisoStk.hidden = true;
   }
   document.querySelectorAll('td.edita-campo').forEach((td) => {
     td.addEventListener('dblclick', (event) => {
@@ -263,6 +266,14 @@
     const campo = td.querySelector('input, select');
     if (campo) campo.addEventListener('change', mostrarGuardar);
   });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || guardar.hidden) return;
+    const destino = event.target;
+    if (destino && destino.closest && destino.closest('.buscador, dialog')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    guardar.click();
+  }, true);
   guardar.addEventListener('click', async () => {
     const porId = new Map();
     let invalido = false;
@@ -289,6 +300,24 @@
       guardar.hidden = true;
       return;
     }
+    const stkSolo = cambios.some((cambio) => {
+      if (!['fap', 'stk', 'rv'].some((campo) => Object.prototype.hasOwnProperty.call(cambio, campo))) return false;
+      const fila = document.querySelector('tr.abre[data-id="' + cambio.id + '"]');
+      if (!fila) return false;
+      const marcada = (campo) => {
+        const input = fila.querySelector('td[data-campo="' + campo + '"] input');
+        return Boolean(input && input.checked);
+      };
+      return marcada('stk') && !marcada('fap') && !marcada('rv');
+    });
+    const avisoStk = document.getElementById('aviso-stk');
+    if (stkSolo) {
+      if (avisoStk) avisoStk.hidden = false;
+      aviso.textContent = '';
+      aviso.classList.remove('error');
+      return;
+    }
+    if (avisoStk) avisoStk.hidden = true;
     guardar.disabled = true;
     aviso.textContent = '';
     try {
@@ -299,6 +328,10 @@
       });
       const datos = await respuesta.json().catch(() => ({}));
       if (!respuesta.ok) {
+        if (datos.error === 'Se necesita marcar algo más.' && avisoStk) {
+          avisoStk.hidden = false;
+          return;
+        }
         aviso.classList.add('error');
         aviso.textContent = datos.error || 'No se pudieron guardar los cambios.';
         return;

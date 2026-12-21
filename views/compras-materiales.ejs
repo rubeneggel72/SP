@@ -1,7 +1,7 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>Lista de materiales</h1>
+    <h1><%= typeof titulo !== 'undefined' && titulo ? titulo : 'Lista de materiales' %></h1>
   </div>
   <div class="acciones-top">
     <% if (puedeOperar) { %>
@@ -19,11 +19,12 @@
 <p id="generar-estado" class="ayuda" role="status"></p>
 
 <section class="panel tabla-panel">
-  <form class="buscador" method="get" action="/compras/materiales">
+  <% const buscarEn = typeof accionBusqueda !== 'undefined' && accionBusqueda ? accionBusqueda : '/compras/materiales'; %>
+  <form class="buscador" method="get" action="<%= buscarEn %>">
     <% if (desde === 'ingenieria') { %><input type="hidden" name="desde" value="ingenieria"><% } %>
-    <input type="search" name="q" value="<%= q %>" placeholder="origen o cliente" aria-label="Filtrar listas de materiales">
+    <input type="search" name="q" value="<%= q %>" placeholder="<%= buscarEn === '/produccion/stock-reponer' ? 'código o nombre' : 'origen o cliente' %>" aria-label="Filtrar listas de materiales">
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/compras/materiales<%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="<%= buscarEn %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>">Limpiar</a><% } %>
   </form>
   <% if (aviso) { %><p class="ayuda"><%= aviso %></p><% } %>
   <div class="tabla-wrap">
@@ -61,17 +62,17 @@
       <tbody>
         <% if (!filas.length) { %>
           <tr>
-            <td colspan="12" class="vacio"><%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes de manufactura.' %></td>
+            <td colspan="12" class="vacio"><%= typeof vacio !== 'undefined' && vacio ? vacio : (q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes de manufactura.') %></td>
           </tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <% const primero = (fila.componentes && fila.componentes[0]) || {}; %>
-          <% const productoOrden = fila.reposicion ? 'Reposicion stock' : (fila.productoGenerico || (fila.producto && fila.producto !== '—' ? fila.producto : '')); %>
+          <% const productoOrden = fila.reposicion ? 'Stock a reponer' : (fila.productoGenerico || (fila.producto && fila.producto !== '—' ? fila.producto : '')); %>
           <tr class="<%= fila.desdeVenta ? '' : 'abre' %> <%= i % 2 ? 'banda' : '' %>" <%= fila.desdeVenta ? '' : 'tabindex="0"' %> <% if (!fila.desdeVenta) { %>data-href="/produccion/ordenes/<%= fila.id %><%= desde === 'ingenieria' ? '?desde=ingenieria' : '' %>" title="Doble clic para abrir la orden"<% } %> data-origen="<%= fila.origen || '' %>" data-orden="<%= fila.referencia || '' %>" data-cantidad="<%= Number(fila.cantidad) || 0 %>" data-producto="<%= productoOrden %>" data-compra="<%= (fila.componentes || []).map(function (linea) { return linea.nombre || ''; }).filter(Boolean).join(' ') %>" data-existencia="<%= Number(primero.existencia) || 0 %>" data-paraproduccion="<%= Number(primero.paraProduccion) || 0 %>" data-enproduccion="<%= Number(primero.enProduccion) || 0 %>" data-sinaprobar="<%= Number(primero.sinAprobar) || 0 %>" data-aprobada="<%= Number(primero.aprobadaSinRecibir) || 0 %>">
             <td>
               <% if (fila.reposicion) { %>
                 <div class="origen-pila">
-                  <strong>Reposicion stock</strong>
+                  <strong>Stock a reponer</strong>
                 </div>
               <% } else { %>
               <div class="origen-pila">
@@ -86,7 +87,7 @@
             <td>
               <% if (fila.reposicion) { %>
                 <div class="origen-pila">
-                  <strong>Reposicion stock</strong>
+                  <strong>Stock a reponer</strong>
                 </div>
               <% } else if (fila.desdeVenta) { %>
                 <span>—</span>

@@ -1,8 +1,8 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>Stock a Reponer</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %> con STK marcado y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.</p>
+    <h1>Stock a reponer</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %> con STK y RV marcados y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.</p>
   </div>
 </div>
 
@@ -28,7 +28,7 @@
       </thead>
       <tbody>
         <% if (!productos.length) { %>
-          <tr><td colspan="7" class="vacio">No hay productos STK por debajo de la cantidad mínima.</td></tr>
+          <tr><td colspan="7" class="vacio">No hay productos STK y RV por debajo de la cantidad mínima.</td></tr>
         <% } %>
         <% productos.forEach(function (producto, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/stock/productos/<%= producto.odooId %>" title="Doble clic para abrir">

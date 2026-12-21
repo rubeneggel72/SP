@@ -833,13 +833,25 @@ function datosProducto(body) {
     minReposicion,
     importacion: body.importacion === '1',
     iva: ivaDe(body.iva),
-    marcas: body.marcas === '1' ? {
-      fap: body.fap === '1',
-      stk: body.stk === '1',
-      rv: body.rv === '1',
-      opdf: body.opdf === 'stk' || body.opdf === 'rv' ? body.opdf : 'fap',
-    } : null,
+    marcas: body.marcas === '1' ? marcasProducto(body.fap === '1', body.stk === '1', body.rv === '1', body.opdf) : null,
   };
+}
+
+function marcasProducto(fap, stk, rv, opdf) {
+  const marcas = {
+    fap: Boolean(fap),
+    stk: Boolean(stk),
+    rv: Boolean(rv),
+    opdf: opdf === 'stk' || opdf === 'rv' ? opdf : 'fap',
+  };
+  if (marcas.stk && !marcas.fap && !marcas.rv) {
+    throw new Error('Se necesita marcar algo más.');
+  }
+  return marcas;
+}
+
+function marcaActiva(valor) {
+  return valor !== false;
 }
 
 async function aplicarInventario(uid, quantId, cantidadNueva) {
@@ -939,6 +951,13 @@ async function guardarAjustesLista(cambios, opciones) {
       if (existencias[existencias.length - 1].cantidad == null) throw new Error('La existencia no es válida.');
     }
     if (!Object.keys(update).length) continue;
+    if (['fap', 'stk', 'rv'].some((campo) => Object.prototype.hasOwnProperty.call(update, campo))) {
+      const actual = await ProductoStock.findOne({ odooId: id }).select('fap stk rv').lean();
+      const fap = Object.prototype.hasOwnProperty.call(update, 'fap') ? update.fap : marcaActiva(actual && actual.fap);
+      const stk = Object.prototype.hasOwnProperty.call(update, 'stk') ? update.stk : marcaActiva(actual && actual.stk);
+      const rv = Object.prototype.hasOwnProperty.call(update, 'rv') ? update.rv : marcaActiva(actual && actual.rv);
+      if (stk && !fap && !rv) throw new Error('Se necesita marcar algo más.');
+    }
     ops.push({ updateOne: { filter: { odooId: id }, update: { $set: update } } });
   }
   let guardados = 0;

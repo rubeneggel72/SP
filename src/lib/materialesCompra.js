@@ -196,13 +196,16 @@ async function filasDesdeVentas() {
   return filas;
 }
 
-async function filasReposicionStock() {
+async function filasReposicionStock(marca) {
   await asegurarStock();
-  const productos = await ProductoStock.find({
+  const filtro = {
     activo: { $ne: false },
     stk: { $ne: false },
     minReposicion: { $ne: null },
-  }).select('odooId codigo nombre unidad existencia minReposicion').sort({ codigo: 1, nombre: 1 }).lean();
+  };
+  if (marca === 'fap') filtro.fap = { $ne: false };
+  else filtro.rv = { $ne: false };
+  const productos = await ProductoStock.find(filtro).select('odooId codigo nombre unidad existencia minReposicion').sort({ codigo: 1, nombre: 1 }).lean();
   if (!productos.length) return [];
   const movimientos = await resumenMovimientos(productos.map((producto) => producto.odooId));
   const componentes = [];
@@ -227,9 +230,9 @@ async function filasReposicionStock() {
   });
   if (!componentes.length) return [];
   return [{
-    id: 'reposicion-stock',
-    origen: 'Reposicion stock',
-    referencia: 'Reposicion stock',
+    id: marca === 'fap' ? 'reposicion-fap' : 'reposicion-stock',
+    origen: 'Stock a reponer',
+    referencia: 'Stock a reponer',
     cliente: '',
     titulo: '',
     fechaVenta: null,
@@ -237,43 +240,14 @@ async function filasReposicionStock() {
     fechaEstimadaInicio: null,
     fechaEstimada: null,
     cantidad: componentes.length,
-    producto: 'Reposicion stock',
+    producto: 'Stock a reponer',
     desdeVenta: true,
     reposicion: true,
     componentes,
   }];
 }
 
-async function listarMaterialesCompra() {
-  await aplicarEntregasProduccionPendientes();
-  const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
-    .select('odooId origen cliente titulo fechaVenta fechaEntrega fechaEstimadaInicio fechaEstimada producto cantidad referencia')
-    .lean();
-  const porOdoo = await materialesPorOrdenes(ordenes.map((orden) => orden.odooId));
-  const filas = [];
-  const paraProduccion = new Map();
-  ordenes.forEach((orden) => {
-    const componentes = (porOdoo.get(Number(orden.odooId)) || []).map((linea) => ({ ...linea }));
-    if (!componentes.some((linea) => (Number(linea.porUsar) || 0) > 0.0001)) return;
-    sumarParaProduccion(paraProduccion, orden, componentes);
-    if (!String(orden.origen || '').trim()) return;
-    filas.push({
-      id: String(orden._id),
-      origen: orden.origen || '',
-      referencia: orden.referencia || '',
-      cliente: orden.cliente || '',
-      titulo: orden.titulo || '',
-      fechaVenta: orden.fechaVenta || null,
-      fechaEntrega: orden.fechaEntrega || null,
-      fechaEstimadaInicio: orden.fechaEstimadaInicio || null,
-      fechaEstimada: orden.fechaEstimada || null,
-      cantidad: Number(orden.cantidad) || 0,
-      producto: orden.producto || '',
-      componentes,
-    });
-  });
-  filas.push(...await filasDesdeVentas());
-  filas.push(...await filasReposicionStock());
+async function completarFilasMateriales(filas, paraProduccion) {
   const idsStock = [...new Set(filas.flatMap((fila) => fila.componentes.map((linea) => Number(linea.productoId)).filter(Boolean)))];
   paraProduccion.forEach((lista) => lista.sort((a, b) => a.numero.localeCompare(b.numero, 'es')));
   const [existencias, compras, entregado] = await Promise.all([
@@ -326,6 +300,45 @@ async function listarMaterialesCompra() {
     return String(a.origen).localeCompare(String(b.origen), 'es');
   });
   return filas;
+}
+
+async function listarMaterialesCompra() {
+  await aplicarEntregasProduccionPendientes();
+  const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
+    .select('odooId origen cliente titulo fechaVenta fechaEntrega fechaEstimadaInicio fechaEstimada producto cantidad referencia')
+    .lean();
+  const porOdoo = await materialesPorOrdenes(ordenes.map((orden) => orden.odooId));
+  const filas = [];
+  const paraProduccion = new Map();
+  ordenes.forEach((orden) => {
+    const componentes = (porOdoo.get(Number(orden.odooId)) || []).map((linea) => ({ ...linea }));
+    if (!componentes.some((linea) => (Number(linea.porUsar) || 0) > 0.0001)) return;
+    sumarParaProduccion(paraProduccion, orden, componentes);
+    if (!String(orden.origen || '').trim()) return;
+    filas.push({
+      id: String(orden._id),
+      origen: orden.origen || '',
+      referencia: orden.referencia || '',
+      cliente: orden.cliente || '',
+      titulo: orden.titulo || '',
+      fechaVenta: orden.fechaVenta || null,
+      fechaEntrega: orden.fechaEntrega || null,
+      fechaEstimadaInicio: orden.fechaEstimadaInicio || null,
+      fechaEstimada: orden.fechaEstimada || null,
+      cantidad: Number(orden.cantidad) || 0,
+      producto: orden.producto || '',
+      componentes,
+    });
+  });
+  filas.push(...await filasDesdeVentas());
+  filas.push(...await filasReposicionStock('rv'));
+  return completarFilasMateriales(filas, paraProduccion);
+}
+
+async function listarReposicionProduccion() {
+  await aplicarEntregasProduccionPendientes();
+  const filas = await filasReposicionStock('fap');
+  return completarFilasMateriales(filas, new Map());
 }
 
 function cantidadPedida(valor) {
@@ -566,6 +579,7 @@ async function listarEntregasAlmacen() {
 
 module.exports = {
   listarMaterialesCompra,
+  listarReposicionProduccion,
   componentesSeleccionados,
   crearEntregasAlmacen,
   aprobarEntregaAlmacen,
