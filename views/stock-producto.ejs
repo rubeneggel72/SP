@@ -49,6 +49,25 @@
       <input type="checkbox" name="importacion" value="1" <%= producto && producto.importacion ? 'checked' : '' %>>
       Importación
     </label>
+    <% if (producto) { %>
+    <div class="ancho marcas-producto" id="marcas-producto" data-id="<%= producto.odooId %>">
+      <input type="hidden" name="marcas" value="1">
+      <label class="check" title="Fabricación a pedido">
+        <input type="checkbox" name="fap" value="1" data-campo="fap" data-valor="<%= producto.fap === false ? '0' : '1' %>" <%= producto.fap === false ? '' : 'checked' %>>
+        FAP
+      </label>
+      <label class="check" title="Stock">
+        <input type="checkbox" name="stk" value="1" data-campo="stk" data-valor="<%= producto.stk === false ? '0' : '1' %>" <%= producto.stk === false ? '' : 'checked' %>>
+        STK
+      </label>
+      <label class="check" title="Reventa">
+        <input type="checkbox" name="rv" value="1" data-campo="rv" data-valor="<%= producto.rv === false ? '0' : '1' %>" <%= producto.rv === false ? '' : 'checked' %>>
+        RV
+      </label>
+      <button type="button" class="primario" id="guardar-marcas" hidden>Guardar</button>
+      <span id="guardar-marcas-estado" class="ayuda" role="status"></span>
+    </div>
+    <% } %>
     <label>Precio de venta
       <input type="text" name="precio" inputmode="decimal" value="<%= producto ? formatPrecio(producto.precio) : '' %>" placeholder="0,00" aria-label="Precio de venta">
     </label>
@@ -666,6 +685,57 @@
   document.getElementById('agregar-lista').addEventListener('click', function () {
     crearLista(null, true);
   });
+</script>
+<% } %>
+<% if (producto) { %>
+<script>
+(function () {
+  const caja = document.getElementById('marcas-producto');
+  const guardar = document.getElementById('guardar-marcas');
+  const aviso = document.getElementById('guardar-marcas-estado');
+  if (!caja || !guardar || !aviso) return;
+  const campos = [...caja.querySelectorAll('input[data-campo]')];
+  function mostrarGuardar() {
+    const cambio = campos.some((campo) => (campo.checked ? '1' : '0') !== campo.dataset.valor);
+    guardar.hidden = !cambio;
+    if (!cambio) {
+      aviso.textContent = '';
+      aviso.classList.remove('error');
+    }
+  }
+  campos.forEach((campo) => campo.addEventListener('change', mostrarGuardar));
+  guardar.addEventListener('click', async () => {
+    const cambio = { id: Number(caja.dataset.id) };
+    campos.forEach((campo) => {
+      cambio[campo.dataset.campo] = campo.checked;
+    });
+    guardar.disabled = true;
+    aviso.classList.remove('error');
+    aviso.textContent = '';
+    try {
+      const respuesta = await fetch('/stock/productos/ajustes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ cambios: [cambio] }),
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        aviso.classList.add('error');
+        aviso.textContent = datos.error || 'No se pudieron guardar los cambios.';
+        return;
+      }
+      campos.forEach((campo) => {
+        campo.dataset.valor = campo.checked ? '1' : '0';
+      });
+      mostrarGuardar();
+    } catch (error) {
+      aviso.classList.add('error');
+      aviso.textContent = 'No se pudieron guardar los cambios.';
+    } finally {
+      guardar.disabled = false;
+    }
+  });
+})();
 </script>
 <% } %>
 <%- include('partials/footer') %>

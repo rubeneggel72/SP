@@ -628,6 +628,18 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
 .clase-doc label { flex: 1; margin-bottom: 12px; }
 .clase-doc .boton { margin-bottom: 12px; }
 .ficha .campo-id { max-width: 8em; }
+.marcas-producto {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+.marcas-producto .check { margin: 0; }
+.marcas-producto .check input { width: 18px; height: 18px; margin: 0; }
+#guardar-marcas[hidden] { display: none; }
+#guardar-marcas-estado:empty { display: none; }
+#guardar-marcas-estado.error { color: var(--danger); }
 .ficha-moneda {
   display: flex;
   flex-wrap: wrap;

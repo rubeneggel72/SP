@@ -833,6 +833,11 @@ function datosProducto(body) {
     minReposicion,
     importacion: body.importacion === '1',
     iva: ivaDe(body.iva),
+    marcas: body.marcas === '1' ? {
+      fap: body.fap === '1',
+      stk: body.stk === '1',
+      rv: body.rv === '1',
+    } : null,
   };
 }
 
@@ -1071,11 +1076,17 @@ async function guardarProducto(odooId, datos) {
   const ficha = await leerFichaProducto(id);
   if (!ficha) throw new Error('No se pudo leer el producto guardado.');
   await reflejarProducto(ficha);
-  await ProductoStock.updateOne({ odooId: ficha.odooId }, { $set: {
+  const local = {
     minReposicion: datos.minReposicion,
     importacion: Boolean(datos.importacion),
     iva: datos.iva,
-  } });
+  };
+  if (datos.marcas) {
+    local.fap = Boolean(datos.marcas.fap);
+    local.stk = Boolean(datos.marcas.stk);
+    local.rv = Boolean(datos.marcas.rv);
+  }
+  await ProductoStock.updateOne({ odooId: ficha.odooId }, { $set: local });
   ficha.minReposicion = datos.minReposicion;
   ficha.importacion = Boolean(datos.importacion);
   ficha.iva = datos.iva;
