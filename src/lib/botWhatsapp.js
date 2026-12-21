@@ -60,10 +60,17 @@ function telefonoCanon(valor) {
   let digitos = String(valor || '').replace(/\D/g, '');
   if (digitos.startsWith('00')) digitos = digitos.slice(2);
   if (!digitos) return '';
+  if (digitos.startsWith('549')) return digitos;
+  if (digitos.startsWith('54') && digitos.length === 12) return `549${digitos.slice(2)}`;
   if (digitos.startsWith('54')) return digitos;
   if (digitos.startsWith('9') && digitos.length >= 10) return `54${digitos}`;
   if (digitos.length === 10) return `549${digitos}`;
   return digitos;
+}
+
+function telefonoDeUsuario(usuario) {
+  if (!usuario) return '';
+  return telefonoCanon(usuario.whatsapp || usuario.whatsappCanon || '');
 }
 
 function mismoTelefono(a, b) {
@@ -501,6 +508,7 @@ async function textoEducacion() {
 
 module.exports = {
   telefonoCanon,
+  telefonoDeUsuario,
   mismoTelefono,
   pasarNumerosAUsuarios,
   leerConfig,

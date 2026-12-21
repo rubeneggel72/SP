@@ -3,7 +3,11 @@ const path = require('path');
 const PDFDocument = require('pdfkit');
 const { sesion, ejecutar, texto, fallo } = require('./odoo');
 const { formatPrecio } = require('./format');
+const { telefonoCanon } = require('./botWhatsapp');
+const { propia } = require('./foto');
+const { asegurarAvatar } = require('./compras');
 const PlantillaPdf = require('../models/PlantillaPdf');
+const User = require('../models/User');
 
 const LOGO = path.join(__dirname, '../../assets/logo-cotizacion.png');
 const AZUL = '#1e3a8a';
@@ -180,6 +184,7 @@ async function leerImpresion(id) {
     fecha: diaOdoo(pedido.date_order),
     vencimiento: diaOdoo(pedido.validity_date),
     vendedor: texto(pedido.user_id),
+    vendedorId: Array.isArray(pedido.user_id) ? pedido.user_id[0] : null,
     nota: htmlALineas(pedido.note),
     neto: Number(pedido.amount_untaxed) || 0,
     impuesto: Number(pedido.amount_tax) || 0,
@@ -201,6 +206,84 @@ function cantidadPdf(valor) {
 
 function porcentaje(valor) {
   return Number(valor || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+const AREAS_3 = new Set([
+  '220', '221', '223', '230', '236', '237', '249', '260', '261', '263', '264', '266',
+  '280', '291', '297', '298', '299', '336', '341', '342', '343', '345', '348', '351',
+  '353', '358', '362', '364', '370', '376', '379', '380', '381', '383', '385', '387', '388',
+]);
+
+function formatoTelefonoPdf(valor) {
+  const canon = telefonoCanon(valor);
+  if (!canon) return '';
+  if (canon.startsWith('549') && canon.length >= 12) {
+    const resto = canon.slice(3);
+    let area = resto.slice(0, 4);
+    if (resto.startsWith('11')) area = '11';
+    else if (AREAS_3.has(resto.slice(0, 3))) area = resto.slice(0, 3);
+    const local = resto.slice(area.length);
+    return `+54 9 ${area} ${local}`.trim();
+  }
+  return canon.startsWith('54') ? `+${canon}` : canon;
+}
+
+function archivoAvatar(avatar) {
+  const limpio = String(avatar || '').split('?')[0];
+  if (!propia(limpio)) return '';
+  return path.join(__dirname, '../../public', limpio);
+}
+
+async function fichaVendedor(vendedorId, nombreOdoo) {
+  const ficha = {
+    nombre: nombreOdoo || '',
+    email: '',
+    telefono: '',
+    foto: null,
+  };
+  let login = '';
+  let emailOdoo = '';
+  let telefonoOdoo = '';
+  let fotoOdoo = null;
+  if (vendedorId) {
+    try {
+      const uid = await sesion();
+      const info = await ejecutar(uid, 'res.users', 'fields_get', [['login', 'email', 'phone', 'partner_id', 'avatar_128']], { attributes: ['string'] });
+      const campos = ['name'].concat(['login', 'email', 'phone', 'partner_id', 'avatar_128'].filter((campo) => info[campo]));
+      const filas = await ejecutar(uid, 'res.users', 'read', [[vendedorId], campos]);
+      const fila = filas[0];
+      if (fila) {
+        if (!ficha.nombre) ficha.nombre = texto(fila.name);
+        login = String(fila.login || '').trim().toLowerCase();
+        emailOdoo = String(texto(fila.email) || '').trim().toLowerCase();
+        telefonoOdoo = texto(fila.phone);
+        if (fila.avatar_128 && fila.avatar_128 !== false) fotoOdoo = Buffer.from(fila.avatar_128, 'base64');
+        if (!telefonoOdoo && Array.isArray(fila.partner_id)) {
+          const partner = await leerUno(uid, 'res.partner', fila.partner_id[0], ['phone', 'mobile']);
+          telefonoOdoo = texto(partner && (partner.mobile || partner.phone));
+        }
+      }
+    } catch (err) {
+      fotoOdoo = null;
+    }
+  }
+  const correos = [...new Set([login, emailOdoo].filter(Boolean))];
+  const usuario = correos.length
+    ? await User.findOne({ email: { $in: correos } }).select('nombre email avatar whatsapp whatsappCanon').lean()
+    : null;
+  if (usuario) {
+    if (usuario.nombre) ficha.nombre = usuario.nombre;
+    ficha.email = usuario.email || '';
+    ficha.telefono = formatoTelefonoPdf(usuario.whatsapp || usuario.whatsappCanon);
+    const archivo = archivoAvatar(usuario.avatar);
+    if (archivo && fs.existsSync(archivo)) ficha.foto = fs.readFileSync(archivo);
+  }
+  if (!ficha.telefono) ficha.telefono = formatoTelefonoPdf(telefonoOdoo);
+  if (!ficha.foto && fotoOdoo) ficha.foto = fotoOdoo;
+  if (!ficha.foto && vendedorId) {
+    try { ficha.foto = await asegurarAvatar(vendedorId); } catch (err) { ficha.foto = null; }
+  }
+  return ficha;
 }
 
 async function logoActual() {
@@ -389,14 +472,67 @@ function generar(datos, logo) {
     }
     if (notas.length) {
       asegurar(28);
-      notas.forEach((fila, indice) => {
-        const titulo = indice === 0 && /condiciones de venta/i.test(fila.texto);
-        doc.font(fila.negrita || titulo ? FUENTE_NEGRITA : FUENTE).fontSize(titulo ? 11 : 9).fillColor(TINTA);
+      const titulo = /condiciones de venta/i.test(notas[0].texto) ? notas[0] : null;
+      const resto = titulo ? notas.slice(1) : notas;
+      const terminos = resto.filter((fila) => /t[ée]rminos y condiciones/i.test(fila.texto));
+      const condiciones = resto.filter((fila) => !/t[ée]rminos y condiciones/i.test(fila.texto));
+      if (titulo) {
+        doc.font(FUENTE_NEGRITA).fontSize(11).fillColor(TINTA);
+        const alto = doc.heightOfString(titulo.texto, { width: ancho });
+        asegurar(alto + 4);
+        doc.text(titulo.texto, MARGEN, y, { width: ancho, underline: true });
+        y += alto + 6;
+      }
+      if (condiciones.length) {
+        const renglon = condiciones.map((fila) => fila.texto).join('   ');
+        doc.font(FUENTE).fontSize(9).fillColor(TINTA);
+        const alto = doc.heightOfString(renglon, { width: ancho });
+        asegurar(alto + 4);
+        doc.text(renglon, MARGEN, y, { width: ancho });
+        y += alto + 2;
+      }
+      terminos.forEach((fila) => {
+        doc.font(FUENTE).fontSize(9).fillColor(TINTA);
         const alto = doc.heightOfString(fila.texto, { width: ancho });
         asegurar(alto + 4);
-        doc.text(fila.texto, MARGEN, y, { width: ancho, underline: titulo });
-        y += alto + (titulo ? 6 : 2);
+        doc.text(fila.texto, MARGEN, y, { width: ancho });
+        y += alto + 2;
       });
+    }
+    const ficha = datos.fichaVendedor;
+    if (ficha && (ficha.nombre || ficha.email || ficha.telefono || ficha.foto)) {
+      const foto = 48;
+      const textoAncho = 176;
+      const bloque = foto + 10 + textoAncho;
+      const altoBloque = 56;
+      asegurar(altoBloque + 18);
+      y += 14;
+      const yBloque = y;
+      const x = derecha - bloque;
+      if (ficha.foto) {
+        try {
+          doc.save();
+          doc.circle(x + foto / 2, yBloque + foto / 2, foto / 2).clip();
+          doc.image(ficha.foto, x, yBloque, { fit: [foto, foto], align: 'center', valign: 'center' });
+          doc.restore();
+        } catch (err) {
+          try { doc.restore(); } catch (cierre) { /* el recorte ya estaba cerrado */ }
+        }
+      }
+      const tx = x + foto + 10;
+      let ty = yBloque + 4;
+      if (ficha.nombre) {
+        doc.font(FUENTE_NEGRITA).fontSize(10).fillColor(TINTA);
+        doc.text(ficha.nombre, tx, ty, { width: textoAncho });
+        ty += Math.max(13, doc.heightOfString(ficha.nombre, { width: textoAncho }) + 1);
+      }
+      doc.font(FUENTE).fontSize(8).fillColor(SUAVE);
+      if (ficha.email) {
+        doc.text(ficha.email, tx, ty, { width: textoAncho });
+        ty += 12;
+      }
+      if (ficha.telefono) doc.text(ficha.telefono, tx, ty, { width: textoAncho });
+      y = yBloque + altoBloque;
     }
     const rango = doc.bufferedPageRange();
     for (let i = 0; i < rango.count; i += 1) {
@@ -415,6 +551,7 @@ function generar(datos, logo) {
 
 async function generarPdfCotizacion(id) {
   const datos = await leerImpresion(id);
+  datos.fichaVendedor = await fichaVendedor(datos.vendedorId, datos.vendedor);
   const logo = await logoActual();
   const buffer = await generar(datos, logo);
   return { buffer, nombre: `cotizacion-${datos.numero || id}.pdf` };

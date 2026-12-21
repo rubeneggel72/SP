@@ -38,7 +38,7 @@ const { generarPdfCotizacion } = require('../lib/pdfCotizacion');
 const User = require('../models/User');
 const { estadoSesion } = require('../lib/botWhatsappSesion');
 const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
-const { guardarMensajeBot } = require('../lib/botWhatsapp');
+const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
 
@@ -752,7 +752,7 @@ router.post('/ventas/:id/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVent
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La venta no existe.' });
   try {
     const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
-    const telefono = usuario && (usuario.whatsappCanon || usuario.whatsapp);
+    const telefono = telefonoDeUsuario(usuario);
     if (!telefono) {
       avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
       return res.redirect(`/ventas/${id}`);
@@ -768,13 +768,13 @@ router.post('/ventas/:id/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVent
     await enviarTexto(telefono, `Te mando el PDF de ${numero}.`);
     await guardarMensajeBot({
       clave: `web:${id}:${Date.now()}:enviado`,
-      telefonoCanon: usuario.whatsappCanon || telefono,
+      telefonoCanon: telefono,
       usuario,
       direccion: 'enviado',
       texto: `PDF de ${numero}`,
       tokens: 0,
     });
-    avisar(req, 'ok', 'Te mandé el PDF por WhatsApp.');
+    avisar(req, 'ok', 'Te mandé el PDF a tu WhatsApp.');
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo enviar el PDF por WhatsApp.'));
   }

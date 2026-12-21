@@ -5,7 +5,7 @@ const Product = require('../models/Product');
 const User = require('../models/User');
 const { estadoSesion } = require('../lib/botWhatsappSesion');
 const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
-const { guardarMensajeBot } = require('../lib/botWhatsapp');
+const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { requireSeccion, quiereJson, veTodas } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -434,7 +434,7 @@ router.post('/cotizaciones/:id/whatsapp', requireSeccion('preeditor'), asyncRout
   const volver = `/cotizaciones/${quote._id}`;
   try {
     const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
-    const telefono = usuario && (usuario.whatsappCanon || usuario.whatsapp);
+    const telefono = telefonoDeUsuario(usuario);
     if (!telefono) {
       avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
       return res.redirect(volver);
@@ -450,13 +450,13 @@ router.post('/cotizaciones/:id/whatsapp', requireSeccion('preeditor'), asyncRout
     await enviarTexto(telefono, `Te mando el PDF de ${titulo}.`);
     await guardarMensajeBot({
       clave: `web:preeditor:${quote._id}:${Date.now()}:enviado`,
-      telefonoCanon: usuario.whatsappCanon || telefono,
+      telefonoCanon: telefono,
       usuario,
       direccion: 'enviado',
       texto: `PDF de ${titulo}`,
       tokens: 0,
     });
-    avisar(req, 'ok', 'Te mandé el PDF por WhatsApp.');
+    avisar(req, 'ok', 'Te mandé el PDF a tu WhatsApp.');
   } catch (err) {
     avisar(req, 'error', err.message || 'No se pudo enviar el PDF por WhatsApp.');
   }

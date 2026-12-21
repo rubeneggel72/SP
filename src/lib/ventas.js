@@ -16,11 +16,7 @@ const Comprador = require('../models/Comprador');
 
 const avatares = new Map();
 
-const CONDICIONES_VENTA = [
-  'CONDICIONES DE VENTA',
-  '',
-  '- Los valores cotizados no incluyen: Flete, I.V.A., instalación o puesta en marcha, servicios de grúa (para descarga y armado de equipos) ni aquellos elementos y/o servicios no descriptos en la presente.',
-].join('\n');
+const CONDICIONES_VENTA = '- Los valores cotizados no incluyen: Flete, I.V.A., instalación o puesta en marcha, servicios de grúa (para descarga y armado de equipos) ni aquellos elementos y/o servicios no descriptos en la presente.';
 
 function escaparHtml(valor) {
   return String(valor || '')
