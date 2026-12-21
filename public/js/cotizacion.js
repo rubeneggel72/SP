@@ -187,6 +187,7 @@ document.getElementById('actividad-cerrar').addEventListener('click', cerrarActi
 espacioActividad();
 window.addEventListener('scroll', altoNavActividad, { passive: true });
 window.addEventListener('resize', altoNavActividad);
+if (!document.getElementById('panel-actividad').hidden) cargarActividad();
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !document.getElementById('panel-actividad').hidden) cerrarActividad();

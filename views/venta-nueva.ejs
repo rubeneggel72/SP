@@ -75,9 +75,6 @@
         <input type="text" value="—" readonly>
       <% } %>
     </label>
-    <label class="check">Equipo
-      <input type="checkbox" name="equipo" value="1" <%= datos.equipo ? 'checked' : '' %> aria-label="Equipo">
-    </label>
     <% } %>
     <% if (datos.lineas && datos.lineas.length) { %>
     <div class="ancho clon-lineas">
@@ -99,7 +96,7 @@
                 <input type="hidden" name="lineaProducto" value="<%= linea.producto %>">
                 <input type="hidden" name="lineaProductoId" value="<%= linea.productoId %>">
               </td>
-              <td><input type="text" name="lineaDetalle" value="<%= linea.detalle || '' %>" aria-label="Descripción de <%= linea.producto %>"></td>
+              <td><textarea name="lineaDetalle" rows="2" aria-label="Descripción de <%= linea.producto %>"><%= linea.detalle || '' %></textarea></td>
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaCantidad" value="<%= linea.cantidad %>" aria-label="Cantidad de <%= linea.producto %>"></td>
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaPrecio" value="<%= linea.precio %>" aria-label="Precio de <%= linea.producto %>"></td>
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaDescuento" value="<%= linea.descuento || '' %>" aria-label="Descuento de <%= linea.producto %>"></td>
@@ -127,6 +124,9 @@
     <label>Descuento %
       <input type="text" name="descuento" inputmode="decimal" value="<%= datos.descuento || '' %>" placeholder="0" aria-label="Descuento" title="Porcentaje que se descuenta del precio al imprimir">
     </label>
+    <label class="ancho">Descripción
+      <textarea name="detalle" rows="2" placeholder="Nota del producto" aria-label="Descripción del producto"><%= datos.detalle || '' %></textarea>
+    </label>
     <% } %>
     <%- include('partials/condiciones-venta', {
       condiciones: Boolean(datos.condiciones),
@@ -134,6 +134,19 @@
       condicionesDefecto: datos.condicionesDefecto || '',
       condicionesEditable: true,
       condicionesAncho: true,
+      condicionesSinCheck: true,
+    }) %>
+    <%- include('partials/panel-checks-venta', {
+      checksCondiciones: true,
+      checksCondicionesOn: Boolean(datos.condiciones),
+      checksIva: true,
+      checksIvaOn: datos.requiereIva !== false,
+      checksIvaDetalle: false,
+      checksEquipo: Boolean(datos.equipo),
+      checksRepuesto: Boolean(datos.repuesto),
+      checksIngenieria: Boolean(datos.requiereIngenieria),
+      checksFoto: Boolean(datos.agregarFoto),
+      checksEditable: true,
     }) %>
     <div class="ancho">
       <button class="primario" type="submit">Crear cotización</button>
@@ -143,5 +156,5 @@
 <script src="/js/elegir-lista.js?v=1"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
-<script src="/js/condiciones-venta.js?v=1"></script>
+<script src="/js/condiciones-venta.js?v=2"></script>
 <%- include('partials/footer') %>

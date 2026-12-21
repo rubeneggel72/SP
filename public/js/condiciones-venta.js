@@ -1,7 +1,7 @@
 (function () {
   const caja = document.querySelector('[data-condiciones]');
   if (!caja) return;
-  const check = caja.querySelector('[data-condiciones-check]');
+  const check = document.querySelector('[data-condiciones-check]');
   const bloque = caja.querySelector('[data-condiciones-caja]');
   const texto = caja.querySelector('[data-condiciones-texto]');
   const defecto = caja.querySelector('[data-condiciones-defecto]');

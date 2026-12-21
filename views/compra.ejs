@@ -222,12 +222,15 @@
 </form>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
-<aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1">
+<aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos">
   <div class="actividad-cabeza">
     <h2>Actividad</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
   </div>
-  <button type="button" class="btn-facturas" id="btn-facturas" aria-expanded="false" aria-controls="lista-facturas">Facturas</button>
+  <div class="actividad-modos">
+    <button type="button" class="btn-facturas" id="btn-facturas" aria-expanded="false" aria-controls="lista-facturas">Facturas</button>
+    <%- include('partials/actividad-gancho') %>
+  </div>
   <div id="lista-facturas" class="facturas-actividad" hidden>
     <%
       const yaMostrada = {};
@@ -256,9 +259,11 @@
     <p id="actividad-error" class="actividad-error" role="status"></p>
     <button class="primario" type="submit" id="actividad-publicar">Agregar nota</button>
   </form>
+  <%- include('partials/actividad-adjuntos') %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
-<script src="/js/actividad.js?v=8"></script>
+<script src="/js/actividad.js?v=9"></script>
+<script src="/js/adjuntos.js?v=8"></script>
 <script>
   (function () {
     const boton = document.getElementById('btn-facturas');
@@ -266,14 +271,35 @@
     if (!boton || !lista) return;
     const notas = document.getElementById('form-actividad');
     const actividad = document.getElementById('actividad-lista');
+    const adjuntos = document.getElementById('actividad-adjuntos');
+    const gancho = document.getElementById('btn-adjuntar');
     boton.addEventListener('click', () => {
       const abrir = lista.hidden;
       lista.hidden = !abrir;
-      if (notas) notas.hidden = abrir;
-      if (actividad) actividad.hidden = abrir;
+      if (abrir) {
+        if (notas) notas.hidden = true;
+        if (actividad) actividad.hidden = true;
+        if (adjuntos) adjuntos.hidden = true;
+        if (gancho) {
+          gancho.classList.remove('activo');
+          gancho.setAttribute('aria-pressed', 'false');
+        }
+      } else {
+        if (notas) notas.hidden = false;
+        if (actividad) actividad.hidden = false;
+      }
       boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
       boton.classList.toggle('activo', abrir);
     });
+    if (gancho) {
+      gancho.addEventListener('click', () => {
+        if (!lista.hidden) {
+          lista.hidden = true;
+          boton.setAttribute('aria-expanded', 'false');
+          boton.classList.remove('activo');
+        }
+      });
+    }
   })();
 </script>
 <% if (orden.puedeFactura) { %>

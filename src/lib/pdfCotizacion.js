@@ -1,13 +1,16 @@
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
+const sharp = require('sharp');
 const { sesion, ejecutar, texto, fallo } = require('./odoo');
 const { formatPrecio } = require('./format');
+const ProductoStock = require('../models/ProductoStock');
 const { telefonoCanon } = require('./botWhatsapp');
 const { propia } = require('./foto');
 const { asegurarAvatar } = require('./compras');
 const PlantillaPdf = require('../models/PlantillaPdf');
 const User = require('../models/User');
+const OrdenVenta = require('../models/OrdenVenta');
 
 const LOGO = path.join(__dirname, '../../assets/logo-cotizacion.png');
 const AZUL = '#1e3a8a';
@@ -141,7 +144,7 @@ async function leerImpresion(id) {
   const lineas = crudas.map((linea) => {
     const tipo = linea.display_type && linea.display_type !== false ? String(linea.display_type) : '';
     const producto = texto(linea.product_id);
-    let nombre = String(linea.name || '').replace(/\r/g, '');
+    let nombre = String(linea.name || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     let detalle = '';
     if (!tipo && producto && nombre.startsWith(producto)) {
       detalle = nombre.slice(producto.length).trim();
@@ -154,7 +157,10 @@ async function leerImpresion(id) {
       }
     }
     const ids = Array.isArray(linea.tax_ids) ? linea.tax_ids : [];
+    const productoId = Array.isArray(linea.product_id) ? Number(linea.product_id[0]) : Number(linea.product_id);
     return {
+      id: Number(linea.id) || 0,
+      productoId: Number.isFinite(productoId) && productoId > 0 ? productoId : null,
       tipo,
       nombre: nombre.trim(),
       detalle,
@@ -189,6 +195,8 @@ async function leerImpresion(id) {
     neto: Number(pedido.amount_untaxed) || 0,
     impuesto: Number(pedido.amount_tax) || 0,
     total: Number(pedido.amount_total) || 0,
+    requiereIva: true,
+    agregarFoto: false,
     simbolo: monedaSimbolo(moneda),
     cliente: armarParte(cliente),
     empresa: armarParte(empresa),
@@ -311,7 +319,7 @@ function generar(datos, logo) {
     const pie = doc.page.height - 32;
     const productos = datos.lineas.filter((linea) => !linea.tipo);
     const hayDescuento = productos.some((linea) => linea.descuento > 0.009);
-    const hayImpuesto = datos.impuesto > 0.009 || productos.some((linea) => linea.impuesto > 0.009);
+    const hayImpuesto = datos.requiereIva !== false && (datos.impuesto > 0.009 || productos.some((linea) => linea.impuesto > 0.009));
     const columnas = [
       { id: 'desc', titulo: 'DESCRIPCIÓN', flexible: true, align: 'left' },
       { id: 'cant', titulo: 'CANTIDAD', ancho: 68, align: 'center' },
@@ -404,18 +412,33 @@ function generar(datos, logo) {
         y += alto;
         return;
       }
+      const fotoLado = 72;
+      const fotoHueco = 8;
+      const foto = datos.agregarFoto && linea.foto ? linea.foto : null;
+      const descAncho = columnas[0].w - 6;
+      const detalleAncho = foto ? Math.max(48, descAncho - fotoLado - fotoHueco) : descAncho;
       doc.font(FUENTE).fontSize(8);
-      const detalleAlto = linea.detalle ? doc.heightOfString(linea.detalle, { width: columnas[0].w - 6 }) : 0;
+      const detalleAlto = linea.detalle ? doc.heightOfString(linea.detalle, { width: detalleAncho }) : 0;
       doc.font(FUENTE_NEGRITA).fontSize(9);
-      const nombreAlto = doc.heightOfString(linea.nombre || '—', { width: columnas[0].w - 6 });
-      const alto = nombreAlto + detalleAlto + 22;
+      const nombreAlto = doc.heightOfString(linea.nombre || '—', { width: descAncho });
+      const bloqueBajo = foto ? Math.max(fotoLado, detalleAlto) : detalleAlto;
+      const alto = nombreAlto + (foto || linea.detalle ? 3 : 0) + bloqueBajo + 22;
       asegurar(alto + 4);
       const inicio = y;
       doc.font(FUENTE_NEGRITA).fontSize(9).fillColor(TINTA);
-      doc.text(linea.nombre || '—', columnas[0].x + 3, y, { width: columnas[0].w - 6 });
-      if (linea.detalle) {
-        doc.font(FUENTE).fontSize(8).fillColor(SUAVE);
-        doc.text(linea.detalle, columnas[0].x + 3, inicio + nombreAlto + 1, { width: columnas[0].w - 6 });
+      doc.text(linea.nombre || '—', columnas[0].x + 3, y, { width: descAncho });
+      const yBajo = inicio + nombreAlto + 3;
+      if (foto) {
+        try {
+          doc.image(foto, columnas[0].x + 3, yBajo, { fit: [fotoLado, fotoLado] });
+        } catch (err) { /* la foto del producto no se pudo dibujar */ }
+        if (linea.detalle) {
+          doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+          doc.text(linea.detalle, columnas[0].x + 3 + fotoLado + fotoHueco, yBajo, { width: detalleAncho });
+        }
+      } else if (linea.detalle) {
+        doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+        doc.text(linea.detalle, columnas[0].x + 3, yBajo, { width: descAncho });
       }
       const cant = columnas.find((col) => col.id === 'cant');
       const precio = columnas.find((col) => col.id === 'precio');
@@ -472,15 +495,15 @@ function generar(datos, logo) {
     }
     if (notas.length) {
       asegurar(28);
-      const titulo = /condiciones de venta/i.test(notas[0].texto) ? notas[0] : null;
-      const resto = titulo ? notas.slice(1) : notas;
+      const tituloGuardado = notas[0] && /^condiciones de venta$/i.test(notas[0].texto) ? notas[0] : null;
+      const resto = tituloGuardado ? notas.slice(1) : notas;
       const terminos = resto.filter((fila) => /t[ée]rminos y condiciones/i.test(fila.texto));
       const condiciones = resto.filter((fila) => !/t[ée]rminos y condiciones/i.test(fila.texto));
-      if (titulo) {
+      if (condiciones.length) {
         doc.font(FUENTE_NEGRITA).fontSize(11).fillColor(TINTA);
-        const alto = doc.heightOfString(titulo.texto, { width: ancho });
+        const alto = doc.heightOfString('Condiciones de venta', { width: ancho });
         asegurar(alto + 4);
-        doc.text(titulo.texto, MARGEN, y, { width: ancho, underline: true });
+        doc.text('Condiciones de venta', MARGEN, y, { width: ancho, underline: true });
         y += alto + 6;
       }
       if (condiciones.length) {
@@ -549,8 +572,110 @@ function generar(datos, logo) {
   });
 }
 
+function etiquetaIvaLocal(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return 'IVA 21%';
+  const textoIva = Number.isInteger(n) ? String(n) : String(n).replace('.', ',');
+  return `IVA ${textoIva}%`;
+}
+
+async function aplicarIvaLocal(datos, local) {
+  const unos = new Map(((local && local.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila]));
+  const ids = [...new Set(datos.lineas.map((linea) => Number(linea.productoId)).filter(Boolean))];
+  const productos = ids.length
+    ? await ProductoStock.find({ odooId: { $in: ids } }).select('odooId iva').lean()
+    : [];
+  const ivaProducto = new Map(productos.map((producto) => [Number(producto.odooId), producto.iva]));
+  let impuesto = 0;
+  let neto = 0;
+  datos.lineas.forEach((linea) => {
+    if (linea.tipo) return;
+    const guardada = unos.get(Number(linea.id));
+    const ivaGuardado = guardada && guardada.iva != null && Number.isFinite(Number(guardada.iva))
+      ? Number(guardada.iva)
+      : null;
+    const ivaProductoLinea = linea.productoId != null && ivaProducto.has(Number(linea.productoId))
+      ? ivaProducto.get(Number(linea.productoId))
+      : null;
+    const iva = ivaGuardado != null
+      ? ivaGuardado
+      : (ivaProductoLinea != null && Number.isFinite(Number(ivaProductoLinea)) ? Number(ivaProductoLinea) : 21);
+    const unoPorc = guardada && Number.isFinite(Number(guardada.unoPorc)) ? Number(guardada.unoPorc) : 100;
+    const precio1 = Math.round(linea.importe * unoPorc) / 100;
+    linea.impuesto = Math.round(precio1 * iva) / 100;
+    linea.impuestos = linea.impuesto > 0.009 ? etiquetaIvaLocal(iva) : '';
+    impuesto += linea.impuesto;
+    neto += Number(linea.importe) || 0;
+  });
+  datos.neto = Math.round(neto * 100) / 100;
+  datos.impuesto = Math.round(impuesto * 100) / 100;
+  datos.total = Math.round((datos.neto + datos.impuesto) * 100) / 100;
+}
+
+function bufferImagenOdoo(valor) {
+  if (!valor || valor === true) return null;
+  const crudo = String(valor).replace(/\s/g, '');
+  if (crudo.length < 40) return null;
+  try {
+    const buffer = Buffer.from(crudo, 'base64');
+    return buffer.length > 24 ? buffer : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+async function fotoPdf(buffer) {
+  if (!buffer) return null;
+  try {
+    return await sharp(buffer)
+      .rotate()
+      .resize(256, 256, { fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer();
+  } catch (err) {
+    return null;
+  }
+}
+
+async function cargarFotosProducto(lineas) {
+  const ids = [...new Set((lineas || []).map((linea) => Number(linea.productoId)).filter(Boolean))];
+  if (!ids.length) return;
+  let filas = [];
+  try {
+    const uid = await sesion();
+    filas = await ejecutar(uid, 'product.product', 'read', [ids, ['image_256', 'image_128']]);
+  } catch (err) {
+    return;
+  }
+  const fotos = new Map();
+  for (const fila of filas || []) {
+    const original = bufferImagenOdoo(fila.image_256) || bufferImagenOdoo(fila.image_128);
+    const foto = await fotoPdf(original);
+    if (foto) fotos.set(Number(fila.id), foto);
+  }
+  (lineas || []).forEach((linea) => {
+    if (linea.productoId && fotos.has(Number(linea.productoId))) {
+      linea.foto = fotos.get(Number(linea.productoId));
+    }
+  });
+}
+
 async function generarPdfCotizacion(id) {
   const datos = await leerImpresion(id);
+  const local = await OrdenVenta.findOne({ odooId: Number(id) }).select('requiereIva lineasUno agregarFoto').lean();
+  datos.requiereIva = !local || local.requiereIva !== false;
+  datos.agregarFoto = Boolean(local && local.agregarFoto);
+  if (!datos.requiereIva) {
+    datos.impuesto = 0;
+    datos.total = datos.neto;
+    datos.lineas.forEach((linea) => {
+      linea.impuesto = 0;
+      linea.impuestos = '';
+    });
+  } else {
+    await aplicarIvaLocal(datos, local);
+  }
+  if (datos.agregarFoto) await cargarFotosProducto(datos.lineas);
   datos.fichaVendedor = await fichaVendedor(datos.vendedorId, datos.vendedor);
   const logo = await logoActual();
   const buffer = await generar(datos, logo);

@@ -13,6 +13,8 @@ const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
 const { asegurarImagen, etiquetaTipo, etiquetaClase } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
+const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
+const { recibirAdjunto } = require('../lib/subirAdjunto');
 
 function idCompra(valor) {
   const id = Number(valor);
@@ -555,6 +557,48 @@ router.post('/compras/:id/actividad', requireSeccion('compras'), asyncRoute(asyn
     return res.json({ actividad });
   } catch (err) {
     return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo publicar en Odoo.') });
+  }
+}));
+
+router.get('/compras/:id/adjuntos', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    return res.json({ adjuntos: await leerAdjuntosOdoo('purchase.order', id) });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudieron leer los adjuntos.') });
+  }
+}));
+
+router.post('/compras/:id/adjuntos', requireSeccion('compras'), recibirAdjunto, asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    const adjunto = await subirAdjuntoOdoo('purchase.order', id, req.file);
+    return res.json({ adjunto });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo subir el adjunto.') });
+  }
+}));
+
+router.get('/compras/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    return enviarAdjunto(res, await bajarAdjuntoOdoo('purchase.order', id, req.params.adjuntoId));
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo abrir el adjunto.') });
+  }
+}));
+
+router.delete('/compras/:id/adjuntos/:adjuntoId', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    await borrarAdjuntoOdoo('purchase.order', id, req.params.adjuntoId);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo borrar el adjunto.') });
   }
 }));
 

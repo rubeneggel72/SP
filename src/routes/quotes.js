@@ -31,6 +31,8 @@ const Sensor = require('../models/Sensor');
 const { enviarCotizacion } = require('../lib/odoo');
 const { crearDesdePrecotizacion, vendedorPorNombre } = require('../lib/precotizacionVenta');
 const { fotoCotizacion, anotar, registrarDiferencias, listar } = require('../lib/actividadCotizacion');
+const { listarAdjuntosLocales, subirAdjuntoLocal, bajarAdjuntoLocal, borrarAdjuntoLocal, borrarAdjuntosLocales, enviarAdjunto } = require('../lib/adjuntos');
+const { recibirAdjunto } = require('../lib/subirAdjunto');
 
 const CODIGOS_AUTO = {
   'montaje-mecanico': 'EC-001854',
@@ -708,9 +710,53 @@ router.post('/cotizaciones/:id/odoo', requireSeccion('preeditor'), asyncRoute(as
   }
 }));
 
+router.get('/cotizaciones/:id/adjuntos', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return res.status(404).json({ error: 'La cotización no existe.' });
+  res.json({ adjuntos: await listarAdjuntosLocales(quote._id) });
+}));
+
+router.post('/cotizaciones/:id/adjuntos', requireSeccion('preeditor'), recibirAdjunto, asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return res.status(404).json({ error: 'La cotización no existe.' });
+  try {
+    const adjunto = await subirAdjuntoLocal(quote._id, req.file, req.session.user.nombre || req.session.user.email);
+    return res.json({ adjunto });
+  } catch (err) {
+    const mensaje = err.status ? err.message : 'No se pudo subir el adjunto.';
+    return res.status(err.status || 500).json({ error: mensaje });
+  }
+}));
+
+router.get('/cotizaciones/:id/adjuntos/:adjuntoId', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return res.status(404).json({ error: 'La cotización no existe.' });
+  if (!mongoose.isValidObjectId(req.params.adjuntoId)) return res.status(404).json({ error: 'El adjunto no existe.' });
+  try {
+    return enviarAdjunto(res, await bajarAdjuntoLocal(quote._id, req.params.adjuntoId));
+  } catch (err) {
+    const mensaje = err.status ? err.message : 'No se pudo abrir el adjunto.';
+    return res.status(err.status || 500).json({ error: mensaje });
+  }
+}));
+
+router.delete('/cotizaciones/:id/adjuntos/:adjuntoId', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
+  const quote = await cargar(req, req.params.id);
+  if (!quote) return res.status(404).json({ error: 'La cotización no existe.' });
+  if (!mongoose.isValidObjectId(req.params.adjuntoId)) return res.status(404).json({ error: 'El adjunto no existe.' });
+  try {
+    await borrarAdjuntoLocal(quote._id, req.params.adjuntoId);
+    return res.json({ ok: true });
+  } catch (err) {
+    const mensaje = err.status ? err.message : 'No se pudo borrar el adjunto.';
+    return res.status(err.status || 500).json({ error: mensaje });
+  }
+}));
+
 router.post('/cotizaciones/:id/borrar', requireSeccion('preeditor'), asyncRoute(async (req, res) => {
   const quote = await cargar(req, req.params.id);
   if (!quote) return denegada(req, res);
+  await borrarAdjuntosLocales(quote._id);
   await quote.deleteOne();
   avisar(req, 'ok', 'Cotización borrada.');
   res.redirect('/cotizaciones');
@@ -771,6 +817,7 @@ router.get('/cotizaciones/:id', requireSeccion('preeditor'), asyncRoute(async (r
   res.render('cotizacion', {
     title: quote.titulo || 'Cotización',
     seccion: 'cotizaciones',
+    claseCuerpo: 'con-actividad',
     quote,
     piezasAuto: {
       mecanico: datosPieza(mecanico, 'EC-001854'),

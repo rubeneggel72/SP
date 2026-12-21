@@ -7,6 +7,8 @@ const { pageNum, paginar } = require('../lib/paginacion');
 const { clip, formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const { anotar, listar } = require('../lib/actividadCotizacion');
 const { leerChatter, publicarChatter } = require('../lib/chatter');
+const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
+const { recibirAdjunto } = require('../lib/subirAdjunto');
 const { terminosBusqueda, fold, coincideBusqueda } = require('../lib/texto');
 const {
   leerVentasLocal,
@@ -527,11 +529,16 @@ function datosNueva(body) {
     vendedores: [],
     plazo: String(body.plazo || ''),
     equipo: body.equipo === '1' || body.equipo === 'on',
+    repuesto: body.repuesto === '1' || body.repuesto === 'on',
+    requiereIngenieria: body.requiereIngenieria === '1' || body.requiereIngenieria === 'on',
+    agregarFoto: body.agregarFoto === '1' || body.agregarFoto === 'on',
     producto: String(body.producto || ''),
     productoId: String(body.productoId || ''),
     cantidad: String(body.cantidad || '1'),
     precio: String(body.precio || ''),
     descuento: String(body.descuento || ''),
+    detalle: String(body.detalle || ''),
+    requiereIva: body.requiereIvaPresente === '1' ? (body.requiereIva === '1' || body.requiereIva === 'on') : true,
     lineas,
     clon: Boolean(lineas.length || body.referencia || body.plazo || body.vendedor),
     origen: '',
@@ -551,7 +558,7 @@ router.get('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), (r
 
 router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   try {
-    const id = await crearCotizacion(req.body);
+    const id = await crearCotizacion(req.body, req.session.user);
     try {
       await anotar(id, req.session.user.id, { venta: true, tipo: 'cambio', cambios: ['Creó la cotización.'] });
     } catch (anotacion) {
@@ -647,6 +654,48 @@ router.get('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVent
     const locales = await listar(id, { venta: true });
     if (locales.length) return res.json({ actividades: locales });
     return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo leer la actividad.') });
+  }
+}));
+
+router.get('/ventas/:id/adjuntos', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  try {
+    return res.json({ adjuntos: await leerAdjuntosOdoo('sale.order', id) });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudieron leer los adjuntos.') });
+  }
+}));
+
+router.post('/ventas/:id/adjuntos', requireAlgunaSeccion(['ventas', 'ordenesVenta']), recibirAdjunto, asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  try {
+    const adjunto = await subirAdjuntoOdoo('sale.order', id, req.file);
+    return res.json({ adjunto });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo subir el adjunto.') });
+  }
+}));
+
+router.get('/ventas/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  try {
+    return enviarAdjunto(res, await bajarAdjuntoOdoo('sale.order', id, req.params.adjuntoId));
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo abrir el adjunto.') });
+  }
+}));
+
+router.delete('/ventas/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  if (!id) return res.status(404).json({ error: 'La venta no existe.' });
+  try {
+    await borrarAdjuntoOdoo('sale.order', id, req.params.adjuntoId);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo borrar el adjunto.') });
   }
 }));
 
@@ -849,13 +898,13 @@ router.get('/ventas/:id/clonar', requireAlgunaSeccion(['ventas', 'ordenesVenta']
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa cotización no existe.' });
   const orden = await leerOrden(id);
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa cotización no existe.' });
-  const local = await OrdenVenta.findOne({ odooId: id }).select('equipo').lean();
+  const local = await OrdenVenta.findOne({ odooId: id }).select('equipo repuesto requiereIva requiereIngenieria agregarFoto').lean();
   const lineas = (orden.lineas || [])
     .filter((linea) => linea && !linea.tipo && (linea.productoId || String(linea.producto || '').trim()))
     .map((linea) => ({
       producto: linea.producto || '',
       productoId: linea.productoId || '',
-      detalle: linea.detalle && linea.detalle !== linea.producto ? linea.detalle : '',
+      detalle: linea.detalle && linea.detalle !== linea.producto ? String(linea.detalle).replace(/\r\n/g, '\n').replace(/\r/g, '\n') : '',
       cantidad: linea.cantidadTexto || '1',
       precio: linea.precioTexto || '',
       descuento: linea.descuentoTexto || '',
@@ -874,6 +923,10 @@ router.get('/ventas/:id/clonar', requireAlgunaSeccion(['ventas', 'ordenesVenta']
       vendedores: orden.vendedores || [],
       plazo: orden.plazo || '',
       equipo: Boolean(local && local.equipo),
+      repuesto: Boolean(local && local.repuesto),
+      requiereIva: !local || local.requiereIva !== false,
+      requiereIngenieria: Boolean(local && local.requiereIngenieria),
+      agregarFoto: Boolean(local && local.agregarFoto),
       producto: '',
       productoId: '',
       cantidad: '1',
@@ -954,7 +1007,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     if (!porLinea.has(forzada.lineaId)) porLinea.set(forzada.lineaId, forzada);
   });
   const [copia, genericos, despieces] = await Promise.all([
-    OrdenVenta.findOne({ odooId: id }).select('equipo marcasLinea proyectoId uno cambio via2 lineasUno').lean(),
+    OrdenVenta.findOne({ odooId: id }).select('equipo repuesto marcasLinea proyectoId uno cambio via2 requiereIva requiereIngenieria agregarFoto lineasUno').lean(),
     ProductoGenerico.find({}).select('productoId nombre').lean(),
     despiecesDeVenta(id, orden.lineas.filter((linea) => !linea.tipo)),
   ]);
@@ -965,9 +1018,13 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     return idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(linea.producto));
   };
   orden.equipo = Boolean(copia && copia.equipo);
+  orden.repuesto = Boolean(copia && copia.repuesto);
+  orden.requiereIngenieria = Boolean(copia && copia.requiereIngenieria);
+  orden.agregarFoto = Boolean(copia && copia.agregarFoto);
   orden.uno = copia && copia.uno != null && Number.isFinite(Number(copia.uno)) ? Number(copia.uno) : null;
   orden.cambio = copia && copia.cambio != null && Number.isFinite(Number(copia.cambio)) ? Number(copia.cambio) : null;
   orden.via2 = Boolean(copia && copia.via2);
+  orden.requiereIva = !copia || copia.requiereIva !== false;
   orden.proyecto = Boolean(copia && copia.proyectoId);
   orden.proyectoId = copia && copia.proyectoId ? Number(copia.proyectoId) : null;
   const marcas = new Map(((copia && copia.marcasLinea) || []).map((marca) => [Number(marca.lineaId), marca]));
@@ -991,7 +1048,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     linea.unoPorc = guardada && Number.isFinite(Number(guardada.unoPorc)) ? Number(guardada.unoPorc) : 100;
     const subtotalLinea = Number(linea.subtotal) || 0;
     linea.precio1 = Math.round(subtotalLinea * linea.unoPorc) / 100;
-    linea.imp = Math.round(linea.precio1 * linea.iva) / 100;
+    linea.imp = orden.requiereIva ? Math.round(linea.precio1 * linea.iva) / 100 : 0;
     linea.precio2 = Math.round(subtotalLinea * (100 - linea.unoPorc)) / 100;
     const abierta = fabricacion.get(idProducto);
     linea.enFabricacion = idProducto ? (abierta ? abierta.total : 0) : null;
@@ -1049,6 +1106,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     despachar: sector === 'expedicion',
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
     desde: sector || '',
+    claseCuerpo: orden.consulta ? '' : 'con-actividad',
   });
 }));
 
@@ -1108,7 +1166,7 @@ router.post('/ventas/:id/guardar', requireAlgunaSeccion(['ventas', 'ordenesVenta
   const id = idVenta(req.params.id);
   if (!id) return res.redirect('/ventas');
   try {
-    const resultado = await guardarOrden(id, req.body, req.session.user.id);
+    const resultado = await guardarOrden(id, req.body, req.session.user);
     const hechas = resultado && resultado.fabricaciones;
     const extra = hechas === 1
       ? ' Se creó la orden de manufactura.'

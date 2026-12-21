@@ -13,6 +13,7 @@ const notificacionSchema = new mongoose.Schema(
     corte: { type: mongoose.Schema.Types.ObjectId, ref: 'Corte' },
     documento: { type: mongoose.Schema.Types.ObjectId, ref: 'Documento' },
     compraId: { type: Number, default: null },
+    ventaId: { type: Number, default: null },
     leida: { type: Boolean, default: false },
     enCampana: { type: Boolean, default: true },
   },

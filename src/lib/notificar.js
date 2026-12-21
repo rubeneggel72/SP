@@ -108,8 +108,27 @@ function textoNotificacion(aviso) {
   if (aviso.tipo === 'comprasKm') return 'Se aprobó una orden de Compras KM';
   if (aviso.tipo === 'almacenProduccion') return 'Orden de almacén a producción para aprobar';
   if (aviso.tipo === 'produccionDeposito') return 'Orden de producción a depósito para aprobar';
+  if (aviso.tipo === 'requiereIngenieria') return 'Una cotización requiere ingeniería';
   const quien = aviso.autorNombre || aviso.autorEmail || 'Alguien';
   return `${quien} agregó un nuevo ${aviso.tipo === 'documento' ? 'documento' : 'corte'}`;
+}
+
+async function notificarRequiereIngenieria({ autor, titulo, ventaId }) {
+  const id = Number(ventaId);
+  if (!Number.isInteger(id) || id <= 0) return;
+  const usuarios = await User.find({ nivel: 'ingenieria' }).select('_id').lean();
+  const autorId = autor && autor.id ? String(autor.id) : '';
+  const destinos = usuarios.filter((usuario) => String(usuario._id) !== autorId);
+  if (!destinos.length) return;
+  const firma = datosAutor(autor);
+  await Notificacion.insertMany(destinos.map((usuario) => ({
+    tipo: 'requiereIngenieria',
+    destinatario: String(usuario._id),
+    ...firma,
+    titulo: titulo || '',
+    ventaId: id,
+    leida: false,
+  })));
 }
 
 async function notificarTraslado({ autor, nivel, tipo, titulo }) {
@@ -135,5 +154,6 @@ module.exports = {
   notificarCompraKm,
   notificarDocumentoNuevo,
   notificarTraslado,
+  notificarRequiereIngenieria,
   textoNotificacion,
 };

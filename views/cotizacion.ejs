@@ -6,7 +6,7 @@
   </div>
   <div class="acciones-top">
     <a class="boton" href="/cotizaciones">Volver</a>
-    <button class="boton" type="button" id="btn-actividad" aria-expanded="false" aria-controls="panel-actividad">Actividad</button>
+    <button class="boton activo" type="button" id="btn-actividad" aria-expanded="true" aria-controls="panel-actividad">Actividad</button>
     <button class="boton" type="button" id="btn-pdf">PDF</button>
     <form method="post" action="/cotizaciones/<%= quote._id %>/whatsapp">
       <button class="boton" type="submit">Enviarme por Whatsapp</button>
@@ -356,20 +356,21 @@
   </div>
 </form>
 
-<aside id="panel-actividad" class="actividad-panel" hidden>
+<aside id="panel-actividad" class="actividad-panel" data-adjuntos="/cotizaciones/<%= quote._id %>/adjuntos">
   <div class="actividad-cabeza">
     <h2>Actividad</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
   </div>
-  <div class="actividad-modos" role="tablist">
-    <button type="button" class="actividad-modo activo" data-tipo="mensaje" role="tab" aria-selected="true">Enviar mensaje</button>
-    <button type="button" class="actividad-modo" data-tipo="nota" role="tab" aria-selected="false">Registrar una nota</button>
+  <div class="actividad-modos">
+    <button type="button" class="actividad-modo activo" id="btn-actividad-mensaje" data-tipo="mensaje">Enviar mensaje</button>
+    <%- include('partials/actividad-gancho') %>
   </div>
   <form id="form-actividad" class="actividad-form">
     <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí un mensaje…" required></textarea>
     <p id="actividad-error" class="actividad-error" role="status"></p>
     <button class="primario" type="submit" id="actividad-publicar">Enviar</button>
   </form>
+  <%- include('partials/actividad-adjuntos') %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
 
@@ -421,7 +422,8 @@
 <script id="tarifas-sensores" type="application/json"><%- JSON.stringify(tarifasSensores || []).replace(/</g, '\\u003c') %></script>
 <% if (avisoMontaje) { %><p class="aviso-montaje" hidden><%= avisoMontaje %></p><% } %>
 <script src="/js/ojo.js"></script>
-<script src="/js/cotizacion.js?v=41"></script>
+<script src="/js/cotizacion.js?v=42"></script>
+<script src="/js/adjuntos.js?v=8"></script>
 <script src="/js/empresa.js?v=1"></script>
 <script>
   const menuEmpresa = document.querySelector('.empresa-desplegable');

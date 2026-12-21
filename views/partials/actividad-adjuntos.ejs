@@ -1,0 +1,18 @@
+<section class="actividad-adjuntos" id="actividad-adjuntos" hidden>
+  <h3>Adjuntos</h3>
+  <div class="adjuntos-grilla">
+    <button type="button" class="adjunto-mas" id="btn-adjunto-mas" aria-label="Subir adjunto" title="Subir adjunto">+</button>
+    <div id="adjuntos-lista" class="adjuntos-lista"></div>
+  </div>
+  <input type="file" id="actividad-archivo" multiple hidden>
+  <p id="adjuntos-error" class="actividad-error" role="status"></p>
+  <div class="adjuntos-soltar" id="adjuntos-soltar" hidden>Soltar</div>
+</section>
+<dialog id="dlg-adjunto-borrar" class="panel">
+  <h2>Confirmar</h2>
+  <p class="ayuda">¿Borrar este adjunto?</p>
+  <div class="acciones-top">
+    <button class="boton borrar" type="button" id="adjunto-borrar-si">Borrar</button>
+    <button class="boton" type="button" id="adjunto-borrar-no">Cancelar</button>
+  </div>
+</dialog>

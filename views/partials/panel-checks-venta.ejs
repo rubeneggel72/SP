@@ -1,0 +1,36 @@
+<aside class="panel-checks ancho">
+  <% if (typeof checksCondiciones !== 'undefined' && checksCondiciones) { %>
+    <label class="check">Condiciones de venta
+      <input type="checkbox" name="condiciones" value="1" <%= checksCondicionesOn ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %> data-condiciones-check>
+    </label>
+  <% } %>
+  <% if (typeof checksIva !== 'undefined' && checksIva) { %>
+    <label class="check">Requiere IVA
+      <input type="hidden" name="requiereIvaPresente" value="1">
+      <% if (typeof checksIvaDetalle !== 'undefined' && checksIvaDetalle) { %>
+        <input type="hidden" name="requiereIva" id="requiere-iva-valor" value="<%= checksIvaOn ? '1' : '0' %>">
+        <input type="checkbox" id="requiere-iva" aria-label="Requiere IVA" <%= checksIvaOn ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %>>
+      <% } else { %>
+        <input type="checkbox" name="requiereIva" value="1" <%= checksIvaOn ? 'checked' : '' %> aria-label="Requiere IVA">
+      <% } %>
+    </label>
+  <% } %>
+  <% if (typeof checksVia2 !== 'undefined' && checksVia2) { %>
+    <label class="check">VIA 2
+      <input type="hidden" name="via2" id="via2-valor" value="<%= checksVia2On ? '1' : '0' %>">
+      <input type="checkbox" id="via2" aria-label="VIA 2" <%= checksVia2On ? 'checked' : '' %> <%= checksVia2Editable ? '' : 'disabled' %>>
+    </label>
+  <% } %>
+  <label class="check">Equipo
+    <input type="checkbox" name="equipo" value="1" <%= checksEquipo ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %> aria-label="Equipo">
+  </label>
+  <label class="check">Repuesto
+    <input type="checkbox" name="repuesto" value="1" <%= typeof checksRepuesto !== 'undefined' && checksRepuesto ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %> aria-label="Repuesto">
+  </label>
+  <label class="check">Requiere ingeniería
+    <input type="checkbox" name="requiereIngenieria" value="1" <%= checksIngenieria ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %> aria-label="Requiere ingeniería">
+  </label>
+  <label class="check">Agregar foto
+    <input type="checkbox" name="agregarFoto" value="1" <%= typeof checksFoto !== 'undefined' && checksFoto ? 'checked' : '' %> <%= checksEditable ? '' : 'disabled' %> aria-label="Agregar foto">
+  </label>
+</aside>

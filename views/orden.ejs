@@ -1006,17 +1006,22 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
   })();
 </script>
 <% } %>
-<aside id="panel-actividad" class="actividad-panel" data-base="/produccion/ordenes/<%= orden._id %>/actividad" data-solo-nota="1">
+<aside id="panel-actividad" class="actividad-panel" data-base="/produccion/ordenes/<%= orden._id %>/actividad" data-solo-nota="1" data-adjuntos="/produccion/ordenes/<%= orden._id %>/adjuntos">
   <div class="actividad-cabeza">
     <h2>Notas</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar notas">×</button>
+  </div>
+  <div class="actividad-modos">
+    <%- include('partials/actividad-gancho') %>
   </div>
   <form id="form-actividad" class="actividad-form">
     <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí una nota…" required></textarea>
     <p id="actividad-error" class="actividad-error" role="status"></p>
     <button class="primario" type="submit" id="actividad-publicar">Agregar nota</button>
   </form>
+  <%- include('partials/actividad-adjuntos') %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
-<script src="/js/actividad.js?v=8"></script>
+<script src="/js/actividad.js?v=9"></script>
+<script src="/js/adjuntos.js?v=8"></script>
 <%- include('partials/footer') %>

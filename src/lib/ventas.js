@@ -12,6 +12,7 @@ const ActividadCotizacion = require('../models/ActividadCotizacion');
 const ChatterOdoo = require('../models/ChatterOdoo');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const { volcarPendientes, retirarCanceladas } = require('./comprasKm');
+const { notificarRequiereIngenieria } = require('./notificar');
 const Comprador = require('../models/Comprador');
 
 const avatares = new Map();
@@ -70,6 +71,7 @@ const CAMPOS = [
   'date_order',
   'create_date',
   'commitment_date',
+  'amount_untaxed',
   'amount_total',
   'currency_id',
   'pricelist_id',
@@ -191,6 +193,7 @@ function armarVenta(pedido) {
   const fecha = fechaOdoo(pedido.date_order);
   const entrega = entregaDe(pedido);
   const total = Number(pedido.amount_total);
+  const neto = Number(pedido.amount_untaxed);
   const estado = pedido.state || '';
   const venta = {
     id: pedido.id,
@@ -214,6 +217,7 @@ function armarVenta(pedido) {
     fechaVentaDia: estado === 'sale' ? diaInput(fecha) : '',
     entregaDia: diaInput(entrega),
     total: Number.isFinite(total) ? total : null,
+    neto: Number.isFinite(neto) ? neto : null,
     moneda: codigoMoneda(texto(pedido.currency_id)),
     estado,
     estadoEtiqueta: ESTADOS[estado] || texto(estado),
@@ -334,7 +338,9 @@ function compraLocalEsVenta(doc) {
     entregaMs: entrega ? new Date(entrega).getTime() : null,
     plazo: doc.plazo || '',
     entregaDia: doc.entregaDia || '',
-    total: doc.total == null ? null : Number(doc.total),
+    total: doc.requiereIva === false && doc.neto != null ? Number(doc.neto) : (doc.total == null ? null : Number(doc.total)),
+    neto: doc.neto == null ? null : Number(doc.neto),
+    requiereIva: doc.requiereIva !== false,
     moneda: codigoMoneda(doc.moneda),
     estado: doc.estado || '',
     estadoEtiqueta: doc.estadoEtiqueta || '',
@@ -369,6 +375,7 @@ function documentoVenta(venta, lineas) {
     plazo: venta.plazo || '',
     entregaDia: venta.entregaDia || '',
     total: venta.total == null ? null : venta.total,
+    neto: venta.neto == null ? null : venta.neto,
     moneda: venta.moneda || '',
     estado: venta.estado || '',
     estadoEtiqueta: venta.estadoEtiqueta || '',
@@ -806,6 +813,19 @@ async function productoEsGenerico(producto) {
   return genericos.some((item) => (id && Number(item.productoId) === id) || (nombre && fold(item.nombre) === nombre));
 }
 
+function textoNota(valor) {
+  return String(valor || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+}
+
+function nombreConNota(nombreProducto, descripcion, generico) {
+  const nombre = String(nombreProducto || '').trim();
+  const nota = textoNota(descripcion);
+  if (!nota || nota === nombre) return nombre;
+  if (generico) return nota;
+  if (nota.startsWith(nombre) || nota.includes('\n')) return nota;
+  return nombre ? `${nombre}\n${nota}` : nota;
+}
+
 async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioTexto, productoId, descuentoTexto, descripcionTexto) {
   const producto = await buscarProducto(uid, consulta, productoId);
   if (!producto) throw fallo('No encontré ese producto.', 400);
@@ -813,12 +833,12 @@ async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioText
   const precio = parsePrecio(precioTexto);
   const descuento = parseDescuento(descuentoTexto);
   if (descuento === false) throw fallo('El descuento tiene que ser un porcentaje entre 0 y 100.', 400);
-  const descripcion = String(descripcionTexto || '').trim();
   const generico = await productoEsGenerico(producto);
+  const nombre = nombreConNota(texto(producto.name), descripcionTexto, generico);
   const valores = {
     order_id: ordenId,
     product_id: producto.id,
-    name: generico && descripcion ? descripcion : texto(producto.name),
+    name: nombre,
     product_uom_qty: cantidad == null || cantidad <= 0 ? 1 : cantidad,
     price_unit: precio == null ? 0 : precio,
     discount: descuento,
@@ -828,8 +848,8 @@ async function agregarProducto(uid, ordenId, consulta, cantidadTexto, precioText
   if (unidad) valores.product_uom_id = unidad;
   const creada = await ejecutar(uid, 'sale.order.line', 'create', [[valores]]);
   const lineaId = Array.isArray(creada) ? creada[0] : creada;
-  if (generico && descripcion && lineaId) {
-    await ejecutar(uid, 'sale.order.line', 'write', [[lineaId], { name: descripcion }]);
+  if (nombre && lineaId) {
+    await ejecutar(uid, 'sale.order.line', 'write', [[lineaId], { name: nombre }]);
   }
   return lineaId;
 }
@@ -975,7 +995,8 @@ async function crearFabricacionesFap(id) {
   return creadas;
 }
 
-async function guardarOrden(id, body, userId) {
+async function guardarOrden(id, body, user) {
+  const userId = user && typeof user === 'object' ? user.id : user;
   const uid = await sesion();
   const orden = await leerOrden(id);
   if (!orden) throw fallo('No encontré la cotización.', 404);
@@ -1067,9 +1088,13 @@ async function guardarOrden(id, body, userId) {
   await guardarCopia(id);
   if (orden.editable) await guardarLineasUno(id, body);
   if (orden.editable) await guardarMarcasLinea(id, body);
+  const previo = await OrdenVenta.findOne({ odooId: id }).select('requiereIngenieria numero titulo').lean();
   const local = {
     empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
     equipo: body.equipo === '1' || body.equipo === 'on',
+    repuesto: body.repuesto === '1' || body.repuesto === 'on',
+    requiereIngenieria: body.requiereIngenieria === '1' || body.requiereIngenieria === 'on',
+    agregarFoto: body.agregarFoto === '1' || body.agregarFoto === 'on',
   };
   if (orden.estado !== 'sale' && body.uno != null) {
     const crudo = String(body.uno).trim();
@@ -1088,7 +1113,23 @@ async function guardarOrden(id, body, userId) {
     });
     if (hayVia2) local.via2 = true;
   }
+  if (body.requiereIvaPresente === '1') {
+    local.requiereIva = body.requiereIva === '1' || body.requiereIva === 'on';
+  }
   await OrdenVenta.updateOne({ odooId: id }, { $set: local });
+  if (local.requiereIngenieria && !(previo && previo.requiereIngenieria)) {
+    try {
+      const numero = (previo && previo.numero) || orden.numero || '';
+      const titulo = (previo && previo.titulo) || orden.titulo || '';
+      await notificarRequiereIngenieria({
+        autor: user && typeof user === 'object' ? user : null,
+        titulo: [numero, titulo].filter(Boolean).join(' · '),
+        ventaId: id,
+      });
+    } catch (err) {
+      console.error('No se pudo avisar a Ingeniería.');
+    }
+  }
   const fabricaciones = orden.editable ? await crearFabricacionesFap(id) : 0;
   if (!userId) return { fabricaciones };
   try {
@@ -1100,7 +1141,7 @@ async function guardarOrden(id, body, userId) {
   return { fabricaciones };
 }
 
-async function crearCotizacion(body) {
+async function crearCotizacion(body, autor) {
   const uid = await sesion();
   const partnerId = await idCliente(uid, body.cliente, body.clienteId);
   const defecto = await ejecutar(uid, 'sale.order', 'default_get', [[
@@ -1158,8 +1199,24 @@ async function crearCotizacion(body) {
     { $set: {
       empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec',
       equipo: body.equipo === '1' || body.equipo === 'on',
+      repuesto: body.repuesto === '1' || body.repuesto === 'on',
+      requiereIva: body.requiereIva === '1' || body.requiereIva === 'on',
+      requiereIngenieria: body.requiereIngenieria === '1' || body.requiereIngenieria === 'on',
+      agregarFoto: body.agregarFoto === '1' || body.agregarFoto === 'on',
     } }
   );
+  if (body.requiereIngenieria === '1' || body.requiereIngenieria === 'on') {
+    try {
+      const creada = await OrdenVenta.findOne({ odooId: id }).select('numero titulo').lean();
+      await notificarRequiereIngenieria({
+        autor: autor || null,
+        titulo: creada ? [creada.numero, creada.titulo].filter(Boolean).join(' · ') : '',
+        ventaId: id,
+      });
+    } catch (err) {
+      console.error('No se pudo avisar a Ingeniería.');
+    }
+  }
   return id;
 }
 
@@ -1187,7 +1244,7 @@ function lineasNuevas(body) {
     cantidad: body.cantidad || '1',
     precio: body.precio || '',
     descuento: body.descuento || '',
-    detalle: '',
+    detalle: body.detalle || '',
   }];
 }
 

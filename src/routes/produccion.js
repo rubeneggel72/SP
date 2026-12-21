@@ -35,6 +35,8 @@ const { cotizacionOficial } = require('../lib/dolar');
 const { filasRegistros, excelRegistros } = require('../lib/registrosAsignacion');
 const { armarCierre, crearOrdenDeposito } = require('../lib/produccionDeposito');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
+const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
+const { recibirAdjunto } = require('../lib/subirAdjunto');
 
 const PAGE_SIZE = 20;
 const ESTADOS_PRODUCCION = [
@@ -2330,6 +2332,52 @@ router.post('/produccion/ordenes/:id/actividad', requireAlgunaSeccion(['manufact
     return res.json({ actividad });
   } catch (err) {
     return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo publicar en Odoo.') });
+  }
+}));
+
+router.get('/produccion/ordenes/:id/adjuntos', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    return res.json({ adjuntos: await leerAdjuntosOdoo('mrp.production', orden.odooId) });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudieron leer los adjuntos.') });
+  }
+}));
+
+router.post('/produccion/ordenes/:id/adjuntos', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), recibirAdjunto, asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    const adjunto = await subirAdjuntoOdoo('mrp.production', orden.odooId, req.file);
+    return res.json({ adjunto });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo subir el adjunto.') });
+  }
+}));
+
+router.get('/produccion/ordenes/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    return enviarAdjunto(res, await bajarAdjuntoOdoo('mrp.production', orden.odooId, req.params.adjuntoId));
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo abrir el adjunto.') });
+  }
+}));
+
+router.delete('/produccion/ordenes/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['manufactura', 'compras', 'ingenieria']), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ error: 'La orden no existe.' });
+  const orden = await OrdenManufactura.findById(req.params.id).select('odooId').lean();
+  if (!orden || !orden.odooId) return res.status(404).json({ error: 'La orden no existe.' });
+  try {
+    await borrarAdjuntoOdoo('mrp.production', orden.odooId, req.params.adjuntoId);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo borrar el adjunto.') });
   }
 }));
 
