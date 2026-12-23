@@ -6,14 +6,17 @@
   </div>
 </div>
 <section class="panel tabla-panel">
-  <form class="buscador" method="get" action="/ventas/pendiente-entrega">
+  <form class="buscador" method="get" action="/ventas/pendiente-entrega" id="filtros-pendiente">
     <input type="search" name="q" value="<%= q %>" placeholder="orden, cliente o producto" aria-label="Buscar pendientes de entrega">
     <% if (col !== 'numero' || dir !== 'desc') { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">
     <% } %>
+    <% Object.keys(filtros).forEach(function (clave) { %>
+      <input type="hidden" name="f_<%= clave %>" value="<%= filtros[clave] %>">
+    <% }) %>
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+    <% if (hayFiltro) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
@@ -22,13 +25,17 @@
         <tr>
           <% const columnas = [['numero', 'Nº orden'], ['cliente', 'Cliente'], ['producto', 'Producto'], ['cantidad', 'Cant'], ['precio', 'Precio u. USD'], ['descuento', 'Descuento %'], ['precio1', 'Precio 1 USD'], ['subtotal', 'Subtotal'], ['despachado', 'Despachado'], ['pendiente', 'Pendiente']]; %>
           <% columnas.forEach(function (item) { %>
-            <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'].includes(item[0]) ? ' num' : '' %><%= col === item[0] ? ' activa' : '' %>"><a href="<%= hrefColumna(item[0]) %>"><%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+            <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'].includes(item[0]) ? ' num' : '' %><%= col === item[0] ? ' activa' : '' %><%= filtros[item[0]] ? ' filtrada' : '' %>">
+              <button type="button" class="abrir-filtro" data-col="<%= item[0] %>" aria-haspopup="true" aria-expanded="false">
+                <%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i>
+              </button>
+            </th>
           <% }) %>
         </tr>
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="10" class="vacio"><%= q ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
+          <tr><td colspan="10" class="vacio"><%= hayFiltro ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= fila.ordenId %>">
@@ -52,4 +59,77 @@
   <% } %>
 </section>
 <script src="/js/ordenes.js?v=17"></script>
+<script type="application/json" id="filtros-pendiente-datos"><%- JSON.stringify({
+  col,
+  dir,
+  filtros,
+  valores,
+  orden: menuOrden,
+  filtro: menuFiltro,
+}).replace(/</g, '\\u003c') %></script>
+<script>
+(() => {
+  const datos = JSON.parse(document.getElementById('filtros-pendiente-datos').textContent);
+  const menu = document.createElement('div');
+  menu.className = 'menu-filtro-columna';
+  menu.hidden = true;
+  document.body.appendChild(menu);
+  let abierto = null;
+
+  const cerrar = () => {
+    menu.hidden = true;
+    if (abierto) abierto.setAttribute('aria-expanded', 'false');
+    abierto = null;
+  };
+
+  const agregar = (texto, href, activo) => {
+    const item = document.createElement('a');
+    item.href = href;
+    item.textContent = texto;
+    if (activo) item.className = 'activo';
+    menu.appendChild(item);
+  };
+
+  document.querySelectorAll('table.pendiente-entrega .abrir-filtro').forEach((boton) => {
+    boton.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (abierto === boton) {
+        cerrar();
+        return;
+      }
+      const col = boton.dataset.col;
+      menu.replaceChildren();
+      agregar('Orden ascendente', datos.orden[col].asc, datos.col === col && datos.dir === 'asc');
+      agregar('Orden descendente', datos.orden[col].desc, datos.col === col && datos.dir === 'desc');
+      const sep = document.createElement('div');
+      sep.className = 'menu-filtro-sep';
+      menu.appendChild(sep);
+      agregar('Todos', datos.filtro[col].todos, !datos.filtros[col]);
+      (datos.valores[col] || []).forEach((valor) => {
+        agregar(valor, datos.filtro[col].valores[valor], datos.filtros[col] === valor);
+      });
+      menu.hidden = false;
+      const caja = boton.getBoundingClientRect();
+      const margen = 8;
+      let left = caja.left;
+      let top = caja.bottom + 4;
+      if (left + menu.offsetWidth > window.innerWidth - margen) left = window.innerWidth - menu.offsetWidth - margen;
+      if (left < margen) left = margen;
+      if (top + menu.offsetHeight > window.innerHeight - margen) top = Math.max(margen, caja.top - menu.offsetHeight - 4);
+      menu.style.left = `${left}px`;
+      menu.style.top = `${top}px`;
+      boton.setAttribute('aria-expanded', 'true');
+      abierto = boton;
+    });
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!menu.hidden && !menu.contains(event.target)) cerrar();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') cerrar();
+  });
+})();
+</script>
 <%- include('partials/footer') %>

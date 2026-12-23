@@ -43,7 +43,7 @@ const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
 const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
-const { listarPendienteEntrega } = require('../lib/pendienteEntrega');
+const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente } = require('../lib/pendienteEntrega');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -605,22 +605,46 @@ router.get('/ventas/pendiente-entrega', requireAlgunaSeccion(['ventas', 'ordenes
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN_PENDIENTE, req.query.col) ? req.query.col : 'numero';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
-  const terminos = terminosBusqueda(q);
-  let filas = await listarPendienteEntrega();
-  if (terminos.length) filas = filas.filter((fila) => coincideBusqueda(fila.texto, terminos));
+  const filtros = leerFiltrosColumna(req.query);
+  const todas = await listarPendienteEntrega();
+  const valores = valoresFiltroPendiente(todas, q, filtros);
+  let filas = filtrarPendiente(todas, q, filtros);
   filas.sort(compararPendiente(col, dir));
   const total = filas.length;
   const paginas = Math.max(1, Math.ceil(total / 40));
   const pagina = Math.min(pageNum(req.query.page), paginas);
   const lista = filas.slice((pagina - 1) * 40, pagina * 40);
-  const hrefColumna = (clave) => {
+  const paramsLista = (cambios) => {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
-    params.set('col', clave);
-    params.set('dir', col === clave && dir === 'desc' ? 'asc' : 'desc');
+    Object.entries(filtros).forEach(([clave, valor]) => params.set(`f_${clave}`, valor));
+    if (col !== 'numero' || dir !== 'desc' || cambios.col) {
+      params.set('col', cambios.col || col);
+      params.set('dir', cambios.dir || dir);
+    }
+    return params;
+  };
+  const hrefOrden = (clave, sentido) => {
+    const params = paramsLista({ col: clave, dir: sentido });
     return `/ventas/pendiente-entrega?${params}`;
   };
+  const hrefFiltro = (clave, valor) => {
+    const params = paramsLista({});
+    if (valor) params.set(`f_${clave}`, valor);
+    else params.delete(`f_${clave}`);
+    params.delete('page');
+    return `/ventas/pendiente-entrega?${params}`;
+  };
+  const menuOrden = {};
+  const menuFiltro = {};
+  Object.keys(ORDEN_PENDIENTE).forEach((clave) => {
+    menuOrden[clave] = { asc: hrefOrden(clave, 'asc'), desc: hrefOrden(clave, 'desc') };
+    const mapa = { todos: hrefFiltro(clave, ''), valores: {} };
+    (valores[clave] || []).forEach((valor) => { mapa.valores[valor] = hrefFiltro(clave, valor); });
+    menuFiltro[clave] = mapa;
+  });
   const extra = {};
+  Object.entries(filtros).forEach(([clave, valor]) => { extra[`f_${clave}`] = valor; });
   if (col !== 'numero' || dir !== 'desc') {
     extra.col = col;
     extra.dir = dir;
@@ -632,11 +656,15 @@ router.get('/ventas/pendiente-entrega', requireAlgunaSeccion(['ventas', 'ordenes
     q,
     col,
     dir,
+    filtros,
+    valores,
     total,
     pagina,
     paginas,
-    hrefColumna,
+    menuOrden,
+    menuFiltro,
     hrefLimpiar: '/ventas/pendiente-entrega',
+    hayFiltro: Boolean(q) || Object.keys(filtros).length > 0,
     paginacion: paginar(pagina, paginas, q, extra),
   });
 }));

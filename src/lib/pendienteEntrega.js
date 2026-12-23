@@ -1,5 +1,77 @@
 const OrdenVenta = require('../models/OrdenVenta');
 const OperacionStock = require('../models/OperacionStock');
+const { formatCantidad, formatPrecio } = require('./format');
+const { terminosBusqueda, fold, coincideBusqueda } = require('./texto');
+
+const COLUMNAS_FILTRO = ['numero', 'cliente', 'producto', 'cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'];
+
+function textosColumna(fila, col) {
+  if (col === 'numero' || col === 'cliente' || col === 'producto') return [fila[col] || ''];
+  if (col === 'precio' || col === 'precio1' || col === 'subtotal') {
+    return [formatPrecio(fila[col]), String(fila[col] ?? '')];
+  }
+  return [formatCantidad(fila[col]), String(fila[col] ?? '')];
+}
+
+function valorColumna(fila, col) {
+  return textosColumna(fila, col)[0] || '—';
+}
+
+function coincideFiltroColumna(fila, col, q) {
+  const elegido = fold(q);
+  if (!elegido) return true;
+  return fold(valorColumna(fila, col)) === elegido;
+}
+
+function leerFiltrosColumna(query) {
+  const filtros = {};
+  COLUMNAS_FILTRO.forEach((col) => {
+    const valor = String((query && query[`f_${col}`]) || '').trim().slice(0, 400);
+    if (valor) filtros[col] = valor;
+  });
+  return filtros;
+}
+
+function valoresFiltroPendiente(filas, q, filtros) {
+  const valores = {};
+  COLUMNAS_FILTRO.forEach((col) => {
+    const otros = { ...filtros };
+    delete otros[col];
+    const base = filtrarPendiente(filas, q, otros);
+    const vistos = new Map();
+    base.forEach((fila) => {
+      const texto = valorColumna(fila, col);
+      const clave = fold(texto);
+      if (!vistos.has(clave)) vistos.set(clave, texto);
+    });
+    if (filtros[col] && !vistos.has(fold(filtros[col]))) vistos.set(fold(filtros[col]), filtros[col]);
+    const numerica = !['numero', 'cliente', 'producto'].includes(col);
+    valores[col] = [...vistos.values()].sort((a, b) => {
+      if (numerica) {
+        const na = Number(String(a).replace(/\./g, '').replace(',', '.'));
+        const nb = Number(String(b).replace(/\./g, '').replace(',', '.'));
+        if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      }
+      return String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true });
+    });
+  });
+  return valores;
+}
+
+function filtrarPendiente(filas, q, filtros) {
+  const terminos = terminosBusqueda(q);
+  return (filas || []).filter((fila) => {
+    if (terminos.length) {
+      const coincideBuscador = terminos.every((termino) => {
+        if (!termino.prefijo) return coincideBusqueda(fila.texto, [termino]);
+        const inicio = fold(termino.texto);
+        return [fila.numero, fila.cliente, fila.producto].some((campo) => fold(campo).startsWith(inicio));
+      });
+      if (!coincideBuscador) return false;
+    }
+    return COLUMNAS_FILTRO.every((col) => !filtros[col] || coincideFiltroColumna(fila, col, filtros[col]));
+  });
+}
 
 function redondoCantidad(valor) {
   return Math.round((Number(valor) || 0) * 1000) / 1000;
@@ -69,4 +141,4 @@ async function listarPendienteEntrega() {
   return filas;
 }
 
-module.exports = { listarPendienteEntrega };
+module.exports = { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, COLUMNAS_FILTRO };
