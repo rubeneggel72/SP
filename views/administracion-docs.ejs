@@ -3,6 +3,9 @@
   <div>
     <h1><%= titulo %></h1>
     <p class="ayuda"><%= ayuda %></p>
+    <% if (typeof totalTodo !== 'undefined' && totalTodo) { %>
+      <p class="ayuda">Total de todo: <%= totalTodo %></p>
+    <% } %>
   </div>
   <% if (volver) { %>
     <a class="boton" href="<%= volver %>">Volver</a>

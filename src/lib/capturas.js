@@ -254,8 +254,9 @@ function textoRespuesta(data) {
 async function imagenParaLectura(buffer) {
   try {
     return await sharp(buffer, { failOn: 'none' })
-      .resize(1024, 1448, { fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 60, mozjpeg: true })
+      .rotate()
+      .resize(1600, 2200, { fit: 'inside', withoutEnlargement: false })
+      .jpeg({ quality: 85, mozjpeg: true })
       .toBuffer();
   } catch (err) {
     return buffer;
@@ -279,7 +280,7 @@ async function leerReciboAdelanto(buffer) {
         {
           type: 'input_image',
           image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
-          detail: 'low',
+          detail: 'high',
         },
         {
           type: 'input_text',
@@ -288,6 +289,7 @@ async function leerReciboAdelanto(buffer) {
             'Respondé solo un JSON con las claves persona y monto.',
             'persona es el nombre de la persona a la que se le asignó o entregó el adelanto.',
             'monto es el importe, número con punto decimal y sin separador de miles.',
+            'En tickets argentinos el punto separa miles y la coma los decimales: 189005,11 es 189005.11. No omitas dígitos.',
             'Si un dato no está, dejalo vacío o null. No inventes.',
           ].join(' '),
         },
@@ -353,19 +355,20 @@ async function leerFactura(buffer) {
         {
           type: 'input_image',
           image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
-          detail: 'low',
+          detail: 'high',
         },
         {
           type: 'input_text',
           text: [
-            'Leé esta factura argentina.',
+            'Leé esta factura o tique argentino.',
             'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio y moneda.',
-            'razonSocial es quien emite la factura.',
-            'cuit va con guiones si está.',
-            'numero es el comprobante, con punto de venta si figura.',
+            'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba.',
+            'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
+            'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
             'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234. Si no está, vacío. No uses el número de la factura.',
-            'items es una lista de hasta 8 renglones, cada uno con descripcion, cantidad y precio unitario. Si no se leen, una lista vacía.',
-            'precio es el total a pagar, número con punto decimal y sin separador de miles.',
+            'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario. No pongas subtotales, IVA ni impuestos como renglones. Si no se leen, una lista vacía.',
+            'precio es el TOTAL a pagar, número con punto decimal y sin separador de miles.',
+            'En tickets argentinos el punto separa miles y la coma los decimales: 189005,11 es 189005.11. No omitas dígitos.',
             'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
             'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
           ].join(' '),
@@ -568,6 +571,9 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
   const junta = await apilarPaginas(normalizadas);
   const imagen = await guardarImagenLista('factura', junta);
   const nombre = asignado && (asignado.nombre || asignado.email) || '';
+  const lecturas = [];
+  for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+  const lectura = juntarLecturas(lecturas);
   const doc = {
     tipo: 'factura',
     clase: 'viaticos',
@@ -579,15 +585,15 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
     usuario: nombre,
     subidoPorId: subio && subio.id ? String(subio.id) : '',
     subidoPor: subio && (subio.nombre || subio.email) || '',
-    lectura: 'leida',
-    lecturaError: '',
-    razonSocial: nombre,
-    cuit: '',
-    numero: '',
-    ordenCompra: '',
-    items: [],
+    lectura: lectura.lectura || 'leida',
+    lecturaError: lectura.lecturaError || '',
+    razonSocial: lectura.razonSocial || '',
+    cuit: lectura.cuit || '',
+    numero: lectura.numero || '',
+    ordenCompra: lectura.ordenCompra || '',
+    items: lectura.items || [],
     precio: monto,
-    moneda: 'ARS',
+    moneda: lectura.moneda || 'ARS',
   };
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
@@ -601,7 +607,6 @@ async function cambiarAdelanto(id, asignado, monto) {
   if (!nombre || monto == null) return false;
   doc.usuarioId = String(asignado.id);
   doc.usuario = nombre;
-  doc.razonSocial = nombre;
   doc.precio = monto;
   doc.texto = textoBusqueda(doc);
   await doc.save();
@@ -894,6 +899,7 @@ module.exports = {
   crearCapturaPaginas,
   crearReciboAdelanto,
   cambiarAdelanto,
+  leerFactura,
   leerReciboAdelanto,
   precioDe,
   asegurarImagen,

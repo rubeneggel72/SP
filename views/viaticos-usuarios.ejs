@@ -18,16 +18,18 @@
         <tr>
           <th>Usuario</th>
           <th class="num"><%= columna %></th>
+          <th class="num">Total</th>
         </tr>
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="2" class="vacio"><%= q ? 'Ningún usuario coincide con la búsqueda.' : 'No hay usuarios.' %></td></tr>
+          <tr><td colspan="3" class="vacio"><%= q ? 'Ningún usuario coincide con la búsqueda.' : 'No hay usuarios.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="<%= ruta %>/<%= fila.id %>">
             <td><a class="lista recorte" href="<%= ruta %>/<%= fila.id %>"><%= fila.nombre %></a></td>
             <td class="num"><%= fila.cantidad %></td>
+            <td class="num"><%= fila.totalTexto %></td>
           </tr>
         <% }) %>
       </tbody>

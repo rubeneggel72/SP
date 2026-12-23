@@ -225,7 +225,7 @@ async function atenderMensaje(mensaje) {
         if (!media.mime && mensaje.document && mensaje.document.mime) media.mime = mensaje.document.mime;
       }
       const recibido = await recibirArchivo(registrado.telefonoCanon, media);
-      respuestaDoc = recibido.error || preguntaTipo();
+      respuestaDoc = recibido.error || preguntaTipo(registrado.usuario);
     } catch (err) {
       respuestaDoc = contenido.imagen ? 'No pude bajar la imagen. Mandala de nuevo.' : 'No pude bajar el archivo. Mandalo de nuevo.';
     }

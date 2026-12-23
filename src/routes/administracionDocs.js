@@ -7,6 +7,7 @@ const { terminosBusqueda, termRegex, coincideBusqueda } = require('../lib/texto'
 const Captura = require('../models/Captura');
 const User = require('../models/User');
 const { etiquetaTipo, etiquetaClase } = require('../lib/capturas');
+const { formatPrecio } = require('../lib/format');
 
 const router = express.Router();
 const PAGE = 20;
@@ -21,6 +22,29 @@ function filtroDe(clase, q, usuarioId) {
 
 function idUsuario(valor) {
   return mongoose.isValidObjectId(valor) ? String(valor) : '';
+}
+
+async function totalesPorUsuario(clase) {
+  const filas = await Captura.aggregate([
+    { $match: { tipo: 'factura', clase, usuarioId: { $gt: '' } } },
+    { $group: { _id: '$usuarioId', cantidad: { $sum: 1 }, total: { $sum: { $ifNull: ['$precio', 0] } } } },
+  ]);
+  return new Map(filas.map((fila) => [String(fila._id), {
+    cantidad: fila.cantidad || 0,
+    total: fila.total || 0,
+  }]));
+}
+
+async function totalDeUsuario(clase, usuarioId) {
+  const filas = await Captura.aggregate([
+    { $match: { tipo: 'factura', clase, usuarioId: String(usuarioId) } },
+    { $group: { _id: null, total: { $sum: { $ifNull: ['$precio', 0] } } } },
+  ]);
+  return filas[0] ? filas[0].total || 0 : 0;
+}
+
+function textoTotal(valor) {
+  return `${formatPrecio(valor || 0)} ARS`;
 }
 
 router.get('/administracion/gastos', requireSeccion('administracion'), asyncRoute(async (req, res) => {
@@ -56,16 +80,16 @@ router.get('/administracion/viaticos', requireSeccion('administracion'), asyncRo
   const q = String(req.query.q || '');
   const terminos = terminosBusqueda(q);
   const usuarios = await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean();
-  const conteos = await Captura.aggregate([
-    { $match: { tipo: 'factura', clase: 'viaticos', usuarioId: { $gt: '' } } },
-    { $group: { _id: '$usuarioId', cantidad: { $sum: 1 } } },
-  ]);
-  const porUsuario = new Map(conteos.map((fila) => [String(fila._id), fila.cantidad]));
-  let lista = usuarios.map((usuario) => ({
-    id: String(usuario._id),
-    nombre: usuario.nombre || usuario.email || 'Usuario',
-    cantidad: porUsuario.get(String(usuario._id)) || 0,
-  }));
+  const porUsuario = await totalesPorUsuario('viaticos');
+  let lista = usuarios.map((usuario) => {
+    const dato = porUsuario.get(String(usuario._id)) || { cantidad: 0, total: 0 };
+    return {
+      id: String(usuario._id),
+      nombre: usuario.nombre || usuario.email || 'Usuario',
+      cantidad: dato.cantidad,
+      totalTexto: textoTotal(dato.total),
+    };
+  });
   if (terminos.length) {
     lista = lista.filter((usuario) => coincideBusqueda(usuario.nombre, terminos));
   }
@@ -103,11 +127,13 @@ router.get('/administracion/viaticos/:id', requireSeccion('administracion'), asy
     .limit(PAGE)
     .lean();
   const nombre = usuario.nombre || usuario.email || 'Usuario';
+  const suma = await totalDeUsuario('viaticos', id);
   res.render('administracion-docs', {
     title: `Viáticos · ${nombre}`,
     seccion: 'viaticos',
     titulo: nombre,
     ayuda: `${total} ${total === 1 ? 'viático' : 'viáticos'}${q ? ` para «${q}»` : ''}.`,
+    totalTodo: textoTotal(suma),
     ruta: `/administracion/viaticos/${id}`,
     volver: '/administracion/viaticos',
     filas,
@@ -125,16 +151,16 @@ router.get('/administracion/recupero-iva', requireSeccion('administracion'), asy
   const q = String(req.query.q || '');
   const terminos = terminosBusqueda(q);
   const usuarios = await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean();
-  const conteos = await Captura.aggregate([
-    { $match: { tipo: 'factura', clase: 'recuperoiva', usuarioId: { $gt: '' } } },
-    { $group: { _id: '$usuarioId', cantidad: { $sum: 1 } } },
-  ]);
-  const porUsuario = new Map(conteos.map((fila) => [String(fila._id), fila.cantidad]));
-  let lista = usuarios.map((usuario) => ({
-    id: String(usuario._id),
-    nombre: usuario.nombre || usuario.email || 'Usuario',
-    cantidad: porUsuario.get(String(usuario._id)) || 0,
-  }));
+  const porUsuario = await totalesPorUsuario('recuperoiva');
+  let lista = usuarios.map((usuario) => {
+    const dato = porUsuario.get(String(usuario._id)) || { cantidad: 0, total: 0 };
+    return {
+      id: String(usuario._id),
+      nombre: usuario.nombre || usuario.email || 'Usuario',
+      cantidad: dato.cantidad,
+      totalTexto: textoTotal(dato.total),
+    };
+  });
   if (terminos.length) {
     lista = lista.filter((usuario) => coincideBusqueda(usuario.nombre, terminos));
   }
@@ -172,11 +198,13 @@ router.get('/administracion/recupero-iva/:id', requireSeccion('administracion'),
     .limit(PAGE)
     .lean();
   const nombre = usuario.nombre || usuario.email || 'Usuario';
+  const suma = await totalDeUsuario('recuperoiva', id);
   res.render('administracion-docs', {
     title: `Recupero IVA · ${nombre}`,
     seccion: 'recuperoiva',
     titulo: nombre,
     ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}.`,
+    totalTodo: textoTotal(suma),
     ruta: `/administracion/recupero-iva/${id}`,
     volver: '/administracion/recupero-iva',
     filas,
@@ -194,16 +222,16 @@ router.get('/administracion/recibo-adelanto', requireSeccion('administracion'), 
   const q = String(req.query.q || '');
   const terminos = terminosBusqueda(q);
   const usuarios = await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean();
-  const conteos = await Captura.aggregate([
-    { $match: { tipo: 'factura', clase: 'reciboadelanto', usuarioId: { $gt: '' } } },
-    { $group: { _id: '$usuarioId', cantidad: { $sum: 1 } } },
-  ]);
-  const porUsuario = new Map(conteos.map((fila) => [String(fila._id), fila.cantidad]));
-  let lista = usuarios.map((usuario) => ({
-    id: String(usuario._id),
-    nombre: usuario.nombre || usuario.email || 'Usuario',
-    cantidad: porUsuario.get(String(usuario._id)) || 0,
-  }));
+  const porUsuario = await totalesPorUsuario('reciboadelanto');
+  let lista = usuarios.map((usuario) => {
+    const dato = porUsuario.get(String(usuario._id)) || { cantidad: 0, total: 0 };
+    return {
+      id: String(usuario._id),
+      nombre: usuario.nombre || usuario.email || 'Usuario',
+      cantidad: dato.cantidad,
+      totalTexto: textoTotal(dato.total),
+    };
+  });
   if (terminos.length) {
     lista = lista.filter((usuario) => coincideBusqueda(usuario.nombre, terminos));
   }
@@ -241,11 +269,13 @@ router.get('/administracion/recibo-adelanto/:id', requireSeccion('administracion
     .limit(PAGE)
     .lean();
   const nombre = usuario.nombre || usuario.email || 'Usuario';
+  const suma = await totalDeUsuario('reciboadelanto', id);
   res.render('administracion-docs', {
     title: `Recibo adelanto · ${nombre}`,
     seccion: 'reciboadelanto',
     titulo: nombre,
     ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}.`,
+    totalTodo: textoTotal(suma),
     ruta: `/administracion/recibo-adelanto/${id}`,
     volver: '/administracion/recibo-adelanto',
     filas,
