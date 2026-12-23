@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
 const router = express.Router();
@@ -32,7 +32,7 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const tipo = String(req.query.tipo || '');
   const clase = String(req.query.clase || '');
-  const filtro = filtroDe(q, tipo, clase);
+  const filtro = juntarVisibles(filtroDe(q, tipo, clase), req.session.user);
   const total = await Captura.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -58,7 +58,8 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
 }));
 
 router.get('/capturas/:id/archivo', requireUser, asyncRoute(async (req, res) => {
-  const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('archivo imagen') : null;
+  const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('archivo imagen usuarioId') : null;
+  if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   const bytes = await asegurarImagen(doc);
   if (!bytes) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   res.setHeader('Content-Type', 'image/jpeg');
@@ -68,7 +69,8 @@ router.get('/capturas/:id/archivo', requireUser, asyncRoute(async (req, res) => 
 
 router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
-  if (!id || !await cambiarClase(id, req.body && req.body.clase, req.session.user)) {
+  const actual = id ? await Captura.findById(id).select('usuarioId') : null;
+  if (!puedeVerCaptura(req.session.user, actual) || !await cambiarClase(id, req.body && req.body.clase, req.session.user)) {
     avisar(req, 'error', 'No se pudo cambiar la categoría.');
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
   }
@@ -78,7 +80,8 @@ router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
 
 router.post('/capturas/:id/borrar', requireUser, asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
-  if (!id || !await borrarCaptura(id)) {
+  const actual = id ? await Captura.findById(id).select('usuarioId') : null;
+  if (!puedeVerCaptura(req.session.user, actual) || !await borrarCaptura(id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   }
   avisar(req, 'ok', 'Se borró el documento.');
@@ -87,7 +90,7 @@ router.post('/capturas/:id/borrar', requireUser, asyncRoute(async (req, res) => 
 
 router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
   const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('-imagen').lean() : null;
-  if (!doc) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   const extra = await sugerencias(doc);
   return res.render('captura', {
     title: etiquetaTipo(doc.tipo),
@@ -105,7 +108,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
 router.post('/capturas/:id/orden', requireSeccion('compras'), asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
   const doc = id ? await Captura.findById(id).select('-imagen') : null;
-  if (!doc) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   if (doc.ordenCargadaId) {
     avisar(req, 'ok', `Esta factura ya está cargada en ${doc.ordenCargadaNumero || 'la orden'}.`);
     return res.redirect(`/capturas/${id}`);

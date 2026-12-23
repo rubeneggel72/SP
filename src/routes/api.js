@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada } = require('../lib/capturas');
+const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
@@ -464,7 +464,7 @@ function capturaDe(doc) {
 }
 
 router.get('/documentos', requireUser, asyncRoute(async (req, res) => {
-  const filas = await Captura.find().select('-imagen').sort({ createdAt: -1 }).limit(40).lean();
+  const filas = await Captura.find(juntarVisibles({}, req.session.user)).select('-imagen').sort({ createdAt: -1 }).limit(40).lean();
   res.json({ items: filas.map(capturaDe) });
 }));
 

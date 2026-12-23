@@ -11,7 +11,7 @@ const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, 
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
-const { asegurarImagen, etiquetaTipo, etiquetaClase } = require('../lib/capturas');
+const { asegurarImagen, etiquetaTipo, etiquetaClase, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
@@ -419,7 +419,10 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     orden.puedeAgregar = false;
   }
   const facturasOrden = await Captura.find({ tipo: 'factura', clase: 'proveedores', ordenCargadaId: id })
-    .select('razonSocial numero precio moneda createdAt').sort({ updatedAt: -1 }).lean();
+    .select('razonSocial numero precio moneda createdAt usuarioId').sort({ updatedAt: -1 }).lean();
+  facturasOrden.forEach((factura) => {
+    factura.puedeVer = puedeVerCaptura(req.session.user, factura);
+  });
   const dolar = await cotizacionOficial();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
@@ -465,7 +468,7 @@ router.get('/compras/:id/facturas-buscar', requireSeccion('compras'), asyncRoute
   const q = String(req.query.q || '');
   const tipo = String(req.query.tipo || '');
   const clase = String(req.query.clase || '');
-  const filtro = filtroCapturas(q, tipo, clase);
+  const filtro = juntarVisibles(filtroCapturas(q, tipo, clase), req.session.user);
   const total = await Captura.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / 20));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -498,7 +501,7 @@ router.post('/compras/:id/factura', requireSeccion('compras'), asyncRoute(async 
     return res.redirect(`/compras/${id}`);
   }
   const doc = await Captura.findById(capturaId);
-  if (!doc || doc.tipo !== 'factura' || doc.clase !== 'proveedores') {
+  if (!puedeVerCaptura(req.session.user, doc) || doc.tipo !== 'factura' || doc.clase !== 'proveedores') {
     avisar(req, 'error', 'Esa factura no está cargada.');
     return res.redirect(`/compras/${id}`);
   }

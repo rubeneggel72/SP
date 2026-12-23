@@ -56,6 +56,20 @@ function etiquetaClase(clase) {
   return CLASES[clase] || '';
 }
 
+function puedeVerCaptura(user, doc) {
+  if (!user || !doc) return false;
+  if (user.nivel === 'administrador') return true;
+  return Boolean(user.id) && String(doc.usuarioId || '') === String(user.id);
+}
+
+function juntarVisibles(filtro, user) {
+  if (user && user.nivel === 'administrador') return filtro || {};
+  const propio = { usuarioId: user && user.id ? String(user.id) : '' };
+  if (!filtro || !Object.keys(filtro).length) return propio;
+  if (filtro.$and) return { $and: filtro.$and.concat([propio]) };
+  return { $and: [filtro, propio] };
+}
+
 function rutaDe(relativo) {
   const limpio = path.normalize(String(relativo || '')).replace(/^([/\\])+/, '');
   if (!limpio || limpio.split(/[/\\]/).includes('..')) {
@@ -665,6 +679,8 @@ module.exports = {
   claseDeTipo,
   etiquetaTipo,
   etiquetaClase,
+  puedeVerCaptura,
+  juntarVisibles,
   rutaDe,
   normalizar,
   crearCaptura,

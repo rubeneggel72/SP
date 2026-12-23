@@ -318,7 +318,11 @@
     <% }) %>
     <% facturasOrden.forEach(function (factura) { %>
       <article class="factura-orden">
+        <% if (factura.puedeVer) { %>
         <a href="/capturas/<%= factura._id %>"><%= factura.razonSocial || 'Sin razón social' %><%= factura.numero ? ' · ' + factura.numero : '' %><%= factura.precio != null ? ' · ' + formatPrecio(factura.precio) : '' %></a>
+        <% } else { %>
+        <span><%= factura.razonSocial || 'Sin razón social' %><%= factura.numero ? ' · ' + factura.numero : '' %><%= factura.precio != null ? ' · ' + formatPrecio(factura.precio) : '' %></span>
+        <% } %>
         <% if (orden.puedeFactura) { %>
           <form method="post" action="/compras/<%= orden.id %>/factura/<%= factura._id %>/quitar" onsubmit="return confirm('¿Quitar esta factura de la orden? La foto sigue en Documentos.')">
             <button class="boton borrar" type="submit">Eliminar</button>
