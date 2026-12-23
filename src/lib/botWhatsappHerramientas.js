@@ -1010,6 +1010,12 @@ async function confirmarCotizacion(usuario, telefonoCanon) {
 }
 
 async function cancelarPendiente(telefonoCanon) {
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).select('pendiente').lean();
+  if (charla && charla.pendiente && charla.pendiente.tipo === 'documento') {
+    const { limpiarPendiente } = require('./botWhatsappDocumento');
+    await limpiarPendiente(telefonoCanon, charla.pendiente);
+    return { cancelada: true };
+  }
   await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
   return { cancelada: true };
 }

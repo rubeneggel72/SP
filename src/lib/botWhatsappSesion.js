@@ -42,6 +42,7 @@ function contenidoMensaje(message) {
   if (message.ephemeralMessage) return contenidoMensaje(message.ephemeralMessage.message);
   if (message.viewOnceMessage) return contenidoMensaje(message.viewOnceMessage.message);
   if (message.viewOnceMessageV2) return contenidoMensaje(message.viewOnceMessageV2.message);
+  if (message.documentWithCaptionMessage) return contenidoMensaje(message.documentWithCaptionMessage.message);
   return message;
 }
 
@@ -96,6 +97,18 @@ async function atenderEntrante(msg) {
       from: telefono,
       type: 'audio',
       audio: { mime: cuerpo.audioMessage.mimetype || 'audio/ogg' },
+      crudo: msg,
+    };
+  } else if (cuerpo && cuerpo.documentMessage) {
+    normalizado = {
+      id: msg.key.id,
+      from: telefono,
+      type: 'document',
+      document: {
+        mime: cuerpo.documentMessage.mimetype || '',
+        nombre: cuerpo.documentMessage.fileName || '',
+        caption: cuerpo.documentMessage.caption || '',
+      },
       crudo: msg,
     };
   } else {
@@ -251,6 +264,22 @@ async function bajarAudioSesion(mensaje) {
   };
 }
 
+async function bajarDocumentoSesion(mensaje) {
+  const actual = socketListo();
+  const baileys = await cargarBaileys();
+  const buffer = await baileys.downloadMediaMessage(mensaje, 'buffer', {}, {
+    reuploadRequest: actual.updateMediaMessage,
+  });
+  const cuerpo = contenidoMensaje(mensaje && mensaje.message);
+  const documento = cuerpo && cuerpo.documentMessage || {};
+  return {
+    buffer,
+    mime: documento.mimetype || '',
+    nombre: documento.fileName || '',
+    caption: documento.caption || '',
+  };
+}
+
 module.exports = {
   estadoSesion,
   iniciarSesionWhatsapp,
@@ -260,4 +289,5 @@ module.exports = {
   enviarAudioSesion,
   enviarDocumentoSesion,
   bajarAudioSesion,
+  bajarDocumentoSesion,
 };

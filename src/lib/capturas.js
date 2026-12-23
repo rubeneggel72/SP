@@ -380,11 +380,94 @@ function textoBusqueda(doc) {
   ].filter(Boolean).join(' '));
 }
 
+function lecturaVacia() {
+  return { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, moneda: '' };
+}
+
+function juntarLecturas(lecturas) {
+  const salida = lecturaVacia();
+  const items = [];
+  (lecturas || []).forEach((leida) => {
+    if (!leida) return;
+    if (leida.lectura === 'leida') {
+      salida.lectura = 'leida';
+      salida.lecturaError = '';
+      if (!salida.razonSocial && leida.razonSocial) salida.razonSocial = leida.razonSocial;
+      if (!salida.cuit && leida.cuit) salida.cuit = leida.cuit;
+      if (!salida.numero && leida.numero) salida.numero = leida.numero;
+      if (!salida.ordenCompra && leida.ordenCompra) salida.ordenCompra = leida.ordenCompra;
+      if (leida.precio != null) salida.precio = leida.precio;
+      if (leida.moneda) salida.moneda = leida.moneda;
+      (leida.items || []).forEach((item) => {
+        if (items.length < 8) items.push(item);
+      });
+    } else if (!salida.lectura) {
+      salida.lectura = leida.lectura || '';
+      salida.lecturaError = leida.lecturaError || '';
+    }
+  });
+  salida.items = items;
+  return salida;
+}
+
+async function apilarPaginas(paginas) {
+  if (paginas.length === 1) return paginas[0];
+  const metas = [];
+  for (const pagina of paginas) metas.push(await sharp(pagina.buffer).metadata());
+  const ancho = Math.max(...metas.map((meta) => meta.width || 1));
+  const alto = metas.reduce((suma, meta) => suma + (meta.height || 1), 0);
+  let top = 0;
+  const capas = paginas.map((pagina, indice) => {
+    const capa = { input: pagina.buffer, left: 0, top };
+    top += metas[indice].height || 1;
+    return capa;
+  });
+  const buffer = await sharp({
+    create: { width: ancho, height: alto, channels: 3, background: BLANCO },
+  }).composite(capas).jpeg({ quality: CALIDAD, mozjpeg: true, chromaSubsampling: '4:4:4' }).toBuffer();
+  return { buffer, ancho, alto, peso: buffer.length };
+}
+
+async function guardarImagenLista(tipo, imagen) {
+  const relativo = nombreArchivo(tipo);
+  const destino = rutaDe(relativo);
+  await fs.promises.mkdir(path.dirname(destino), { recursive: true });
+  await fs.promises.writeFile(destino, imagen.buffer);
+  return { ...imagen, archivo: relativo };
+}
+
 async function crearCaptura(tipo, buffer, usuario, clase) {
-  const imagen = await guardarImagen(tipo, buffer);
-  const lectura = tipo === 'factura'
-    ? await leerFactura(imagen.buffer)
-    : { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, moneda: '' };
+  return crearCapturaPaginas(tipo, [buffer], usuario, clase);
+}
+
+async function crearCapturaPaginas(tipo, paginas, usuario, clase) {
+  if (!TIPOS[tipo]) {
+    const error = new Error('Elegí remito, factura o cheque.');
+    error.status = 400;
+    throw error;
+  }
+  const lista = (paginas || []).filter((pagina) => pagina && pagina.length);
+  if (!lista.length) {
+    const error = new Error('Falta la foto.');
+    error.status = 400;
+    throw error;
+  }
+  const normalizadas = [];
+  try {
+    for (const pagina of lista) normalizadas.push(await normalizar(pagina));
+  } catch (err) {
+    const error = new Error('La foto no se pudo leer.');
+    error.status = 400;
+    throw error;
+  }
+  let lectura = lecturaVacia();
+  if (tipo === 'factura') {
+    const lecturas = [];
+    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+    lectura = juntarLecturas(lecturas);
+  }
+  const junta = await apilarPaginas(normalizadas);
+  const imagen = await guardarImagenLista(tipo, junta);
   const doc = {
     tipo,
     clase: claseDeTipo(tipo, clase),
@@ -684,6 +767,7 @@ module.exports = {
   rutaDe,
   normalizar,
   crearCaptura,
+  crearCapturaPaginas,
   asegurarImagen,
   sugerencias,
   cargarOrdenDetectada,

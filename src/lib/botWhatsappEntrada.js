@@ -2,7 +2,14 @@ const crypto = require('crypto');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
 const BotWhatsappMensaje = require('../models/BotWhatsappMensaje');
 const { leerConfig, usuarioDeTelefono, guardarMensajeBot, guardarInstrucciones, pedidoNika } = require('./botWhatsapp');
-const { bajarMedia, enviarTexto, enviarAudio } = require('./botWhatsappApi');
+const { bajarMedia, bajarDocumento, enviarTexto, enviarAudio } = require('./botWhatsappApi');
+const {
+  preguntaTipo,
+  preguntaClase,
+  listoParaGuardar,
+  recibirPdf,
+  seguirDocumento,
+} = require('./botWhatsappDocumento');
 const { responder, transcribir, hablar, interpretarEnsenanza } = require('./botWhatsappGrok');
 const { confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion, preguntasPasar } = require('./botWhatsappHerramientas');
 const Quote = require('../models/Quote');
@@ -141,6 +148,11 @@ async function textoDelMensaje(mensaje) {
     const texto = await transcribir(media.buffer, media.mime);
     return { texto, audio: true };
   }
+  if (mensaje.type === 'document') {
+    const caption = String(mensaje.document && mensaje.document.caption || '').trim();
+    const nombre = String(mensaje.document && mensaje.document.nombre || '').trim();
+    return { texto: caption || `(pdf) ${nombre || 'documento'}`, audio: false, documento: true };
+  }
   return { texto: '', audio: false };
 }
 
@@ -193,6 +205,59 @@ async function atenderMensaje(mensaje) {
   if (!contenido.texto) return;
 
   await registrar(registrado, mensaje, 'recibido', contenido.texto, 0);
+
+  if (contenido.documento) {
+    let respuestaDoc;
+    try {
+      await enviarTexto(de, 'Leyendo...');
+      await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
+      const media = await bajarDocumento(mensaje);
+      if (!media.caption && mensaje.document && mensaje.document.caption) media.caption = mensaje.document.caption;
+      if (!media.nombre && mensaje.document && mensaje.document.nombre) media.nombre = mensaje.document.nombre;
+      if (!media.mime && mensaje.document && mensaje.document.mime) media.mime = mensaje.document.mime;
+      const recibido = await recibirPdf(registrado.telefonoCanon, media);
+      if (recibido.error) {
+        respuestaDoc = recibido.error;
+      } else if (recibido.pendiente.paso === 'listo') {
+        const seguido = await seguirDocumento(registrado.telefonoCanon, recibido.pendiente, '', registrado.usuario);
+        respuestaDoc = seguido.texto;
+      } else if (recibido.pendiente.paso === 'clase') {
+        respuestaDoc = preguntaClase(recibido.pendiente.tipoDoc);
+      } else {
+        respuestaDoc = preguntaTipo();
+      }
+    } catch (err) {
+      respuestaDoc = 'No pude bajar el PDF. Mandalo de nuevo.';
+    }
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+    await enviarTexto(de, respuestaDoc);
+    await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+    return;
+  }
+
+  const charlaDoc = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
+  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'documento') {
+    let respuestaDoc;
+    try {
+      if (listoParaGuardar(charlaDoc.pendiente, contenido.texto)) {
+        await enviarTexto(de, 'Leyendo...');
+        await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
+      }
+      const seguido = await seguirDocumento(
+        registrado.telefonoCanon,
+        charlaDoc.pendiente,
+        contenido.texto,
+        registrado.usuario
+      );
+      respuestaDoc = seguido.texto;
+    } catch (err) {
+      respuestaDoc = 'No pude guardar el PDF. Probá de nuevo.';
+    }
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+    await enviarTexto(de, respuestaDoc);
+    await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+    return;
+  }
 
   const restoNika = pedidoNika(contenido.texto);
   const textoPedido = restoNika !== null ? (restoNika || 'Hola') : contenido.texto;
