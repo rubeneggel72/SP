@@ -4,6 +4,11 @@
     <h1>Pendiente a entrega</h1>
     <p class="ayuda"><%= total %> <%= total === 1 ? 'renglón' : 'renglones' %> de órdenes de venta con cantidad todavía sin despachar<% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.</p>
   </div>
+  <form id="form-resumen-pendiente" class="acciones-top" method="post" action="/ventas/pendiente-entrega/resumen" hidden>
+    <div id="lineas-resumen"></div>
+    <button class="boton" type="submit" formtarget="_blank">Imprimir resumen</button>
+    <button class="boton" type="submit" formaction="/ventas/pendiente-entrega/whatsapp">Enviarme por Whatsapp</button>
+  </form>
 </div>
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/ventas/pendiente-entrega" id="filtros-pendiente">
@@ -24,7 +29,15 @@
       <thead>
         <tr>
           <% const columnas = [['numero', 'Nº orden'], ['cliente', 'Cliente'], ['producto', 'Producto'], ['cantidad', 'Cant'], ['precio', 'Precio u. USD'], ['descuento', 'Descuento %'], ['precio1', 'Precio 1 USD'], ['subtotal', 'Subtotal'], ['despachado', 'Despachado'], ['pendiente', 'Pendiente']]; %>
-          <% columnas.forEach(function (item) { %>
+          <th class="ordenable<%= col === 'numero' ? ' activa' : '' %><%= filtros.numero ? ' filtrada' : '' %>">
+            <button type="button" class="abrir-filtro" data-col="numero" aria-haspopup="true" aria-expanded="false">
+              Nº orden<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i>
+            </button>
+          </th>
+          <th class="col-check">
+            <input type="checkbox" id="marcar-pendiente" aria-label="Marcar los renglones de esta página">
+          </th>
+          <% columnas.slice(1).forEach(function (item) { %>
             <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'].includes(item[0]) ? ' num' : '' %><%= col === item[0] ? ' activa' : '' %><%= filtros[item[0]] ? ' filtrada' : '' %>">
               <button type="button" class="abrir-filtro" data-col="<%= item[0] %>" aria-haspopup="true" aria-expanded="false">
                 <%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i>
@@ -35,11 +48,14 @@
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="10" class="vacio"><%= hayFiltro ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
+          <tr><td colspan="11" class="vacio"><%= hayFiltro ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= fila.ordenId %>">
             <td><a class="lista" href="/ventas/<%= fila.ordenId %>"><%= fila.numero || '—' %></a></td>
+            <td class="col-check">
+              <input type="checkbox" class="marca-pendiente" value="<%= fila.lineaId %>" aria-label="Elegir <%= fila.numero || 'renglón' %>">
+            </td>
             <td><span class="recorte"<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span></td>
             <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
             <td class="num"><%= formatCantidad(fila.cantidad) %></td>
@@ -130,6 +146,81 @@
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') cerrar();
   });
+})();
+</script>
+<script>
+(() => {
+  const CLAVE = 'sputnik-pendiente-sel';
+  const form = document.getElementById('form-resumen-pendiente');
+  const caja = document.getElementById('lineas-resumen');
+  const maestro = document.getElementById('marcar-pendiente');
+  const marcas = [...document.querySelectorAll('input.marca-pendiente')];
+
+  const leer = () => {
+    try {
+      const crudo = JSON.parse(sessionStorage.getItem(CLAVE) || '[]');
+      return Array.isArray(crudo) ? crudo.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [];
+    } catch (error) {
+      return [];
+    }
+  };
+
+  const guardar = (ids) => {
+    sessionStorage.setItem(CLAVE, JSON.stringify([...new Set(ids)]));
+  };
+
+  const pintar = () => {
+    const ids = new Set(leer());
+    marcas.forEach((marca) => { marca.checked = ids.has(Number(marca.value)); });
+    if (maestro) {
+      maestro.checked = marcas.length > 0 && marcas.every((marca) => marca.checked);
+      maestro.indeterminate = marcas.some((marca) => marca.checked) && !maestro.checked;
+    }
+    form.hidden = ids.size === 0;
+  };
+
+  const actualizar = (id, marcado) => {
+    const ids = leer().filter((item) => item !== id);
+    if (marcado) ids.push(id);
+    guardar(ids);
+    pintar();
+  };
+
+  marcas.forEach((marca) => {
+    marca.addEventListener('click', (event) => event.stopPropagation());
+    marca.addEventListener('change', () => actualizar(Number(marca.value), marca.checked));
+  });
+  if (maestro) {
+    maestro.addEventListener('click', (event) => event.stopPropagation());
+    maestro.addEventListener('change', () => {
+      const ids = new Set(leer());
+      marcas.forEach((marca) => {
+        const id = Number(marca.value);
+        if (maestro.checked) ids.add(id);
+        else ids.delete(id);
+      });
+      guardar([...ids]);
+      pintar();
+    });
+  }
+
+  form.addEventListener('submit', (event) => {
+    const ids = leer();
+    if (!ids.length) {
+      event.preventDefault();
+      return;
+    }
+    caja.replaceChildren();
+    ids.forEach((id) => {
+      const campo = document.createElement('input');
+      campo.type = 'hidden';
+      campo.name = 'linea';
+      campo.value = String(id);
+      caja.appendChild(campo);
+    });
+  });
+
+  pintar();
 })();
 </script>
 <%- include('partials/footer') %>

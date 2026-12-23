@@ -43,7 +43,9 @@ const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
 const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
-const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente } = require('../lib/pendienteEntrega');
+const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, agruparResumenPendiente, idsLineaPendiente } = require('../lib/pendienteEntrega');
+const { generarPdfResumenPendiente } = require('../lib/pdfResumenPendiente');
+const { cobrosDeOrdenes } = require('../lib/clientesAdmin');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -669,6 +671,66 @@ router.get('/ventas/pendiente-entrega', requireAlgunaSeccion(['ventas', 'ordenes
   });
 }));
 
+async function armarResumenPendiente(body) {
+  const ids = idsLineaPendiente(body);
+  if (!ids.length) return { error: 'Elegí al menos un renglón para imprimir el resumen.' };
+  const elegidos = new Set(ids);
+  const filas = (await listarPendienteEntrega()).filter((fila) => elegidos.has(Number(fila.lineaId)));
+  if (!filas.length) return { error: 'Esos renglones ya no tienen cantidad pendiente.' };
+  return generarPdfResumenPendiente({ grupos: agruparResumenPendiente(filas) });
+}
+
+router.post('/ventas/pendiente-entrega/resumen', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  try {
+    const armado = await armarResumenPendiente(req.body);
+    if (armado.error) {
+      avisar(req, 'error', armado.error);
+      return res.redirect('/ventas/pendiente-entrega');
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${armado.nombre}"`);
+    return res.send(armado.buffer);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo imprimir el resumen.'));
+    return res.redirect('/ventas/pendiente-entrega');
+  }
+}));
+
+router.post('/ventas/pendiente-entrega/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const volver = '/ventas/pendiente-entrega';
+  try {
+    const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
+    const telefono = telefonoDeUsuario(usuario);
+    if (!telefono) {
+      avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
+      return res.redirect(volver);
+    }
+    if (estadoSesion().estado !== 'conectado') {
+      avisar(req, 'error', 'El bot de WhatsApp no está conectado.');
+      return res.redirect(volver);
+    }
+    const armado = await armarResumenPendiente(req.body);
+    if (armado.error) {
+      avisar(req, 'error', armado.error);
+      return res.redirect(volver);
+    }
+    await enviarDocumento(telefono, armado.buffer, armado.nombre);
+    await enviarTexto(telefono, 'Te mando el PDF del resumen pendiente a entrega.');
+    await guardarMensajeBot({
+      clave: `web:pendiente-entrega:${Date.now()}:enviado`,
+      telefonoCanon: telefono,
+      usuario,
+      direccion: 'enviado',
+      texto: 'PDF del resumen pendiente a entrega',
+      tokens: 0,
+    });
+    avisar(req, 'ok', 'Te mandé el PDF a tu WhatsApp.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo enviar el PDF por WhatsApp.'));
+  }
+  return res.redirect(volver);
+}));
+
 router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
@@ -1187,6 +1249,28 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden.estadoDespacho = estadoDespacho;
     orden.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estadoDespacho];
   }
+  let cobrosError = '';
+  if (!sector && orden.estado === 'sale') {
+    let precio1 = 0;
+    let precio2 = 0;
+    let iva = 0;
+    (orden.lineas || []).forEach((linea) => {
+      if (!linea || linea.tipo) return;
+      precio1 += Number(linea.precio1) || 0;
+      precio2 += Number(linea.precio2) || 0;
+      iva += Number(linea.imp) || 0;
+    });
+    const cobros = await cobrosDeOrdenes([{
+      numero: orden.numero,
+      precio1: Math.round(precio1 * 100) / 100,
+      precio2: Math.round(precio2 * 100) / 100,
+      iva: Math.round(iva * 100) / 100,
+    }]);
+    const fila = cobros.ordenes[0] || {};
+    orden.facturas = fila.facturas || [];
+    orden.pagos = fila.pagos || [];
+    cobrosError = cobros.cobrosError || '';
+  }
   const dolar = !sector ? await cotizacionOficial() : null;
   res.render('venta', {
     title: orden.numero || 'Venta',
@@ -1194,6 +1278,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     verPrecios: !sector,
+    cobrosError,
     condicionesDefecto: CONDICIONES_VENTA,
     idsGenericos: [...idsGenericos],
     editarDespiece: sector === 'ingenieria',

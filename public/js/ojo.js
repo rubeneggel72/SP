@@ -1,9 +1,15 @@
 document.addEventListener('click', (event) => {
   const btn = event.target.closest('.ojo');
   if (!btn) return;
-  const row = btn.closest('tr');
-  const desc = row && row.nextElementSibling;
-  if (!desc || !desc.classList.contains('desc-row')) return;
+  let desc = null;
+  if (btn.dataset.ojoTarget) {
+    desc = document.getElementById(btn.dataset.ojoTarget);
+  } else {
+    const row = btn.closest('tr');
+    desc = row && row.nextElementSibling;
+    if (!desc || !desc.classList.contains('desc-row')) return;
+  }
+  if (!desc) return;
   const open = desc.hasAttribute('hidden');
   if (open) desc.removeAttribute('hidden');
   else desc.setAttribute('hidden', '');

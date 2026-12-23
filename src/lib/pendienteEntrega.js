@@ -1,5 +1,6 @@
 const OrdenVenta = require('../models/OrdenVenta');
 const OperacionStock = require('../models/OperacionStock');
+const ProductoGenerico = require('../models/ProductoGenerico');
 const { formatCantidad, formatPrecio } = require('./format');
 const { terminosBusqueda, fold, coincideBusqueda } = require('./texto');
 
@@ -101,6 +102,9 @@ async function listarPendienteEntrega() {
     ? await OperacionStock.find({ odooId: { $in: [...new Set(entregas)] } }).select('odooId estado').lean()
     : [];
   const cancelados = new Set(operaciones.filter((op) => op.estado === 'cancel').map((op) => Number(op.odooId)));
+  const genericos = await ProductoGenerico.find({}).select('productoId nombre').lean();
+  const idsGenericos = new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean));
+  const nombresGenericos = new Set(genericos.map((item) => fold(item.nombre)).filter(Boolean));
   const filas = [];
 
   ordenes.forEach((orden) => {
@@ -125,8 +129,11 @@ async function listarPendienteEntrega() {
         cliente: orden.cliente || '',
         titulo: orden.titulo || '',
         fechaMs: fecha ? new Date(fecha).getTime() : 0,
+        lineaId: Number(linea.id) || 0,
         productoId: Number(linea.productoId),
         producto: linea.producto || '',
+        detalle: linea.detalle || '',
+        generico: idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(linea.producto)),
         cantidad,
         despachado: hecho,
         pendiente,
@@ -141,4 +148,83 @@ async function listarPendienteEntrega() {
   return filas;
 }
 
-module.exports = { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, COLUMNAS_FILTRO };
+function claveProducto(fila) {
+  if (fila.generico) return `g:${fold(fila.detalle || fila.producto)}`;
+  if (fila.productoId) return `p:${fila.productoId}`;
+  return `n:${fold(fila.producto)}`;
+}
+
+function nombreGrupo(fila) {
+  if (fila.generico) {
+    const detalle = String(fila.detalle || '').trim();
+    if (detalle) return detalle;
+  }
+  return fila.producto || '';
+}
+
+function agruparResumenPendiente(filas) {
+  const grupos = new Map();
+  (filas || []).forEach((fila) => {
+    const clave = claveProducto(fila);
+    if (!grupos.has(clave)) {
+      grupos.set(clave, {
+        productoId: fila.productoId || null,
+        producto: nombreGrupo(fila),
+        generico: Boolean(fila.generico),
+        cantidad: 0,
+        despachado: 0,
+        pendiente: 0,
+        detalles: [],
+      });
+    }
+    const grupo = grupos.get(clave);
+    if (!grupo.producto) grupo.producto = nombreGrupo(fila);
+    grupo.cantidad = redondoCantidad(grupo.cantidad + (Number(fila.cantidad) || 0));
+    grupo.despachado = redondoCantidad(grupo.despachado + (Number(fila.despachado) || 0));
+    grupo.pendiente = redondoCantidad(grupo.pendiente + (Number(fila.pendiente) || 0));
+    grupo.detalles.push({
+      lineaId: Number(fila.lineaId) || 0,
+      numero: fila.numero || '',
+      cliente: fila.cliente || '',
+      titulo: fila.titulo || '',
+      detalle: fila.detalle || '',
+      cantidad: Number(fila.cantidad) || 0,
+      despachado: Number(fila.despachado) || 0,
+      pendiente: Number(fila.pendiente) || 0,
+    });
+  });
+  const lista = [...grupos.values()];
+  lista.forEach((grupo) => {
+    grupo.detalles.sort((a, b) => {
+      const orden = String(a.numero || '').localeCompare(String(b.numero || ''), 'es', { sensitivity: 'base', numeric: true });
+      if (orden) return orden;
+      return (a.lineaId || 0) - (b.lineaId || 0);
+    });
+  });
+  lista.sort((a, b) => String(a.producto || '').localeCompare(String(b.producto || ''), 'es', { sensitivity: 'base', numeric: true }));
+  return lista;
+}
+
+function idsLineaPendiente(body) {
+  const crudo = body && body.linea;
+  const lista = Array.isArray(crudo) ? crudo : (crudo == null || crudo === '' ? [] : [crudo]);
+  const ids = [];
+  const vistos = new Set();
+  lista.forEach((valor) => {
+    const id = Number(valor);
+    if (!Number.isInteger(id) || id <= 0 || vistos.has(id)) return;
+    vistos.add(id);
+    ids.push(id);
+  });
+  return ids.slice(0, 800);
+}
+
+module.exports = {
+  listarPendienteEntrega,
+  filtrarPendiente,
+  leerFiltrosColumna,
+  valoresFiltroPendiente,
+  agruparResumenPendiente,
+  idsLineaPendiente,
+  COLUMNAS_FILTRO,
+};

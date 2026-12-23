@@ -1,7 +1,14 @@
 <%- include('partials/header') %>
 <div class="encabezado">
   <div>
-    <h1><%= orden.numero %><% if (despachar) { %> <span class="estado-prod <%= orden.estadoDespacho || 'por-completar' %>"><%= orden.estadoDespachoEtiqueta || 'Por completar' %></span><% } %></h1>
+    <h1><%= orden.numero %><% if (despachar) { %> <span class="estado-prod <%= orden.estadoDespacho || 'por-completar' %>"><%= orden.estadoDespachoEtiqueta || 'Por completar' %></span><% } %><% if (verPrecios && orden.estado === 'sale') { %>
+      <button type="button" class="ojo" aria-pressed="false" title="Ver facturas y pagos" aria-label="Ver facturas y pagos" data-abrir="Ver facturas y pagos" data-cerrar="Ocultar facturas y pagos" data-ojo-target="cobros-venta">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        </svg>
+      </button>
+    <% } %></h1>
     <p class="ayuda"><% if (orden.consulta) { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %>. Aprobar la convierte en orden de venta.<% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
   </div>
   <div class="acciones-top">
@@ -50,6 +57,12 @@
     <% }) %>
   </div>
 </div>
+<% if (verPrecios && orden.estado === 'sale') { %>
+<section class="panel cobros-venta" id="cobros-venta" hidden>
+  <% if (cobrosError) { %><p class="flash error"><%= cobrosError %></p><% } %>
+  <%- include('partials/cobros-orden', { orden: orden }) %>
+</section>
+<% } %>
 <form class="panel carga ficha-plana" method="post" action="/ventas/<%= orden.id %>/guardar">
   <div class="ficha ficha-venta">
     <label class="col-2">Empresa
@@ -1407,6 +1420,7 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
   aplicar();
 })();
 </script>
+<% if (verPrecios && orden.estado === 'sale') { %><script src="/js/ojo.js"></script><% } %>
 <script src="/js/elegir-lista.js?v=2"></script>
 <script src="/js/proveedores.js?v=3"></script>
 <script src="/js/empresa.js?v=1"></script>

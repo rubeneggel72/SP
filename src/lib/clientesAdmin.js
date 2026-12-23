@@ -237,4 +237,4 @@ async function detalleCliente(clienteId) {
   };
 }
 
-module.exports = { listarClientes, detalleCliente };
+module.exports = { listarClientes, detalleCliente, cobrosDeOrdenes };

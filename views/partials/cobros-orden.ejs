@@ -1,0 +1,58 @@
+<div class="cobros-orden">
+  <div>
+    <h2>Facturas</h2>
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº de factura</th>
+          <th>Fecha</th>
+          <th class="num">Importe</th>
+          <th class="num">IVA</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!(orden.facturas || []).length) { %>
+          <tr><td colspan="4" class="vacio">Sin facturas.</td></tr>
+        <% } %>
+        <% (orden.facturas || []).forEach(function (factura) { %>
+          <tr>
+            <td><%= factura.numero || '—' %></td>
+            <td><%= factura.fechaTexto || '—' %></td>
+            <td class="num"><%= formatPrecio(factura.importe) %></td>
+            <td class="num"><%= formatPrecio(factura.iva) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h2>Pagos</h2>
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nº de pago</th>
+          <th>Método</th>
+          <th class="num">Importe total</th>
+          <th class="num">Importe 1</th>
+          <th class="num">IVA</th>
+          <th class="num">Importe 2</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!(orden.pagos || []).length) { %>
+          <tr><td colspan="6" class="vacio">Sin pagos.</td></tr>
+        <% } %>
+        <% (orden.pagos || []).forEach(function (pago) { %>
+          <tr>
+            <td><%= pago.numero %></td>
+            <td><%= pago.metodo || '—' %></td>
+            <td class="num"><%= formatPrecio(pago.importe) %></td>
+            <td class="num"><%= formatPrecio(pago.importe1) %></td>
+            <td class="num"><%= formatPrecio(pago.iva) %></td>
+            <td class="num"><%= formatPrecio(pago.importe2) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</div>
