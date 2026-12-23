@@ -160,13 +160,17 @@
         <% if (nav.administracion || nav.contabilidad) { %>
         <div class="menu">
           <% if (nav.administracion) { %>
-          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' ? ' activo' : '' %>">Administración</span>
+          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' || seccion === 'gastos' || seccion === 'viaticos' || seccion === 'recuperoiva' || seccion === 'reciboadelanto' ? ' activo' : '' %>">Administración</span>
           <% } else { %>
           <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
           <% } %>
           <% if (nav.administracion) { %>
           <div class="submenu">
             <a class="<%= seccion === 'clientes' ? 'activo' : '' %>" href="/administracion/clientes">Clientes</a>
+            <a class="<%= seccion === 'gastos' ? 'activo' : '' %>" href="/administracion/gastos">Gastos</a>
+            <a class="<%= seccion === 'viaticos' ? 'activo' : '' %>" href="/administracion/viaticos">Viáticos</a>
+            <a class="<%= seccion === 'recuperoiva' ? 'activo' : '' %>" href="/administracion/recupero-iva">Recupero IVA</a>
+            <a class="<%= seccion === 'reciboadelanto' ? 'activo' : '' %>" href="/administracion/recibo-adelanto">Recibo adelanto</a>
             <% if (nav.contabilidad) { %>
             <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
             <% } %>

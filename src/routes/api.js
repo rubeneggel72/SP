@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
+const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
@@ -468,11 +468,88 @@ router.get('/documentos', requireUser, asyncRoute(async (req, res) => {
   res.json({ items: filas.map(capturaDe) });
 }));
 
+async function buscarUsuarioAdelanto(nombre) {
+  const buscado = fold(nombre).replace(/\s+/g, ' ').trim();
+  if (buscado.length < 2) return null;
+  const usuarios = await User.find().select('nombre email').lean();
+  const exactos = usuarios.filter((usuario) => fold(usuario.nombre) === buscado || fold(usuario.email) === buscado);
+  if (exactos.length === 1) return exactos[0];
+  const parciales = usuarios.filter((usuario) => {
+    const actual = fold(usuario.nombre);
+    return actual.length >= 3 && (actual.includes(buscado) || buscado.includes(actual));
+  });
+  if (parciales.length === 1) return parciales[0];
+  return null;
+}
+
+function respuestaAdelanto(usuario, monto, persona) {
+  if (!usuario || monto == null) {
+    return {
+      listo: false,
+      persona: persona || '',
+      monto,
+      montoTexto: monto == null ? '' : formatPrecio(monto),
+      usuarioId: '',
+      usuarioNombre: '',
+      pregunta: 'No se pudo leer el nombre o el monto. Indicá para quién es y el monto.',
+    };
+  }
+  const nombre = usuario.nombre || usuario.email || '';
+  return {
+    listo: true,
+    persona: persona || nombre,
+    monto,
+    montoTexto: formatPrecio(monto),
+    usuarioId: String(usuario._id),
+    usuarioNombre: nombre,
+    pregunta: `¿Es para ${nombre} y es ${formatPrecio(monto)}?`,
+  };
+}
+
+router.post('/adelantos/leer', requireUser, recibirFoto, asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
+  let imagen;
+  try {
+    imagen = await normalizar(req.file.buffer);
+  } catch (err) {
+    return res.status(400).json({ error: 'La foto no se pudo leer.' });
+  }
+  const leido = await leerReciboAdelanto(imagen.buffer);
+  const usuario = leido.persona ? await buscarUsuarioAdelanto(leido.persona) : null;
+  res.json(respuestaAdelanto(usuario, leido.monto, leido.persona));
+}));
+
+router.post('/adelantos/verificar', requireUser, asyncRoute(async (req, res) => {
+  const nombre = String(req.body && req.body.nombre || '').trim();
+  const monto = precioDe(req.body && req.body.monto);
+  const usuario = nombre ? await buscarUsuarioAdelanto(nombre) : null;
+  if (!usuario) return res.status(400).json({ error: 'Esa persona no es un usuario de Sputnik.' });
+  if (monto == null) return res.status(400).json({ error: 'Indicá el monto.' });
+  res.json(respuestaAdelanto(usuario, monto, nombre));
+}));
+
+router.post('/adelantos', requireUser, recibirFoto, asyncRoute(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
+  const usuarioId = String(req.body && req.body.usuarioId || '');
+  const monto = precioDe(req.body && req.body.monto);
+  const usuario = /^[a-f0-9]{24}$/i.test(usuarioId)
+    ? await User.findById(usuarioId).select('nombre email').lean()
+    : null;
+  if (!usuario) return res.status(400).json({ error: 'Esa persona no es un usuario de Sputnik.' });
+  if (monto == null) return res.status(400).json({ error: 'Indicá el monto.' });
+  const doc = await crearReciboAdelanto([req.file.buffer], {
+    id: String(usuario._id),
+    nombre: usuario.nombre || '',
+    email: usuario.email || '',
+  }, monto, req.session.user);
+  res.json(capturaDe(doc));
+}));
+
 router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res) => {
   const tipo = tipoDe(req.body && req.body.tipo);
   if (!tipo) return res.status(400).json({ error: 'Elegí remito, factura o cheque.' });
   const clase = claseDeTipo(tipo, req.body && req.body.clase);
-  if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores o Gastos.' });
+  if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores, Gastos, Viáticos, Recupero IVA o Recibo adelanto.' });
   if (tipo === 'remito' && !clase) return res.status(400).json({ error: 'Elegí De proveedor o Común.' });
   if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
   const doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);

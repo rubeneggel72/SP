@@ -23,11 +23,14 @@ const CLASES = {
   servicios: 'Servicios',
   proveedores: 'Proveedores',
   gastos: 'Gastos',
+  viaticos: 'Gastos - Viáticos',
+  recuperoiva: 'Gastos - Recupero IVA',
+  reciboadelanto: 'Gastos - Recibo adelanto',
   proveedor: 'De proveedor',
   comun: 'Común',
 };
 const CLASES_POR_TIPO = {
-  factura: ['servicios', 'proveedores', 'gastos'],
+  factura: ['servicios', 'proveedores', 'gastos', 'viaticos', 'recuperoiva', 'reciboadelanto'],
   remito: ['proveedor', 'comun'],
 };
 const BLANCO = { r: 255, g: 255, b: 255 };
@@ -59,12 +62,17 @@ function etiquetaClase(clase) {
 function puedeVerCaptura(user, doc) {
   if (!user || !doc) return false;
   if (user.nivel === 'administrador') return true;
-  return Boolean(user.id) && String(doc.usuarioId || '') === String(user.id);
+  const nav = require('./navVisibilidad').navDe(user);
+  if (nav.administracion && (doc.clase === 'gastos' || doc.clase === 'viaticos' || doc.clase === 'recuperoiva' || doc.clase === 'reciboadelanto')) return true;
+  if (!user.id) return false;
+  const id = String(user.id);
+  return String(doc.usuarioId || '') === id || String(doc.subidoPorId || '') === id;
 }
 
 function juntarVisibles(filtro, user) {
   if (user && user.nivel === 'administrador') return filtro || {};
-  const propio = { usuarioId: user && user.id ? String(user.id) : '' };
+  const id = user && user.id ? String(user.id) : '';
+  const propio = { $or: [{ usuarioId: id }, { subidoPorId: id }] };
   if (!filtro || !Object.keys(filtro).length) return propio;
   if (filtro.$and) return { $and: filtro.$and.concat([propio]) };
   return { $and: [filtro, propio] };
@@ -251,6 +259,70 @@ async function imagenParaLectura(buffer) {
       .toBuffer();
   } catch (err) {
     return buffer;
+  }
+}
+
+async function leerReciboAdelanto(buffer) {
+  const clave = String(process.env.XAI_API_KEY || '').trim();
+  if (!clave) {
+    return { persona: '', monto: null, error: 'Falta la clave de Grok. Se carga en API SPmovil.' };
+  }
+  const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
+  const paraLeer = await imagenParaLectura(buffer);
+  const pedido = {
+    model: modelo,
+    reasoning: { effort: /^grok-4\.3(?:-|$)/i.test(modelo) ? 'none' : 'low' },
+    max_output_tokens: 300,
+    input: [{
+      role: 'user',
+      content: [
+        {
+          type: 'input_image',
+          image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
+          detail: 'low',
+        },
+        {
+          type: 'input_text',
+          text: [
+            'Leé este recibo de adelanto.',
+            'Respondé solo un JSON con las claves persona y monto.',
+            'persona es el nombre de la persona a la que se le asignó o entregó el adelanto.',
+            'monto es el importe, número con punto decimal y sin separador de miles.',
+            'Si un dato no está, dejalo vacío o null. No inventes.',
+          ].join(' '),
+        },
+      ],
+    }],
+  };
+  const controlador = new AbortController();
+  const timer = setTimeout(() => controlador.abort(), 90000);
+  try {
+    const res = await fetch('https://api.grok.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${clave}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(pedido),
+      signal: controlador.signal,
+    });
+    const crudo = await res.text();
+    let data = null;
+    try { data = crudo ? JSON.parse(crudo) : null; } catch (err) { data = null; }
+    await sumarUso(data);
+    if (!res.ok) {
+      return { persona: '', monto: null, error: 'No se pudo leer el recibo.' };
+    }
+    const leido = jsonDe(textoRespuesta(data)) || {};
+    return {
+      persona: String(leido.persona || leido.nombre || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+      monto: precioDe(leido.monto != null ? leido.monto : leido.precio),
+      error: '',
+    };
+  } catch (err) {
+    return { persona: '', monto: null, error: 'No se pudo leer el recibo.' };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -482,6 +554,58 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase) {
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
   return Captura.create(doc);
+}
+
+async function crearReciboAdelanto(paginas, asignado, monto, subio) {
+  const lista = (paginas || []).filter((pagina) => pagina && pagina.length);
+  if (!lista.length) {
+    const error = new Error('Falta la foto.');
+    error.status = 400;
+    throw error;
+  }
+  const normalizadas = [];
+  for (const pagina of lista) normalizadas.push(await normalizar(pagina));
+  const junta = await apilarPaginas(normalizadas);
+  const imagen = await guardarImagenLista('factura', junta);
+  const nombre = asignado && (asignado.nombre || asignado.email) || '';
+  const doc = {
+    tipo: 'factura',
+    clase: 'viaticos',
+    archivo: imagen.archivo,
+    ancho: imagen.ancho,
+    alto: imagen.alto,
+    peso: imagen.peso,
+    usuarioId: asignado && asignado.id ? String(asignado.id) : '',
+    usuario: nombre,
+    subidoPorId: subio && subio.id ? String(subio.id) : '',
+    subidoPor: subio && (subio.nombre || subio.email) || '',
+    lectura: 'leida',
+    lecturaError: '',
+    razonSocial: nombre,
+    cuit: '',
+    numero: '',
+    ordenCompra: '',
+    items: [],
+    precio: monto,
+    moneda: 'ARS',
+  };
+  doc.texto = textoBusqueda(doc);
+  doc.imagen = imagen.buffer;
+  return Captura.create(doc);
+}
+
+async function cambiarAdelanto(id, asignado, monto) {
+  const doc = await Captura.findById(id);
+  if (!doc || (doc.clase !== 'viaticos' && doc.clase !== 'reciboadelanto')) return false;
+  const nombre = asignado && (asignado.nombre || asignado.email) || '';
+  if (!nombre || monto == null) return false;
+  doc.usuarioId = String(asignado.id);
+  doc.usuario = nombre;
+  doc.razonSocial = nombre;
+  doc.precio = monto;
+  doc.texto = textoBusqueda(doc);
+  await doc.save();
+  return true;
 }
 
 async function asegurarImagen(doc) {
@@ -768,6 +892,10 @@ module.exports = {
   normalizar,
   crearCaptura,
   crearCapturaPaginas,
+  crearReciboAdelanto,
+  cambiarAdelanto,
+  leerReciboAdelanto,
+  precioDe,
   asegurarImagen,
   sugerencias,
   cargarOrdenDetectada,

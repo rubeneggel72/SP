@@ -132,9 +132,16 @@
       <% } else { %>
       <a href="/administracion/contabilidad">Contabilidad</a>
       <% } %>
-      <% if (nav.administracion && nav.contabilidad) { %>
+      <% if (nav.administracion) { %>
       <div class="bienvenida-sub">
+        <a href="/administracion/clientes">Clientes</a>
+        <a href="/administracion/gastos">Gastos</a>
+        <a href="/administracion/viaticos">Viáticos</a>
+        <a href="/administracion/recupero-iva">Recupero IVA</a>
+        <a href="/administracion/recibo-adelanto">Recibo adelanto</a>
+        <% if (nav.contabilidad) { %>
         <a href="/administracion/contabilidad">Contabilidad</a>
+        <% } %>
       </div>
       <% } %>
     </div>

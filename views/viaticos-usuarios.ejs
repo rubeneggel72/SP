@@ -1,0 +1,41 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= titulo %></h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'usuario' : 'usuarios' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="<%= ruta %>">
+    <input type="search" name="q" value="<%= q %>" placeholder="usuario" aria-label="Buscar usuarios">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= ruta %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Usuario</th>
+          <th class="num"><%= columna %></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="2" class="vacio"><%= q ? 'Ningún usuario coincide con la búsqueda.' : 'No hay usuarios.' %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="<%= ruta %>/<%= fila.id %>">
+            <td><a class="lista recorte" href="<%= ruta %>/<%= fila.id %>"><%= fila.nombre %></a></td>
+            <td class="num"><%= fila.cantidad %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

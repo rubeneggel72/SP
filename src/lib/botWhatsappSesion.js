@@ -99,6 +99,17 @@ async function atenderEntrante(msg) {
       audio: { mime: cuerpo.audioMessage.mimetype || 'audio/ogg' },
       crudo: msg,
     };
+  } else if (cuerpo && cuerpo.imageMessage) {
+    normalizado = {
+      id: msg.key.id,
+      from: telefono,
+      type: 'image',
+      image: {
+        mime: cuerpo.imageMessage.mimetype || 'image/jpeg',
+        caption: cuerpo.imageMessage.caption || '',
+      },
+      crudo: msg,
+    };
   } else if (cuerpo && cuerpo.documentMessage) {
     normalizado = {
       id: msg.key.id,
@@ -264,6 +275,22 @@ async function bajarAudioSesion(mensaje) {
   };
 }
 
+async function bajarImagenSesion(mensaje) {
+  const actual = socketListo();
+  const baileys = await cargarBaileys();
+  const buffer = await baileys.downloadMediaMessage(mensaje, 'buffer', {}, {
+    reuploadRequest: actual.updateMediaMessage,
+  });
+  const cuerpo = contenidoMensaje(mensaje && mensaje.message);
+  const imagen = cuerpo && cuerpo.imageMessage || {};
+  return {
+    buffer,
+    mime: imagen.mimetype || 'image/jpeg',
+    nombre: 'recibo.jpg',
+    caption: imagen.caption || '',
+  };
+}
+
 async function bajarDocumentoSesion(mensaje) {
   const actual = socketListo();
   const baileys = await cargarBaileys();
@@ -290,4 +317,5 @@ module.exports = {
   enviarDocumentoSesion,
   bajarAudioSesion,
   bajarDocumentoSesion,
+  bajarImagenSesion,
 };

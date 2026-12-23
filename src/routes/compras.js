@@ -46,7 +46,7 @@ function idCaptura(valor) {
 
 function filtroCapturas(q, tipo, clase) {
   const partes = [];
-  if (clase === 'servicios' || clase === 'proveedores' || clase === 'gastos') {
+  if (clase === 'servicios' || clase === 'proveedores' || clase === 'gastos' || clase === 'viaticos' || clase === 'recuperoiva' || clase === 'reciboadelanto') {
     partes.push({ tipo: 'factura', clase });
   } else if (tipo === 'remito' || tipo === 'factura' || tipo === 'cheque') {
     partes.push({ tipo });

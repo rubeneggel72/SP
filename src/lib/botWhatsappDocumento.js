@@ -35,6 +35,7 @@ function preguntaTipo() {
     '1 Remito',
     '2 Factura',
     '3 Cheque',
+    '4 Recibo de adelanto',
     'Respondé con el número o el nombre. Si no, escribí cancelar.',
   ].join('\n');
 }
@@ -46,6 +47,9 @@ function preguntaClase(tipo) {
       '1 Servicios',
       '2 Proveedores',
       '3 Gastos',
+      '4 Viáticos',
+      '5 Recupero IVA',
+      '6 Recibo adelanto',
       'Respondé con el número o el nombre.',
     ].join('\n');
   }
@@ -66,6 +70,7 @@ function leerTipo(texto) {
   if (limpio === '1' || limpio === 'remito') return 'remito';
   if (limpio === '2' || limpio === 'factura') return 'factura';
   if (limpio === '3' || limpio === 'cheque') return 'cheque';
+  if (limpio === '4' || /\badelanto\b/.test(limpio) || /\brecibo\b/.test(limpio)) return 'adelanto';
   if (/\bremito\b/.test(limpio)) return 'remito';
   if (/\bfactura\b/.test(limpio)) return 'factura';
   if (/\bcheque\b/.test(limpio)) return 'cheque';
@@ -82,6 +87,9 @@ function leerClase(tipo, texto) {
     if (tieneOpcion(limpio, 1) || /\bservicios?\b/.test(limpio)) return 'servicios';
     if (tieneOpcion(limpio, 2) || /\bproveedores\b/.test(limpio)) return 'proveedores';
     if (tieneOpcion(limpio, 3) || /\bgastos?\b/.test(limpio)) return 'gastos';
+    if (tieneOpcion(limpio, 4) || /\bviaticos?\b/.test(limpio)) return 'viaticos';
+    if (tieneOpcion(limpio, 5) || /\brecupero\b/.test(limpio)) return 'recuperoiva';
+    if (tieneOpcion(limpio, 6) || /\badelanto\b/.test(limpio)) return 'reciboadelanto';
     return '';
   }
   if (tipo === 'remito') {
@@ -194,10 +202,16 @@ async function guardarDocumento(pendiente, usuario) {
     carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
   }
   let texto = 'Subido correctamente';
+  if (doc.clase === 'proveedores') {
+    if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
+      texto += `\nLa asocié a ${carga.elegida.numero}.`;
+    } else {
+      texto += '\nNo se pudo asignarle nada.';
+    }
+  }
   if (imagen.total > imagen.usadas) {
     texto += `\nEl PDF tenía ${imagen.total} páginas. Leí las primeras ${MAX_PAGINAS}.`;
   }
-  if (carga && carga.error) texto += `\n${carga.error}`;
   if (pendiente.anterior) {
     texto += '\nSigue pendiente lo anterior. Si era una cotización, respondé CONFIRMAR o no.';
   }

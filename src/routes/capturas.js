@@ -5,7 +5,8 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
 const router = express.Router();
@@ -15,9 +16,13 @@ function idDe(valor) {
   return /^[a-f0-9]{24}$/i.test(String(valor || '')) ? String(valor) : '';
 }
 
+function mongooseId(valor) {
+  return Boolean(idDe(valor));
+}
+
 function filtroDe(q, tipo, clase) {
   const partes = [];
-  if (clase === 'servicios' || clase === 'proveedores' || clase === 'gastos') {
+  if (clase === 'servicios' || clase === 'proveedores' || clase === 'gastos' || clase === 'viaticos' || clase === 'recuperoiva' || clase === 'reciboadelanto') {
     partes.push({ tipo: 'factura', clase });
   } else if (tipo === 'remito' || tipo === 'factura' || tipo === 'cheque') {
     partes.push({ tipo });
@@ -58,7 +63,7 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
 }));
 
 router.get('/capturas/:id/archivo', requireUser, asyncRoute(async (req, res) => {
-  const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('archivo imagen usuarioId') : null;
+  const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('archivo imagen usuarioId clase subidoPorId') : null;
   if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   const bytes = await asegurarImagen(doc);
   if (!bytes) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
@@ -69,7 +74,7 @@ router.get('/capturas/:id/archivo', requireUser, asyncRoute(async (req, res) => 
 
 router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
-  const actual = id ? await Captura.findById(id).select('usuarioId') : null;
+  const actual = id ? await Captura.findById(id).select('usuarioId clase subidoPorId') : null;
   if (!puedeVerCaptura(req.session.user, actual) || !await cambiarClase(id, req.body && req.body.clase, req.session.user)) {
     avisar(req, 'error', 'No se pudo cambiar la categoría.');
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
@@ -80,7 +85,7 @@ router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
 
 router.post('/capturas/:id/borrar', requireUser, asyncRoute(async (req, res) => {
   const id = idDe(req.params.id);
-  const actual = id ? await Captura.findById(id).select('usuarioId') : null;
+  const actual = id ? await Captura.findById(id).select('usuarioId clase subidoPorId') : null;
   if (!puedeVerCaptura(req.session.user, actual) || !await borrarCaptura(id)) {
     return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   }
@@ -92,10 +97,14 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
   const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('-imagen').lean() : null;
   if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
   const extra = await sugerencias(doc);
+  const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
+    ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
+    : [];
   return res.render('captura', {
     title: etiquetaTipo(doc.tipo),
     seccion: 'capturas',
     doc,
+    usuarios,
     ordenes: extra.ordenes,
     contacto: extra.contacto,
     elegida: extra.elegida,
@@ -103,6 +112,24 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     etiquetaTipo,
     etiquetaClase,
   });
+}));
+
+router.post('/capturas/:id/adelanto', requireUser, asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const actual = id ? await Captura.findById(id).select('usuarioId clase subidoPorId') : null;
+  const usuarioId = String(req.body && req.body.usuario || '');
+  const asignado = mongooseId(usuarioId) ? await User.findById(usuarioId).select('nombre email').lean() : null;
+  const monto = precioDe(req.body && req.body.monto);
+  if (!puedeVerCaptura(req.session.user, actual) || !asignado || !await cambiarAdelanto(id, {
+    id: String(asignado._id),
+    nombre: asignado.nombre || '',
+    email: asignado.email || '',
+  }, monto)) {
+    avisar(req, 'error', 'No se pudo modificar el recibo.');
+    return res.redirect(id ? `/capturas/${id}` : '/capturas');
+  }
+  avisar(req, 'ok', 'Se modificó el recibo.');
+  return res.redirect(`/capturas/${id}`);
 }));
 
 router.post('/capturas/:id/orden', requireSeccion('compras'), asyncRoute(async (req, res) => {

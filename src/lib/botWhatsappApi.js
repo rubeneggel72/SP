@@ -4,6 +4,7 @@ const {
   enviarDocumentoSesion,
   bajarAudioSesion,
   bajarDocumentoSesion,
+  bajarImagenSesion,
 } = require('./botWhatsappSesion');
 
 async function bajarMedia(mensaje) {
@@ -14,6 +15,11 @@ async function bajarMedia(mensaje) {
 async function bajarDocumento(mensaje) {
   if (!mensaje || !mensaje.crudo) throw new Error('No se pudo bajar el PDF de WhatsApp.');
   return bajarDocumentoSesion(mensaje.crudo);
+}
+
+async function bajarImagen(mensaje) {
+  if (!mensaje || !mensaje.crudo) throw new Error('No se pudo bajar la imagen de WhatsApp.');
+  return bajarImagenSesion(mensaje.crudo);
 }
 
 async function enviarTexto(telefono, texto) {
@@ -28,4 +34,4 @@ async function enviarDocumento(telefono, buffer, nombre) {
   await enviarDocumentoSesion(telefono, buffer, nombre);
 }
 
-module.exports = { bajarMedia, bajarDocumento, enviarTexto, enviarAudio, enviarDocumento };
+module.exports = { bajarMedia, bajarDocumento, bajarImagen, enviarTexto, enviarAudio, enviarDocumento };

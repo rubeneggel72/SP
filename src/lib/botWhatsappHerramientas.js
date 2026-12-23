@@ -1016,6 +1016,11 @@ async function cancelarPendiente(telefonoCanon) {
     await limpiarPendiente(telefonoCanon, charla.pendiente);
     return { cancelada: true };
   }
+  if (charla && charla.pendiente && charla.pendiente.tipo === 'adelanto') {
+    const { limpiarAdelanto } = require('./botWhatsappAdelanto');
+    await limpiarAdelanto(telefonoCanon, charla.pendiente);
+    return { cancelada: true };
+  }
   await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: null } });
   return { cancelada: true };
 }

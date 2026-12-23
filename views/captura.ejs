@@ -26,6 +26,9 @@
           <option value="servicios" <%= doc.clase === 'servicios' ? 'selected' : '' %>>Servicios</option>
           <option value="proveedores" <%= doc.clase === 'proveedores' ? 'selected' : '' %>>Proveedores</option>
           <option value="gastos" <%= doc.clase === 'gastos' ? 'selected' : '' %>>Gastos</option>
+          <option value="viaticos" <%= doc.clase === 'viaticos' ? 'selected' : '' %>>Gastos - Viáticos</option>
+          <option value="recuperoiva" <%= doc.clase === 'recuperoiva' ? 'selected' : '' %>>Gastos - Recupero IVA</option>
+          <option value="reciboadelanto" <%= doc.clase === 'reciboadelanto' ? 'selected' : '' %>>Gastos - Recibo adelanto</option>
         </select>
       </label>
       <button class="boton" type="submit">Guardar</button>
@@ -37,6 +40,19 @@
       <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
     <% } %>
     <label>Total<input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <% if (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto') { %>
+      <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/adelanto">
+        <label>Persona
+          <select name="usuario">
+            <% (usuarios || []).forEach(function (usuario) { %>
+              <option value="<%= usuario._id %>" <%= String(doc.usuarioId) === String(usuario._id) ? 'selected' : '' %>><%= usuario.nombre || usuario.email %></option>
+            <% }) %>
+          </select>
+        </label>
+        <label>Monto<input type="text" name="monto" value="<%= doc.precio == null ? '' : doc.precio %>" required></label>
+        <button class="boton" type="submit">Guardar persona y monto</button>
+      </form>
+    <% } %>
   </div>
   <% if (doc.lectura === 'sin-clave') { %>
     <p class="ayuda">La foto quedó guardada. Para leer los datos hay que configurar la clave de Grok en el servidor.</p>

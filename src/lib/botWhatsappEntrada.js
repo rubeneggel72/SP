@@ -2,7 +2,13 @@ const crypto = require('crypto');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
 const BotWhatsappMensaje = require('../models/BotWhatsappMensaje');
 const { leerConfig, usuarioDeTelefono, guardarMensajeBot, guardarInstrucciones, pedidoNika } = require('./botWhatsapp');
-const { bajarMedia, bajarDocumento, enviarTexto, enviarAudio } = require('./botWhatsappApi');
+const { bajarMedia, bajarDocumento, bajarImagen, enviarTexto, enviarAudio } = require('./botWhatsappApi');
+const {
+  esReciboAdelanto,
+  esImagen,
+  recibirAdelanto,
+  seguirAdelanto,
+} = require('./botWhatsappAdelanto');
 const {
   preguntaTipo,
   preguntaClase,
@@ -153,6 +159,10 @@ async function textoDelMensaje(mensaje) {
     const nombre = String(mensaje.document && mensaje.document.nombre || '').trim();
     return { texto: caption || `(pdf) ${nombre || 'documento'}`, audio: false, documento: true };
   }
+  if (mensaje.type === 'image') {
+    const caption = String(mensaje.image && mensaje.image.caption || '').trim();
+    return { texto: caption || '(imagen)', audio: false, imagen: true };
+  }
   return { texto: '', audio: false };
 }
 
@@ -206,15 +216,32 @@ async function atenderMensaje(mensaje) {
 
   await registrar(registrado, mensaje, 'recibido', contenido.texto, 0);
 
-  if (contenido.documento) {
+  if (contenido.imagen || contenido.documento) {
     let respuestaDoc;
     try {
       await enviarTexto(de, 'Leyendo...');
       await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
+      if (contenido.imagen) {
+        const media = await bajarImagen(mensaje);
+        const recibido = await recibirAdelanto(registrado.telefonoCanon, media);
+        respuestaDoc = recibido.error || recibido.texto;
+        await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+        await enviarTexto(de, respuestaDoc);
+        await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+        return;
+      }
       const media = await bajarDocumento(mensaje);
       if (!media.caption && mensaje.document && mensaje.document.caption) media.caption = mensaje.document.caption;
       if (!media.nombre && mensaje.document && mensaje.document.nombre) media.nombre = mensaje.document.nombre;
       if (!media.mime && mensaje.document && mensaje.document.mime) media.mime = mensaje.document.mime;
+      if (esReciboAdelanto(media.caption || '') || esImagen(media.mime, media.nombre)) {
+        const recibidoAdelanto = await recibirAdelanto(registrado.telefonoCanon, media);
+        respuestaDoc = recibidoAdelanto.error || recibidoAdelanto.texto;
+        await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+        await enviarTexto(de, respuestaDoc);
+        await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+        return;
+      }
       const recibido = await recibirPdf(registrado.telefonoCanon, media);
       if (recibido.error) {
         respuestaDoc = recibido.error;
@@ -227,7 +254,7 @@ async function atenderMensaje(mensaje) {
         respuestaDoc = preguntaTipo();
       }
     } catch (err) {
-      respuestaDoc = 'No pude bajar el PDF. Mandalo de nuevo.';
+      respuestaDoc = contenido.imagen ? 'No pude bajar la imagen. Mandala de nuevo.' : 'No pude bajar el PDF. Mandalo de nuevo.';
     }
     await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
     await enviarTexto(de, respuestaDoc);
@@ -236,7 +263,46 @@ async function atenderMensaje(mensaje) {
   }
 
   const charlaDoc = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
+  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'adelanto') {
+    let respuestaDoc;
+    try {
+      const seguido = await seguirAdelanto(
+        registrado.telefonoCanon,
+        charlaDoc.pendiente,
+        contenido.texto,
+        registrado.usuario
+      );
+      respuestaDoc = seguido.texto;
+    } catch (err) {
+      respuestaDoc = 'No pude guardar el recibo. Probá de nuevo.';
+    }
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+    await enviarTexto(de, respuestaDoc);
+    await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+    return;
+  }
   if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'documento') {
+    if (charlaDoc.pendiente.paso === 'tipo' && esReciboAdelanto(contenido.texto)) {
+      let respuestaDoc;
+      try {
+        await enviarTexto(de, 'Leyendo...');
+        await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
+        const ruta = require('path').join(__dirname, '../../data/whatsapp-docs', require('path').basename(charlaDoc.pendiente.archivo || ''));
+        const buffer = await require('fs').promises.readFile(ruta);
+        const recibido = await recibirAdelanto(registrado.telefonoCanon, {
+          buffer,
+          mime: 'application/pdf',
+          nombre: charlaDoc.pendiente.archivo,
+        }, charlaDoc.pendiente.anterior || null);
+        respuestaDoc = recibido.error || recibido.texto;
+      } catch (err) {
+        respuestaDoc = 'No pude leer el recibo. Mandalo de nuevo.';
+      }
+      await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaDoc);
+      await enviarTexto(de, respuestaDoc);
+      await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
+      return;
+    }
     let respuestaDoc;
     try {
       if (listoParaGuardar(charlaDoc.pendiente, contenido.texto)) {
