@@ -2,13 +2,18 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
+const User = require('../models/User');
 const { fold } = require('./texto');
+const { formatPrecio } = require('./format');
 const { pdfAPaginas, MAX_PAGINAS } = require('./pdfImagen');
 const {
   tipoDe,
   claseDeTipo,
   crearCapturaPaginas,
+  leerPaginasCaptura,
   cargarOrdenDetectada,
+  etiquetaTipo,
+  etiquetaClase,
 } = require('./capturas');
 
 const CARPETA = path.resolve(__dirname, '../../data/whatsapp-docs');
@@ -53,7 +58,7 @@ function preguntaTipo(usuario) {
     '4 - Viáticos',
     '5 - Recupero IVA',
     '6 - Recibo de adelanto',
-    'Respondé con el número o el nombre. Si no, escribí cancelar.',
+    'Respondé con el número o el nombre. Si no, escribí cancelar. Si te confundiste, escribí volver.',
   ].join('\n');
 }
 
@@ -64,17 +69,14 @@ function preguntaClase(tipo) {
       '1 - Servicios',
       '2 - Proveedores',
       '3 - Gastos',
-      '4 - Viáticos',
-      '5 - Recupero IVA',
-      '6 - Recibo adelanto',
-      'Respondé con el número o el nombre.',
+      'Respondé con el número o el nombre. Si te confundiste, escribí volver.',
     ].join('\n');
   }
   return [
     '¿En qué categoría lo guardo?',
     '1 - De proveedor',
     '2 - Común',
-    'Respondé con el número o el nombre.',
+    'Respondé con el número o el nombre. Si te confundiste, escribí volver.',
   ].join('\n');
 }
 
@@ -95,9 +97,7 @@ function leerTipo(texto) {
 
 function eligeAdelanto(pendiente, texto) {
   if (!pendiente) return false;
-  if (pendiente.paso === 'clase' && pendiente.tipoDoc === 'factura') {
-    return leerClase('factura', texto) === 'reciboadelanto';
-  }
+  if (pendiente.paso === 'confirmar' || pendiente.paso === 'clase') return false;
   if (pendiente.paso === 'tipo' || !pendiente.tipoDoc) return leerTipo(texto) === 'adelanto';
   return false;
 }
@@ -112,9 +112,6 @@ function claseNombrada(tipo, texto) {
     if (/\bservicios?\b/.test(limpio)) return 'servicios';
     if (/\bproveedores\b/.test(limpio)) return 'proveedores';
     if (/\bgastos?\b/.test(limpio)) return 'gastos';
-    if (/\bviaticos?\b/.test(limpio)) return 'viaticos';
-    if (/\brecupero\b/.test(limpio)) return 'recuperoiva';
-    if (/\badelanto\b/.test(limpio)) return 'reciboadelanto';
     return '';
   }
   if (tipo === 'remito') {
@@ -131,9 +128,6 @@ function leerClase(tipo, texto) {
     if (tieneOpcion(limpio, 1) || /\bservicios?\b/.test(limpio)) return 'servicios';
     if (tieneOpcion(limpio, 2) || /\bproveedores\b/.test(limpio)) return 'proveedores';
     if (tieneOpcion(limpio, 3) || /\bgastos?\b/.test(limpio)) return 'gastos';
-    if (tieneOpcion(limpio, 4) || /\bviaticos?\b/.test(limpio)) return 'viaticos';
-    if (tieneOpcion(limpio, 5) || /\brecupero\b/.test(limpio)) return 'recuperoiva';
-    if (tieneOpcion(limpio, 6) || /\badelanto\b/.test(limpio)) return 'reciboadelanto';
     return '';
   }
   if (tipo === 'remito') {
@@ -149,8 +143,50 @@ function esCancelar(texto) {
   return limpio === 'cancelar' || limpio === 'cancela' || limpio === 'no';
 }
 
+function esVolver(texto) {
+  const limpio = limpioDe(texto);
+  return limpio === 'volver' || limpio === 'volve' || limpio === 'atras';
+}
+
+function esSi(texto) {
+  const limpio = String(texto || '').trim().replace(/\s+/g, ' ');
+  return /^(s[ií]|confirmo|confirmar|dale|ok|de acuerdo)[.!]?$/i.test(limpio);
+}
+
+async function buscarUsuario(nombre) {
+  const buscado = fold(nombre).replace(/\s+/g, ' ').trim();
+  if (buscado.length < 2) return null;
+  const usuarios = await User.find().select('nombre email').lean();
+  const exactos = usuarios.filter((usuario) => fold(usuario.nombre) === buscado || fold(usuario.email) === buscado);
+  if (exactos.length === 1) return exactos[0];
+  const parciales = usuarios.filter((usuario) => {
+    const actual = fold(usuario.nombre);
+    return actual.length >= 3 && (actual.includes(buscado) || buscado.includes(actual));
+  });
+  if (parciales.length === 1) return parciales[0];
+  return null;
+}
+
+function preguntaConfirmarDoc(pendiente) {
+  const lectura = pendiente && pendiente.lectura || {};
+  const lineas = ['Antes de subirlo, confirmame esto.'];
+  const tipo = etiquetaTipo(pendiente && pendiente.tipoDoc);
+  const clase = etiquetaClase(pendiente && pendiente.clase);
+  lineas.push(`Tipo: ${tipo}${clase ? ' · ' + clase : ''}`);
+  if (pendiente && pendiente.tipoDoc === 'factura') {
+    lineas.push(`Razón social: ${lectura.razonSocial || '—'}`);
+    lineas.push(`CUIT: ${lectura.cuit || '—'}`);
+    lineas.push(`Número: ${lectura.numero || '—'}`);
+    lineas.push(`Total: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+  }
+  lineas.push(`Lo vinculo a ${pendiente && pendiente.asignadoNombre || 'esa persona'}.`);
+  lineas.push('Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si te confundiste, escribí volver.');
+  return lineas.join('\n');
+}
+
 function listoParaGuardar(pendiente, texto) {
-  if (!pendiente || esCancelar(texto)) return false;
+  if (!pendiente || esCancelar(texto) || esVolver(texto)) return false;
+  if (pendiente.paso === 'confirmar') return false;
   if (pendiente.paso === 'listo') return true;
   if (pendiente.paso === 'tipo' || !pendiente.tipoDoc || pendiente.paso === 'otra') {
     const tipo = leerTipo(texto);
@@ -159,9 +195,7 @@ function listoParaGuardar(pendiente, texto) {
     return Boolean(claseNombrada(tipo, texto));
   }
   if (pendiente.paso === 'clase') {
-    const clase = leerClase(pendiente.tipoDoc, texto);
-    if (pendiente.tipoDoc === 'factura' && clase === 'reciboadelanto') return false;
-    return Boolean(clase);
+    return Boolean(leerClase(pendiente.tipoDoc, texto));
   }
   return false;
 }
@@ -232,6 +266,30 @@ async function paginasDeArchivo(buffer, nombre) {
   return { paginas: [buffer], total: 1, usadas: 1 };
 }
 
+async function leerDocumento(pendiente) {
+  const ruta = rutaPendiente(pendiente && pendiente.archivo);
+  if (!ruta) return { error: 'Se me perdió el archivo. Mandalo de nuevo.' };
+  let pdf;
+  try {
+    pdf = await fs.promises.readFile(ruta);
+  } catch (err) {
+    return { error: 'Se me perdió el archivo. Mandalo de nuevo.' };
+  }
+  let imagen;
+  try {
+    imagen = await paginasDeArchivo(pdf, pendiente.archivo);
+  } catch (err) {
+    return { error: 'No pude leer ese archivo. Probá con otra foto o PDF.' };
+  }
+  const tipo = tipoDe(pendiente.tipoDoc);
+  try {
+    const lectura = await leerPaginasCaptura(tipo, imagen.paginas);
+    return { imagen, lectura };
+  } catch (err) {
+    return { error: 'No pude leer ese archivo. Probá con otra foto o PDF.' };
+  }
+}
+
 async function guardarDocumento(pendiente, usuario) {
   const ruta = rutaPendiente(pendiente && pendiente.archivo);
   if (!ruta) return { error: 'Se me perdió el archivo. Mandalo de nuevo.' };
@@ -251,12 +309,19 @@ async function guardarDocumento(pendiente, usuario) {
   const clase = claseDeTipo(tipo, pendiente.clase);
   if (!tipo) return { error: preguntaTipo(usuario) };
   if ((tipo === 'factura' || tipo === 'remito') && !clase) return { error: preguntaClase(tipo) };
-  const doc = await crearCapturaPaginas(tipo, imagen.paginas, usuarioCaptura(usuario), clase);
+  const asignado = pendiente.asignadoId
+    ? { id: pendiente.asignadoId, nombre: pendiente.asignadoNombre || '', email: '' }
+    : usuarioCaptura(usuario);
+  const subio = usuarioCaptura(usuario);
+  const doc = await crearCapturaPaginas(tipo, imagen.paginas, asignado, clase, {
+    lectura: pendiente.lectura || null,
+    subio,
+  });
   let carga = null;
   if (doc.clase === 'proveedores') {
     carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
   }
-  let texto = 'Subido correctamente';
+  let texto = `Subido correctamente. Quedó vinculado a ${asignado.nombre || asignado.email || 'esa persona'}.`;
   if (doc.clase === 'proveedores') {
     if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
       texto += `\nLa asocié a ${carga.elegida.numero}.`;
@@ -281,7 +346,32 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
       : 'Listo, no guardé el archivo.';
     return { texto: aviso };
   }
+  if (esVolver(texto)) {
+    const actual = { ...pendiente, paso: 'tipo', tipoDoc: '', clase: '', lectura: null };
+    await guardarPendiente(telefonoCanon, actual);
+    return { texto: preguntaTipo(usuario) };
+  }
   const actual = { ...pendiente };
+  if (actual.paso === 'confirmar') {
+    if (esSi(texto)) {
+      const guardado = await guardarDocumento(actual, usuario);
+      if (guardado.error && (guardado.error === preguntaTipo(usuario) || guardado.error === preguntaClase(actual.tipoDoc))) {
+        await guardarPendiente(telefonoCanon, actual);
+        return { texto: guardado.error };
+      }
+      await limpiarPendiente(telefonoCanon, actual);
+      if (guardado.error) return { texto: guardado.error };
+      return { texto: guardado.texto };
+    }
+    const encontrado = await buscarUsuario(texto);
+    if (!encontrado) {
+      return { texto: `No encontré a esa persona. Escribí el nombre como figura en Usuarios, o sí para dejarlo vinculado a ${actual.asignadoNombre || 'esa persona'}.` };
+    }
+    actual.asignadoId = String(encontrado._id);
+    actual.asignadoNombre = encontrado.nombre || encontrado.email || '';
+    await guardarPendiente(telefonoCanon, actual);
+    return { texto: preguntaConfirmarDoc(actual) };
+  }
   if (actual.paso === 'tipo' || actual.paso === 'otra' || !actual.tipoDoc) {
     const tipo = leerTipo(texto);
     if (!tipo) return { texto: preguntaTipo(usuario) };
@@ -306,18 +396,20 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     actual.clase = clase;
     actual.paso = 'listo';
   }
-  const guardado = await guardarDocumento(actual, usuario);
-  if (guardado.error && (guardado.error === preguntaTipo(usuario) || guardado.error === preguntaClase(actual.tipoDoc))) {
-    await guardarPendiente(telefonoCanon, actual);
-    return { texto: guardado.error };
-  }
-  await limpiarPendiente(telefonoCanon, actual);
-  if (guardado.error) return { texto: guardado.error };
-  return { texto: guardado.texto };
+  const leido = await leerDocumento(actual);
+  if (leido.error) return { texto: leido.error };
+  const corto = usuarioCaptura(usuario);
+  actual.paso = 'confirmar';
+  actual.lectura = leido.lectura;
+  actual.asignadoId = corto.id;
+  actual.asignadoNombre = corto.nombre || corto.email || 'esa persona';
+  await guardarPendiente(telefonoCanon, actual);
+  return { texto: preguntaConfirmarDoc(actual) };
 }
 
 module.exports = {
   esPdf,
+  esVolver,
   preguntaTipo,
   preguntaClase,
   leerTipo,

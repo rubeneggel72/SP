@@ -10,6 +10,7 @@ const {
 const {
   preguntaTipo,
   preguntaClase,
+  esVolver,
   eligeAdelanto,
   listoParaGuardar,
   recibirArchivo,
@@ -237,6 +238,26 @@ async function atenderMensaje(mensaje) {
 
   const charlaDoc = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
   if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'adelanto') {
+    if (esVolver(contenido.texto)) {
+      const pendienteDoc = {
+        tipo: 'documento',
+        paso: 'tipo',
+        archivo: charlaDoc.pendiente.archivo || '',
+        nombre: charlaDoc.pendiente.nombre || charlaDoc.pendiente.archivo || '',
+        tipoDoc: '',
+        clase: '',
+        anterior: charlaDoc.pendiente.anterior || null,
+      };
+      await BotWhatsappCharla.updateOne(
+        { telefonoCanon: registrado.telefonoCanon },
+        { $set: { pendiente: pendienteDoc } }
+      );
+      const respuestaVolver = preguntaTipo(registrado.usuario);
+      await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaVolver);
+      await enviarTexto(de, respuestaVolver);
+      await registrar(registrado, mensaje, 'enviado', respuestaVolver, 0);
+      return;
+    }
     let respuestaDoc;
     try {
       const seguido = await seguirAdelanto(

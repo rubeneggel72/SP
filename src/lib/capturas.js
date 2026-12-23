@@ -515,12 +515,7 @@ async function crearCaptura(tipo, buffer, usuario, clase) {
   return crearCapturaPaginas(tipo, [buffer], usuario, clase);
 }
 
-async function crearCapturaPaginas(tipo, paginas, usuario, clase) {
-  if (!TIPOS[tipo]) {
-    const error = new Error('Elegí remito, factura o cheque.');
-    error.status = 400;
-    throw error;
-  }
+async function leerPaginasCaptura(tipo, paginas) {
   const lista = (paginas || []).filter((pagina) => pagina && pagina.length);
   if (!lista.length) {
     const error = new Error('Falta la foto.');
@@ -541,8 +536,38 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase) {
     for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
     lectura = juntarLecturas(lecturas);
   }
+  return lectura;
+}
+
+async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
+  if (!TIPOS[tipo]) {
+    const error = new Error('Elegí remito, factura o cheque.');
+    error.status = 400;
+    throw error;
+  }
+  const lista = (paginas || []).filter((pagina) => pagina && pagina.length);
+  if (!lista.length) {
+    const error = new Error('Falta la foto.');
+    error.status = 400;
+    throw error;
+  }
+  const normalizadas = [];
+  try {
+    for (const pagina of lista) normalizadas.push(await normalizar(pagina));
+  } catch (err) {
+    const error = new Error('La foto no se pudo leer.');
+    error.status = 400;
+    throw error;
+  }
+  let lectura = extra && extra.lectura ? extra.lectura : lecturaVacia();
+  if (!(extra && extra.lectura) && tipo === 'factura') {
+    const lecturas = [];
+    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+    lectura = juntarLecturas(lecturas);
+  }
   const junta = await apilarPaginas(normalizadas);
   const imagen = await guardarImagenLista(tipo, junta);
+  const subio = extra && extra.subio;
   const doc = {
     tipo,
     clase: claseDeTipo(tipo, clase),
@@ -552,6 +577,8 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase) {
     peso: imagen.peso,
     usuarioId: usuario && usuario.id ? String(usuario.id) : '',
     usuario: usuario && (usuario.nombre || usuario.email) || '',
+    subidoPorId: subio && subio.id ? String(subio.id) : '',
+    subidoPor: subio && (subio.nombre || subio.email) || '',
     ...lectura,
   };
   doc.texto = textoBusqueda(doc);
@@ -897,6 +924,7 @@ module.exports = {
   normalizar,
   crearCaptura,
   crearCapturaPaginas,
+  leerPaginasCaptura,
   crearReciboAdelanto,
   cambiarAdelanto,
   leerFactura,

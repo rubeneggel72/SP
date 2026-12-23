@@ -87,11 +87,11 @@ async function limpiarAdelanto(telefonoCanon, pendiente) {
 }
 
 function preguntaDatos() {
-  return 'No pude confirmar el nombre y el monto. Escribí el nombre de la persona y el monto.';
+  return 'No pude confirmar el nombre y el monto. Escribí el nombre de la persona y el monto. Si te confundiste, escribí volver.';
 }
 
 function preguntaConfirmar(nombre, monto) {
-  return `¿Es para ${nombre} y es ${formatPrecio(monto)}? Respondé sí o no.`;
+  return `¿Es para ${nombre} y es ${formatPrecio(monto)}? Respondé sí o no. Si te confundiste, escribí volver.`;
 }
 
 async function buscarUsuario(nombre) {

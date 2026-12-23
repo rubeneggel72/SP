@@ -549,7 +549,8 @@ router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res)
   const tipo = tipoDe(req.body && req.body.tipo);
   if (!tipo) return res.status(400).json({ error: 'Elegí remito, factura o cheque.' });
   const clase = claseDeTipo(tipo, req.body && req.body.clase);
-  if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores, Gastos, Viáticos, Recupero IVA o Recibo adelanto.' });
+  if (tipo === 'factura' && clase === 'reciboadelanto') return res.status(400).json({ error: 'El recibo de adelanto se sube aparte.' });
+  if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores, Gastos, Viáticos o Recupero IVA.' });
   if (tipo === 'remito' && !clase) return res.status(400).json({ error: 'Elegí De proveedor o Común.' });
   if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
   const doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);
