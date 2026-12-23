@@ -9,6 +9,7 @@ const {
   claseDeTipo,
   crearCapturaPaginas,
   cargarOrdenDetectada,
+  normalizar,
 } = require('./capturas');
 
 const CARPETA = path.resolve(__dirname, '../../data/whatsapp-docs');
@@ -23,20 +24,40 @@ function usuarioCaptura(usuario) {
   };
 }
 
-function esPdf(mime, nombre) {
+function esPdf(mime, nombre, buffer) {
   const tipo = String(mime || '').toLowerCase();
   const archivo = String(nombre || '').toLowerCase();
-  return tipo.includes('pdf') || archivo.endsWith('.pdf');
+  if (tipo.includes('pdf') || archivo.endsWith('.pdf')) return true;
+  return Boolean(buffer && buffer.length >= 4 && buffer.slice(0, 4).toString() === '%PDF');
+}
+
+function esImagenArchivo(mime, nombre, buffer) {
+  const tipo = String(mime || '').toLowerCase();
+  const archivo = String(nombre || '').toLowerCase();
+  if (tipo.startsWith('image/') || /\.(jpe?g|png|webp)$/.test(archivo)) return true;
+  if (!buffer || buffer.length < 3) return false;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) return true;
+  return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e;
 }
 
 function preguntaTipo() {
   return [
-    'Me llegó el PDF. ¿Qué documento es?',
-    '1 Remito',
-    '2 Factura',
-    '3 Cheque',
-    '4 Recibo de adelanto',
+    'Me llegó el archivo. ¿Qué es?',
+    '1 Factura',
+    '2 Remito',
+    '3 Otra cosa',
     'Respondé con el número o el nombre. Si no, escribí cancelar.',
+  ].join('\n');
+}
+
+function preguntaOtra() {
+  return [
+    '¿Qué es?',
+    '1 Cheque',
+    '2 Viáticos',
+    '3 Recupero IVA',
+    '4 Recibo de adelanto',
+    'Respondé con el número o el nombre.',
   ].join('\n');
 }
 
@@ -67,18 +88,56 @@ function limpioDe(texto) {
 
 function leerTipo(texto) {
   const limpio = limpioDe(texto);
-  if (limpio === '1' || limpio === 'remito') return 'remito';
-  if (limpio === '2' || limpio === 'factura') return 'factura';
-  if (limpio === '3' || limpio === 'cheque') return 'cheque';
-  if (limpio === '4' || /\badelanto\b/.test(limpio) || /\brecibo\b/.test(limpio)) return 'adelanto';
-  if (/\bremito\b/.test(limpio)) return 'remito';
-  if (/\bfactura\b/.test(limpio)) return 'factura';
-  if (/\bcheque\b/.test(limpio)) return 'cheque';
+  if (limpio === '1' || limpio === 'factura' || /\bfactura\b/.test(limpio)) return 'factura';
+  if (limpio === '2' || limpio === 'remito' || /\bremito\b/.test(limpio)) return 'remito';
+  if (limpio === '3' || limpio === 'otra' || limpio === 'otra cosa' || /\botra cosa\b/.test(limpio)) return 'otra';
+  if (limpio === 'cheque' || /\bcheque\b/.test(limpio)) return 'cheque';
+  if (/\badelanto\b/.test(limpio) || limpio === 'recibo de adelanto') return 'adelanto';
+  if (/\bviaticos?\b/.test(limpio)) return 'viaticos';
+  if (/\brecupero\b/.test(limpio)) return 'recuperoiva';
   return '';
+}
+
+function leerOtra(texto) {
+  const limpio = limpioDe(texto);
+  if (tieneOpcion(limpio, 1) || /\bcheque\b/.test(limpio)) return 'cheque';
+  if (tieneOpcion(limpio, 2) || /\bviaticos?\b/.test(limpio)) return 'viaticos';
+  if (tieneOpcion(limpio, 3) || /\brecupero\b/.test(limpio)) return 'recuperoiva';
+  if (tieneOpcion(limpio, 4) || /\badelanto\b/.test(limpio) || /\brecibo\b/.test(limpio)) return 'adelanto';
+  return '';
+}
+
+function eligeAdelanto(pendiente, texto) {
+  if (!pendiente) return false;
+  if (pendiente.paso === 'otra') return leerOtra(texto) === 'adelanto';
+  if (pendiente.paso === 'clase' && pendiente.tipoDoc === 'factura') {
+    return leerClase('factura', texto) === 'reciboadelanto';
+  }
+  if (pendiente.paso === 'tipo' || !pendiente.tipoDoc) return leerTipo(texto) === 'adelanto';
+  return false;
 }
 
 function tieneOpcion(limpio, numero) {
   return limpio === String(numero) || new RegExp(`(?:^|\\s)${numero}(?:\\s|$)`).test(limpio);
+}
+
+function claseNombrada(tipo, texto) {
+  const limpio = limpioDe(texto);
+  if (tipo === 'factura') {
+    if (/\bservicios?\b/.test(limpio)) return 'servicios';
+    if (/\bproveedores\b/.test(limpio)) return 'proveedores';
+    if (/\bgastos?\b/.test(limpio)) return 'gastos';
+    if (/\bviaticos?\b/.test(limpio)) return 'viaticos';
+    if (/\brecupero\b/.test(limpio)) return 'recuperoiva';
+    if (/\badelanto\b/.test(limpio)) return 'reciboadelanto';
+    return '';
+  }
+  if (tipo === 'remito') {
+    if (/\bproveedor\b/.test(limpio)) return 'proveedor';
+    if (/\bcomun\b/.test(limpio)) return 'comun';
+    return '';
+  }
+  return '';
 }
 
 function leerClase(tipo, texto) {
@@ -108,12 +167,21 @@ function esCancelar(texto) {
 function listoParaGuardar(pendiente, texto) {
   if (!pendiente || esCancelar(texto)) return false;
   if (pendiente.paso === 'listo') return true;
+  if (pendiente.paso === 'otra') {
+    const otra = leerOtra(texto);
+    return otra === 'cheque' || otra === 'viaticos' || otra === 'recuperoiva';
+  }
   if (pendiente.paso === 'tipo' || !pendiente.tipoDoc) {
     const tipo = leerTipo(texto);
-    if (!tipo) return false;
-    return tipo === 'cheque' || Boolean(leerClase(tipo, texto));
+    if (!tipo || tipo === 'otra' || tipo === 'adelanto') return false;
+    if (tipo === 'cheque' || tipo === 'viaticos' || tipo === 'recuperoiva') return true;
+    return Boolean(claseNombrada(tipo, texto));
   }
-  if (pendiente.paso === 'clase') return Boolean(leerClase(pendiente.tipoDoc, texto));
+  if (pendiente.paso === 'clase') {
+    const clase = leerClase(pendiente.tipoDoc, texto);
+    if (pendiente.tipoDoc === 'factura' && clase === 'reciboadelanto') return false;
+    return Boolean(clase);
+  }
   return false;
 }
 
@@ -143,15 +211,17 @@ async function limpiarPendiente(telefonoCanon, pendiente) {
   await BotWhatsappCharla.updateOne({ telefonoCanon }, { $set: { pendiente: anterior } });
 }
 
-async function recibirPdf(telefonoCanon, media) {
+async function recibirArchivo(telefonoCanon, media) {
   if (!media || !media.buffer || !media.buffer.length) {
-    return { error: 'No pude bajar el PDF. Mandalo de nuevo.' };
+    return { error: 'No pude bajar el archivo. Mandalo de nuevo.' };
   }
-  if (!esPdf(media.mime, media.nombre)) {
-    return { error: 'Por ahora solo puedo leer PDF. Mandame el documento en PDF.' };
+  const pdf = esPdf(media.mime, media.nombre, media.buffer);
+  const imagen = !pdf && esImagenArchivo(media.mime, media.nombre, media.buffer);
+  if (!pdf && !imagen) {
+    return { error: 'Mandame una foto o un PDF.' };
   }
   if (media.buffer.length > MAX_BYTES) {
-    return { error: 'El PDF es demasiado grande. Mandá uno de hasta 20 MB.' };
+    return { error: 'El archivo es demasiado grande. Mandá uno de hasta 20 MB.' };
   }
   const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).select('pendiente').lean();
   const previo = charla && charla.pendiente;
@@ -160,37 +230,42 @@ async function recibirPdf(telefonoCanon, media) {
     ? (previo.anterior || null)
     : (previo || null);
   await fs.promises.mkdir(CARPETA, { recursive: true });
-  const archivo = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.pdf`;
+  const extension = pdf ? '.pdf' : '.jpg';
+  const archivo = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${extension}`;
   await fs.promises.writeFile(path.join(CARPETA, archivo), media.buffer);
-  const tipo = leerTipo(media.caption || '');
-  const clase = tipo ? leerClase(tipo, media.caption || '') : '';
   const pendiente = {
     tipo: 'documento',
-    paso: tipo && (tipo === 'cheque' || clase) ? 'listo' : (tipo ? 'clase' : 'tipo'),
+    paso: 'tipo',
     archivo,
-    nombre: String(media.nombre || 'documento.pdf').slice(0, 120),
-    tipoDoc: tipo,
-    clase,
+    nombre: String(media.nombre || (pdf ? 'documento.pdf' : 'imagen.jpg')).slice(0, 120),
+    tipoDoc: '',
+    clase: '',
     anterior,
   };
   await guardarPendiente(telefonoCanon, pendiente);
-  return { pendiente, caption: media.caption || '' };
+  return { pendiente };
+}
+
+async function paginasDeArchivo(buffer, nombre) {
+  if (esPdf('', nombre, buffer)) return pdfAPaginas(buffer);
+  const imagen = await normalizar(buffer);
+  return { paginas: [imagen.buffer], total: 1, usadas: 1 };
 }
 
 async function guardarDocumento(pendiente, usuario) {
   const ruta = rutaPendiente(pendiente && pendiente.archivo);
-  if (!ruta) return { error: 'Se me perdió el PDF. Mandalo de nuevo.' };
+  if (!ruta) return { error: 'Se me perdió el archivo. Mandalo de nuevo.' };
   let pdf;
   try {
     pdf = await fs.promises.readFile(ruta);
   } catch (err) {
-    return { error: 'Se me perdió el PDF. Mandalo de nuevo.' };
+    return { error: 'Se me perdió el archivo. Mandalo de nuevo.' };
   }
   let imagen;
   try {
-    imagen = await pdfAPaginas(pdf);
+    imagen = await paginasDeArchivo(pdf, pendiente.archivo);
   } catch (err) {
-    return { error: 'No pude leer ese PDF. Probá con otro archivo.' };
+    return { error: 'No pude leer ese archivo. Probá con otra foto o PDF.' };
   }
   const tipo = tipoDe(pendiente.tipoDoc);
   const clase = claseDeTipo(tipo, pendiente.clase);
@@ -222,21 +297,46 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
   if (esCancelar(texto)) {
     await limpiarPendiente(telefonoCanon, pendiente);
     const aviso = pendiente && pendiente.anterior
-      ? 'Listo, no guardé el PDF. Sigue pendiente lo anterior.'
-      : 'Listo, no guardé el PDF.';
+      ? 'Listo, no guardé el archivo. Sigue pendiente lo anterior.'
+      : 'Listo, no guardé el archivo.';
     return { texto: aviso };
   }
   const actual = { ...pendiente };
-  if (actual.paso === 'tipo' || !actual.tipoDoc) {
+  if (actual.paso === 'otra') {
+    const otra = leerOtra(texto);
+    if (!otra) return { texto: preguntaOtra() };
+    if (otra === 'adelanto') return { texto: preguntaOtra() };
+    if (otra === 'cheque') {
+      actual.tipoDoc = 'cheque';
+      actual.clase = '';
+    } else {
+      actual.tipoDoc = 'factura';
+      actual.clase = otra;
+    }
+    actual.paso = 'listo';
+  } else if (actual.paso === 'tipo' || !actual.tipoDoc) {
     const tipo = leerTipo(texto);
     if (!tipo) return { texto: preguntaTipo() };
-    actual.tipoDoc = tipo;
-    actual.clase = leerClase(tipo, texto);
-    if (tipo === 'cheque' || actual.clase) actual.paso = 'listo';
-    else {
-      actual.paso = 'clase';
+    if (tipo === 'otra') {
+      actual.paso = 'otra';
+      actual.tipoDoc = '';
       await guardarPendiente(telefonoCanon, actual);
-      return { texto: preguntaClase(tipo) };
+      return { texto: preguntaOtra() };
+    }
+    if (tipo === 'adelanto') return { texto: preguntaTipo() };
+    if (tipo === 'viaticos' || tipo === 'recuperoiva') {
+      actual.tipoDoc = 'factura';
+      actual.clase = tipo;
+      actual.paso = 'listo';
+    } else {
+      actual.tipoDoc = tipo;
+      actual.clase = claseNombrada(tipo, texto);
+      if (tipo === 'cheque' || actual.clase) actual.paso = 'listo';
+      else {
+        actual.paso = 'clase';
+        await guardarPendiente(telefonoCanon, actual);
+        return { texto: preguntaClase(tipo) };
+      }
     }
   } else if (actual.paso === 'clase') {
     const clase = leerClase(actual.tipoDoc, texto);
@@ -257,11 +357,15 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
 module.exports = {
   esPdf,
   preguntaTipo,
+  preguntaOtra,
   preguntaClase,
   leerTipo,
+  leerOtra,
   leerClase,
+  eligeAdelanto,
   listoParaGuardar,
-  recibirPdf,
+  recibirPdf: recibirArchivo,
+  recibirArchivo,
   seguirDocumento,
   limpiarPendiente,
 };
