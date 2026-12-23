@@ -17,6 +17,7 @@ const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo,
 const { recibirAdjunto } = require('../lib/subirAdjunto');
 const { cotizacionOficial } = require('../lib/dolar');
 const { generarPdfCompra } = require('../lib/pdfCompra');
+const { generarExcelCompra } = require('../lib/excelCompra');
 
 function idCompra(valor) {
   const id = Number(valor);
@@ -374,6 +375,20 @@ router.get('/compras/:id/pdf', requireAlgunaSeccion(['compras', 'tercerizacion']
     return res.send(buffer);
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo imprimir la orden de compra.'));
+    return res.redirect(`/compras/${id}`);
+  }
+}));
+
+router.get('/compras/:id/excel', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  try {
+    const { buffer, nombre } = await generarExcelCompra(id, req.query);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nombre}"`);
+    return res.send(buffer);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo generar el Excel de la orden de compra.'));
     return res.redirect(`/compras/${id}`);
   }
 }));

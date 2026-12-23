@@ -43,6 +43,7 @@
       </form>
     <% } %>
     <a class="boton" id="btn-imprimir-compra" href="/compras/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <a class="boton" id="btn-excel-compra" href="/compras/<%= orden.id %>/excel">Excel</a>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/compras/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar esta orden de compra?')">
         <input type="hidden" name="accion" value="cancelar">
@@ -527,11 +528,21 @@
 <script>
 (() => {
   const boton = document.getElementById('btn-imprimir-compra');
-  if (!boton) return;
-  boton.addEventListener('click', () => {
+  const excel = document.getElementById('btn-excel-compra');
+  const consulta = () => {
     const marca = (nombre) => (document.querySelector(`input[name="${nombre}"]`)?.checked ? '1' : '0');
-    boton.href = `/compras/<%= orden.id %>/pdf?ingles=${marca('ingles')}&links=${marca('links')}&sinPrecios=${marca('sinPrecios')}`;
-  });
+    return `ingles=${marca('ingles')}&links=${marca('links')}&sinPrecios=${marca('sinPrecios')}`;
+  };
+  if (boton) {
+    boton.addEventListener('click', () => {
+      boton.href = `/compras/<%= orden.id %>/pdf?${consulta()}`;
+    });
+  }
+  if (excel) {
+    excel.addEventListener('click', () => {
+      excel.href = `/compras/<%= orden.id %>/excel?${consulta()}`;
+    });
+  }
 })();
 </script>
 <%- include('partials/footer') %>

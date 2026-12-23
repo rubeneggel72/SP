@@ -570,4 +570,4 @@ async function generarPdfCompra(id, opciones) {
   return { buffer, nombre: `${prefijo}-${datos.numero || id}.pdf`, links: datos.lineas.filter((linea) => linea.link).length };
 }
 
-module.exports = { generarPdfCompra };
+module.exports = { generarPdfCompra, leerImpresion, flagImpresion };
