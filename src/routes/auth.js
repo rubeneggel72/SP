@@ -4,6 +4,7 @@ const User = require('../models/User');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { inicioDe } = require('../middleware/auth');
 const { avisar } = require('../lib/flash');
+const { cifrarClave } = require('../lib/claveUsuario');
 
 const router = express.Router();
 
@@ -84,6 +85,7 @@ router.post('/signup', asyncRoute(async (req, res, next) => {
     user = await User.create({
       email,
       password: await bcrypt.hash(password, 10),
+      claveVisible: cifrarClave(password),
       nivel: esPrimera ? 'administrador' : 'usuario',
     });
   } catch (err) {

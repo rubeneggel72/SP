@@ -9,7 +9,9 @@ document.addEventListener('click', (event) => {
   else desc.setAttribute('hidden', '');
   btn.classList.toggle('abierto', open);
   btn.setAttribute('aria-pressed', open ? 'true' : 'false');
-  const label = open ? 'Ocultar descripción' : 'Ver descripción';
+  const label = open
+    ? (btn.dataset.cerrar || 'Ocultar descripción')
+    : (btn.dataset.abrir || 'Ver descripción');
   btn.title = label;
   btn.setAttribute('aria-label', label);
 });

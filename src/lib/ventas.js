@@ -13,6 +13,7 @@ const ChatterOdoo = require('../models/ChatterOdoo');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const { volcarPendientes, retirarCanceladas } = require('./comprasKm');
 const { notificarRequiereIngenieria } = require('./notificar');
+const { planPagosDe } = require('./planPagos');
 const Comprador = require('../models/Comprador');
 
 const avatares = new Map();
@@ -1115,6 +1116,9 @@ async function guardarOrden(id, body, user) {
   }
   if (body.requiereIvaPresente === '1') {
     local.requiereIva = body.requiereIva === '1' || body.requiereIva === 'on';
+  }
+  if (orden.estado !== 'sale' && body.planPagosPresente === '1') {
+    local.planPagos = planPagosDe(body);
   }
   await OrdenVenta.updateOne({ odooId: id }, { $set: local });
   if (local.requiereIngenieria && !(previo && previo.requiereIngenieria)) {

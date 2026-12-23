@@ -60,6 +60,15 @@ function terminosBusqueda(q) {
       prefijo = true;
       i += 2;
       while (i < crudo.length && /\s/.test(crudo[i])) i += 1;
+      if (crudo[i] === '(') {
+        i += 1;
+        let cierre = crudo.indexOf(')', i);
+        if (cierre < 0) cierre = crudo.length;
+        const texto = crudo.slice(i, cierre).trim().slice(0, 80);
+        if (texto) terminos.push({ texto, prefijo });
+        i = cierre < crudo.length ? cierre + 1 : cierre;
+        continue;
+      }
     }
     let fin = i;
     while (fin < crudo.length && crudo[fin] !== '+' && !/\s/.test(crudo[fin])) fin += 1;

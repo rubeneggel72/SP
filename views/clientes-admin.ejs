@@ -1,0 +1,48 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Clientes</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'cliente' : 'clientes' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/administracion/clientes">
+    <input type="search" name="q" value="<%= q %>" placeholder="cliente o CUIT" aria-label="Buscar clientes">
+    <% if (!(col === 'cliente' && dir === 'asc')) { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <% const columnas = [['cliente', 'Cliente'], ['ordenes', 'Cantidad de órdenes de venta'], ['total', 'Total']]; %>
+          <% columnas.forEach(function (item) { %>
+            <th class="ordenable<%= item[0] === 'cliente' ? '' : ' num' %><%= col === item[0] ? ' activa' : '' %>"><a href="<%= hrefColumna(item[0]) %>"><%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!clientes.length) { %>
+          <tr><td colspan="3" class="vacio"><%= q ? 'Ningún cliente coincide con la búsqueda.' : 'No hay clientes con órdenes de venta.' %></td></tr>
+        <% } %>
+        <% clientes.forEach(function (cliente, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/administracion/clientes/<%= cliente.id %>">
+            <td><a class="lista recorte" href="/administracion/clientes/<%= cliente.id %>" title="<%= cliente.nombre %>"><%= cliente.nombre || '—' %></a></td>
+            <td class="num"><%= cliente.ordenes %></td>
+            <td class="num"><%= formatPrecio(cliente.total) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

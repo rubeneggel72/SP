@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=342">
+  <link rel="stylesheet" href="/css/app.css?v=350">
   <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
   <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
@@ -36,10 +36,11 @@
       <nav>
         <% if (veVentas) { %>
         <div class="menu">
-          <span class="sin-destino<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' || seccion === 'productos' ? ' activo' : '' %>">Ventas</span>
+          <span class="sin-destino<%= seccion === 'cotizaciones' || seccion === 'ventas' || seccion === 'crm' || seccion === 'productos' || seccion === 'pendiente-entrega' ? ' activo' : '' %>">Ventas</span>
           <div class="submenu">
             <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
             <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
+            <% if (nav.ordenesVenta || nav.ventas) { %><a class="<%= seccion === 'pendiente-entrega' ? 'activo' : '' %>" href="/ventas/pendiente-entrega">Pendiente a entrega</a><% } %>
             <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
             <a href="/productos">Producto-Ventas</a>
             <a href="/stock/productos">Productos</a>
@@ -159,13 +160,16 @@
         <% if (nav.administracion || nav.contabilidad) { %>
         <div class="menu">
           <% if (nav.administracion) { %>
-          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' ? ' activo' : '' %>">Administración</span>
+          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' ? ' activo' : '' %>">Administración</span>
           <% } else { %>
           <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
           <% } %>
-          <% if (nav.administracion && nav.contabilidad) { %>
+          <% if (nav.administracion) { %>
           <div class="submenu">
-            <a href="/administracion/contabilidad">Contabilidad</a>
+            <a class="<%= seccion === 'clientes' ? 'activo' : '' %>" href="/administracion/clientes">Clientes</a>
+            <% if (nav.contabilidad) { %>
+            <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
+            <% } %>
           </div>
           <% } %>
         </div>

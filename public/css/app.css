@@ -684,6 +684,34 @@ form.ficha .clon-lineas .linea-num { text-align: right; }
   margin: 10px 0 0;
   accent-color: var(--logo);
 }
+.plan-pagos { margin: 4px 0 16px; }
+.plan-pagos-cabeza {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.plan-pagos-cabeza h2 { margin: 0; font-size: 1.05rem; }
+.plan-pagos .plan-agregar {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.plan-pagos .plan-tabla { table-layout: fixed; }
+.plan-pagos .plan-tabla input {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.plan-pagos .plan-tabla th.num,
+.plan-pagos .plan-tabla td.num { text-align: right; }
+.plan-pagos .plan-accion { width: 76px; text-align: right; }
+.plan-pagos .plan-quitar { padding: 4px 8px; min-height: 0; }
+.plan-pagos tfoot td { font-weight: 650; background: var(--card); }
+.plan-pagos .plan-aviso { color: var(--danger); font-size: 0.85rem; }
 .ficha-venta .recuadro-totales {
   margin: 4px 0 12px;
   padding: 12px 12px 0;
@@ -900,6 +928,19 @@ dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
 .reparto input,
 .linea-nota { width: 100%; }
 .compra-lineas .linea-num { width: 92px; text-align: right; }
+.compra-lineas .col-espec {
+  width: 42px;
+  text-align: center;
+  vertical-align: middle;
+}
+.compra-lineas .gancho-espec {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  text-decoration: none;
+}
+.compra-lineas a.gancho-espec:hover { color: var(--green); }
 .compra-lineas table.lineas-venta {
   table-layout: fixed;
   width: 100%;
@@ -909,7 +950,8 @@ dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
   display: none;
 }
 .compra-lineas table.lineas-venta:not(.mostrar-via2) col.col-via2,
-.compra-lineas table.lineas-venta:not(.mostrar-via2) .col-via2 {
+.compra-lineas table.lineas-venta:not(.mostrar-via2) .col-via2,
+.compra-lineas table.lineas-compra:not(.mostrar-via2) .col-via2 {
   display: none;
 }
 .compra-lineas table.lineas-venta:not(.mostrar-iva) col.col-iva,
@@ -2125,6 +2167,20 @@ tr.fila-editable td.editando select,
 tr.fila-editable td.editando textarea { width: 100%; margin: 0; }
 .desc-row[hidden] { display: none !important; }
 .desc-row td { background: #f4f7ef; }
+table.datos th.col-ojo,
+table.datos td.col-ojo { width: 46px; text-align: center; padding-left: 6px; padding-right: 6px; }
+.cobros-orden {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 16px;
+  align-items: start;
+}
+.cobros-orden h2 { margin: 0 0 8px; font-size: 0.95rem; }
+.cobros-orden table.datos { width: 100%; table-layout: auto; }
+.cobros-orden .vacio { text-align: left; }
+@media (max-width: 900px) {
+  .cobros-orden { grid-template-columns: 1fr; }
+}
 .desc-label { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
 .desc-text { line-height: 1.45; }
 
@@ -2230,6 +2286,7 @@ tr.fila-editable td.editando textarea { width: 100%; margin: 0; }
 .perfil-usuario { margin: 0; }
 .perfil-usuario input { width: 100%; }
 .tabla-panel .inline input[type="text"] { width: 180px; }
+.tabla-panel .clave-usuario input[type="text"] { width: 160px; }
 .tabla-panel .inline input[type="file"] { max-width: 220px; padding: 6px 8px; }
 
 html[data-tema="oscuro"] {
@@ -2519,6 +2576,21 @@ body.con-actividad .burbuja { right: 402px; }
   }
   body.con-actividad .actividad-panel { box-shadow: -12px 0 32px rgba(20, 56, 43, 0.16); }
   body.con-actividad .burbuja { right: 22px; }
+}
+body.detalle-venta main {
+  width: calc(100% - 32px);
+  max-width: none;
+}
+body.detalle-venta.con-actividad main {
+  width: calc(100% - 412px);
+  margin-left: 16px;
+  margin-right: 396px;
+}
+@media (max-width: 980px) {
+  body.detalle-venta.con-actividad main {
+    width: calc(100% - 32px);
+    margin: 24px auto 48px;
+  }
 }
 .actividad-cabeza {
   display: flex;

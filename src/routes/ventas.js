@@ -43,6 +43,7 @@ const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
 const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
+const { listarPendienteEntrega } = require('../lib/pendienteEntrega');
 
 function idVenta(valor) {
   const id = Number(valor);
@@ -576,6 +577,70 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
   }
 }));
 
+const ORDEN_PENDIENTE = {
+  numero: (fila) => fila.numero,
+  cliente: (fila) => fila.cliente,
+  producto: (fila) => fila.producto,
+  cantidad: (fila) => fila.cantidad,
+  precio: (fila) => fila.precio,
+  descuento: (fila) => fila.descuento,
+  precio1: (fila) => fila.precio1,
+  subtotal: (fila) => fila.subtotal,
+  despachado: (fila) => fila.despachado,
+  pendiente: (fila) => fila.pendiente,
+};
+
+function compararPendiente(col, dir) {
+  const leer = ORDEN_PENDIENTE[col] || ORDEN_PENDIENTE.numero;
+  const signo = dir === 'asc' ? 1 : -1;
+  return (a, b) => {
+    const va = leer(a);
+    const vb = leer(b);
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * signo;
+    return String(va || '').localeCompare(String(vb || ''), 'es', { sensitivity: 'base', numeric: true }) * signo;
+  };
+}
+
+router.get('/ventas/pendiente-entrega', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const q = String(req.query.q || '');
+  const col = Object.prototype.hasOwnProperty.call(ORDEN_PENDIENTE, req.query.col) ? req.query.col : 'numero';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  const terminos = terminosBusqueda(q);
+  let filas = await listarPendienteEntrega();
+  if (terminos.length) filas = filas.filter((fila) => coincideBusqueda(fila.texto, terminos));
+  filas.sort(compararPendiente(col, dir));
+  const total = filas.length;
+  const paginas = Math.max(1, Math.ceil(total / 40));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const lista = filas.slice((pagina - 1) * 40, pagina * 40);
+  const hrefColumna = (clave) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    params.set('col', clave);
+    params.set('dir', col === clave && dir === 'desc' ? 'asc' : 'desc');
+    return `/ventas/pendiente-entrega?${params}`;
+  };
+  const extra = {};
+  if (col !== 'numero' || dir !== 'desc') {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  res.render('pendiente-entrega', {
+    title: 'Pendiente a entrega',
+    seccion: 'pendiente-entrega',
+    filas: lista,
+    q,
+    col,
+    dir,
+    total,
+    pagina,
+    paginas,
+    hrefColumna,
+    hrefLimpiar: '/ventas/pendiente-entrega',
+    paginacion: paginar(pagina, paginas, q, extra),
+  });
+}));
+
 router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
@@ -1007,7 +1072,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     if (!porLinea.has(forzada.lineaId)) porLinea.set(forzada.lineaId, forzada);
   });
   const [copia, genericos, despieces] = await Promise.all([
-    OrdenVenta.findOne({ odooId: id }).select('equipo repuesto marcasLinea proyectoId uno cambio via2 requiereIva requiereIngenieria agregarFoto lineasUno').lean(),
+    OrdenVenta.findOne({ odooId: id }).select('equipo repuesto marcasLinea proyectoId uno cambio via2 requiereIva requiereIngenieria agregarFoto planPagos lineasUno').lean(),
     ProductoGenerico.find({}).select('productoId nombre').lean(),
     despiecesDeVenta(id, orden.lineas.filter((linea) => !linea.tipo)),
   ]);
@@ -1021,6 +1086,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
   orden.repuesto = Boolean(copia && copia.repuesto);
   orden.requiereIngenieria = Boolean(copia && copia.requiereIngenieria);
   orden.agregarFoto = Boolean(copia && copia.agregarFoto);
+  orden.planPagos = Array.isArray(copia && copia.planPagos) ? copia.planPagos : [];
   orden.uno = copia && copia.uno != null && Number.isFinite(Number(copia.uno)) ? Number(copia.uno) : null;
   orden.cambio = copia && copia.cambio != null && Number.isFinite(Number(copia.cambio)) ? Number(copia.cambio) : null;
   orden.via2 = Boolean(copia && copia.via2);
@@ -1081,14 +1147,14 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden.puedeEliminar = false;
     orden.puedeAgregar = false;
   }
+  const despachado = await despachadoPorLinea(id);
+  orden.lineas.forEach((linea) => {
+    const hecho = despachado.get(Number(linea.id)) || 0;
+    const total = Math.round((Number(linea.cantidad) || 0) * 1000) / 1000;
+    linea.despachado = hecho;
+    linea.pendiente = Math.max(0, Math.round((total - hecho) * 1000) / 1000);
+  });
   if (sector === 'expedicion') {
-    const despachado = await despachadoPorLinea(id);
-    orden.lineas.forEach((linea) => {
-      const hecho = despachado.get(Number(linea.id)) || 0;
-      const total = Math.round((Number(linea.cantidad) || 0) * 1000) / 1000;
-      linea.despachado = hecho;
-      linea.pendiente = Math.max(0, Math.round((total - hecho) * 1000) / 1000);
-    });
     const estadoDespacho = await guardarEstadoDespacho(id, orden.lineas);
     orden.estadoDespacho = estadoDespacho;
     orden.estadoDespachoEtiqueta = ESTADOS_DESPACHO[estadoDespacho];
@@ -1106,7 +1172,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     despachar: sector === 'expedicion',
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
     desde: sector || '',
-    claseCuerpo: orden.consulta ? '' : 'con-actividad',
+    claseCuerpo: orden.consulta ? 'detalle-venta' : 'con-actividad detalle-venta',
   });
 }));
 

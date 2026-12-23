@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp y el rol. El bot solo responde a esos números.</p>
+    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la contraseña y el rol. El bot solo responde a esos números. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -12,6 +12,7 @@
       <thead>
         <tr>
           <th>Email</th>
+          <th>Contraseña</th>
           <th>Nombre</th>
           <th>WhatsApp</th>
           <th>Avatar</th>
@@ -24,6 +25,12 @@
         <% usuarios.forEach(function (u, i) { %>
           <tr class="<%= i % 2 ? 'banda' : '' %>">
             <td><%= u.email %><% if (String(u._id) === currentUser.id) { %> <em class="vos">vos</em><% } %></td>
+            <td>
+              <form class="inline clave-usuario" method="post" action="/usuarios/<%= u._id %>/clave">
+                <input type="text" name="clave" maxlength="200" value="<%= u.clave || '' %>" placeholder="<%= u.clave ? '' : 'Sin dato. Escribí una nueva' %>" autocomplete="off" spellcheck="false" aria-label="Contraseña de <%= u.email %>">
+                <button class="boton" type="submit">Guardar</button>
+              </form>
+            </td>
             <td>
               <form class="inline" id="perfil-<%= u._id %>" method="post" action="/usuarios/<%= u._id %>/perfil" enctype="multipart/form-data">
                 <input type="text" name="nombre" maxlength="80" value="<%= u.nombre || '' %>" placeholder="Nombre" aria-label="Nombre de <%= u.email %>">

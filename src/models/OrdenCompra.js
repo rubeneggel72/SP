@@ -25,6 +25,7 @@ const ordenCompraSchema = new mongoose.Schema(
     sinPrecios: { type: Boolean, default: false },
     links: { type: Boolean, default: false },
     ingles: { type: Boolean, default: false },
+    via2: { type: Boolean, default: false },
     recepcionEtiqueta: { type: String, default: '' },
     recepcionClase: { type: String, default: '' },
     facturacionEtiqueta: { type: String, default: '' },
@@ -38,6 +39,22 @@ const ordenCompraSchema = new mongoose.Schema(
     porcOrden: { type: Number, default: null },
     texto: { type: String, default: '' },
     lineas: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    planPagos: {
+      type: [new mongoose.Schema({
+        concepto: { type: String, default: '' },
+        pago1: { type: Number, default: 0 },
+        pago2: { type: Number, default: 0 },
+        fecha: { type: String, default: '' },
+      }, { _id: false })],
+      default: [],
+    },
+    lineasUno: {
+      type: [new mongoose.Schema({
+        lineaId: { type: Number, required: true },
+        unoPorc: { type: Number, default: 100 },
+      }, { _id: false })],
+      default: [],
+    },
   },
   { collection: 'Ordenes de compra', timestamps: true }
 );

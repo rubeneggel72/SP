@@ -1,0 +1,91 @@
+<%
+  const filasPlan = Array.isArray(planFilas) ? planFilas : [];
+  const baseUno = Number(planBaseUno) || 0;
+  const baseDos = Number(planBaseDos) || 0;
+  function textoPorc(valor) {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '';
+    return String(Math.round(n * 100) / 100).replace('.', ',');
+  }
+  function valorPlan(base, porc) {
+    return Math.round(base * (Number(porc) || 0)) / 100;
+  }
+  let sumaPago1 = 0;
+  let sumaPago2 = 0;
+  let sumaValor1 = 0;
+  let sumaValor2 = 0;
+  filasPlan.forEach(function (fila) {
+    sumaPago1 += Number(fila.pago1) || 0;
+    sumaPago2 += Number(fila.pago2) || 0;
+    sumaValor1 += valorPlan(baseUno, fila.pago1);
+    sumaValor2 += valorPlan(baseDos, fila.pago2);
+  });
+  sumaPago1 = Math.round(sumaPago1 * 100) / 100;
+  sumaPago2 = Math.round(sumaPago2 * 100) / 100;
+  sumaValor1 = Math.round(sumaValor1 * 100) / 100;
+  sumaValor2 = Math.round(sumaValor2 * 100) / 100;
+  const planAviso = filasPlan.length && (Math.abs(sumaPago1 - 100) > 0.009 || Math.abs(sumaPago2 - 100) > 0.009);
+%>
+<section class="plan-pagos" id="plan-pagos" data-editable="<%= planEditable ? '1' : '0' %>">
+  <input type="hidden" name="planPagosPresente" value="1">
+  <div class="plan-pagos-cabeza">
+    <h2>Plan de pagos</h2>
+    <% if (planEditable) { %>
+      <button class="boton plan-agregar" type="button" id="plan-agregar" aria-label="Agregar un renglón de cobranza">+</button>
+    <% } %>
+  </div>
+  <div class="tabla-wrap">
+    <table class="datos plan-tabla">
+      <thead>
+        <tr>
+          <th>Concepto</th>
+          <th class="num">% Pago 1</th>
+          <th class="num">% Pago 2</th>
+          <th>Fecha estimada</th>
+          <th class="num">Valor 1 US$</th>
+          <th class="num">Valor 2 US$</th>
+          <% if (planEditable) { %><th class="plan-accion"></th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% filasPlan.forEach(function (fila) { %>
+          <tr>
+            <td><input type="text" name="planConcepto" value="<%= fila.concepto || '' %>" maxlength="120" aria-label="Concepto" <%= planEditable ? '' : 'readonly' %>></td>
+            <td class="num"><input class="plan-pago1" type="text" inputmode="decimal" name="planPago1" value="<%= textoPorc(fila.pago1) %>" aria-label="Porcentaje de pago 1" <%= planEditable ? '' : 'readonly' %>></td>
+            <td class="num"><input class="plan-pago2" type="text" inputmode="decimal" name="planPago2" value="<%= textoPorc(fila.pago2) %>" aria-label="Porcentaje de pago 2" <%= planEditable ? '' : 'readonly' %>></td>
+            <td><input type="date" name="planFecha" value="<%= fila.fecha || '' %>" aria-label="Fecha estimada" <%= planEditable ? '' : 'readonly' %>></td>
+            <td class="num plan-valor1"><%= formatPrecio(valorPlan(baseUno, fila.pago1)) %></td>
+            <td class="num plan-valor2"><%= formatPrecio(valorPlan(baseDos, fila.pago2)) %></td>
+            <% if (planEditable) { %>
+              <td class="plan-accion"><button class="boton borrar plan-quitar" type="button" aria-label="Quitar renglón">Quitar</button></td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+      <tfoot>
+        <tr>
+          <td></td>
+          <td class="num" id="plan-suma-1"><%= textoPorc(sumaPago1) %></td>
+          <td class="num" id="plan-suma-2"><%= textoPorc(sumaPago2) %></td>
+          <td class="plan-aviso" id="plan-aviso"><%= planAviso ? 'No suman 100%' : '' %></td>
+          <td class="num" id="plan-total-1"><%= formatPrecio(sumaValor1) %></td>
+          <td class="num" id="plan-total-2"><%= formatPrecio(sumaValor2) %></td>
+          <% if (planEditable) { %><td></td><% } %>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  <% if (planEditable) { %>
+    <template id="plan-fila">
+      <tr>
+        <td><input type="text" name="planConcepto" value="" maxlength="120" aria-label="Concepto"></td>
+        <td class="num"><input class="plan-pago1" type="text" inputmode="decimal" name="planPago1" value="" aria-label="Porcentaje de pago 1"></td>
+        <td class="num"><input class="plan-pago2" type="text" inputmode="decimal" name="planPago2" value="" aria-label="Porcentaje de pago 2"></td>
+        <td><input type="date" name="planFecha" value="" aria-label="Fecha estimada"></td>
+        <td class="num plan-valor1">0,00</td>
+        <td class="num plan-valor2">0,00</td>
+        <td class="plan-accion"><button class="boton borrar plan-quitar" type="button" aria-label="Quitar renglón">Quitar</button></td>
+      </tr>
+    </template>
+  <% } %>
+</section>

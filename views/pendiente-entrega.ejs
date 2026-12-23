@@ -1,0 +1,55 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Pendiente a entrega</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'renglón' : 'renglones' %> de órdenes de venta con cantidad todavía sin despachar<% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.</p>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/ventas/pendiente-entrega">
+    <input type="search" name="q" value="<%= q %>" placeholder="orden, cliente o producto" aria-label="Buscar pendientes de entrega">
+    <% if (col !== 'numero' || dir !== 'desc') { %>
+      <input type="hidden" name="col" value="<%= col %>">
+      <input type="hidden" name="dir" value="<%= dir %>">
+    <% } %>
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="<%= hrefLimpiar %>">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo pendiente-entrega">
+      <thead>
+        <tr>
+          <% const columnas = [['numero', 'Nº orden'], ['cliente', 'Cliente'], ['producto', 'Producto'], ['cantidad', 'Cant'], ['precio', 'Precio u. USD'], ['descuento', 'Descuento %'], ['precio1', 'Precio 1 USD'], ['subtotal', 'Subtotal'], ['despachado', 'Despachado'], ['pendiente', 'Pendiente']]; %>
+          <% columnas.forEach(function (item) { %>
+            <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'].includes(item[0]) ? ' num' : '' %><%= col === item[0] ? ' activa' : '' %>"><a href="<%= hrefColumna(item[0]) %>"><%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr><td colspan="10" class="vacio"><%= q ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= fila.ordenId %>">
+            <td><a class="lista" href="/ventas/<%= fila.ordenId %>"><%= fila.numero || '—' %></a></td>
+            <td><span class="recorte"<% if (fila.cliente) { %> title="<%= fila.cliente %>"<% } %>><%= fila.cliente || '—' %></span></td>
+            <td><span class="recorte"<% if (fila.producto) { %> title="<%= fila.producto %>"<% } %>><%= fila.producto || '—' %></span></td>
+            <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+            <td class="num"><%= formatPrecio(fila.precio) %></td>
+            <td class="num"><%= formatCantidad(fila.descuento) %></td>
+            <td class="num"><%= formatPrecio(fila.precio1) %></td>
+            <td class="num"><%= formatPrecio(fila.subtotal) %></td>
+            <td class="num"><%= formatCantidad(fila.despachado) %></td>
+            <td class="num"><%= formatCantidad(fila.pendiente) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion') %>
+  <% } %>
+</section>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

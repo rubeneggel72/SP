@@ -1,0 +1,80 @@
+<script>
+(function () {
+  const plan = document.getElementById('plan-pagos');
+  if (!plan) return;
+  const cuerpo = plan.querySelector('tbody');
+  const molde = document.getElementById('plan-fila');
+  const agregar = document.getElementById('plan-agregar');
+  const suma1 = document.getElementById('plan-suma-1');
+  const suma2 = document.getElementById('plan-suma-2');
+  const total1 = document.getElementById('plan-total-1');
+  const total2 = document.getElementById('plan-total-2');
+  const aviso = document.getElementById('plan-aviso');
+  function leer(valor) {
+    let limpio = String(valor || '').trim().replace(/\s/g, '').replace(/^\$/, '');
+    if (!limpio) return 0;
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function plata(n) {
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function textoPorc(n) {
+    return String(Math.round(n * 100) / 100).replace('.', ',');
+  }
+  function recalcular() {
+    const uno = leer((document.getElementById('campo-uno') || {}).value);
+    const dos = leer((document.getElementById('campo-dos') || {}).value);
+    let pago1 = 0;
+    let pago2 = 0;
+    let valor1 = 0;
+    let valor2 = 0;
+    cuerpo.querySelectorAll('tr').forEach((fila) => {
+      const p1 = leer((fila.querySelector('.plan-pago1') || {}).value);
+      const p2 = leer((fila.querySelector('.plan-pago2') || {}).value);
+      const v1 = Math.round(uno * p1) / 100;
+      const v2 = Math.round(dos * p2) / 100;
+      const celda1 = fila.querySelector('.plan-valor1');
+      const celda2 = fila.querySelector('.plan-valor2');
+      if (celda1) celda1.textContent = plata(v1);
+      if (celda2) celda2.textContent = plata(v2);
+      pago1 += p1;
+      pago2 += p2;
+      valor1 += v1;
+      valor2 += v2;
+    });
+    pago1 = Math.round(pago1 * 100) / 100;
+    pago2 = Math.round(pago2 * 100) / 100;
+    valor1 = Math.round(valor1 * 100) / 100;
+    valor2 = Math.round(valor2 * 100) / 100;
+    if (suma1) suma1.textContent = textoPorc(pago1);
+    if (suma2) suma2.textContent = textoPorc(pago2);
+    if (total1) total1.textContent = plata(valor1);
+    if (total2) total2.textContent = plata(valor2);
+    const hayFilas = cuerpo.querySelector('tr');
+    const incompleto = Math.abs(pago1 - 100) > 0.009 || Math.abs(pago2 - 100) > 0.009;
+    if (aviso) aviso.textContent = hayFilas && incompleto ? 'No suman 100%' : '';
+  }
+  if (agregar && molde) {
+    agregar.addEventListener('click', () => {
+      const fila = molde.content.firstElementChild.cloneNode(true);
+      cuerpo.appendChild(fila);
+      const concepto = fila.querySelector('[name="planConcepto"]');
+      if (concepto) concepto.focus();
+      recalcular();
+    });
+  }
+  plan.addEventListener('click', (evento) => {
+    const quitar = evento.target.closest('.plan-quitar');
+    if (!quitar) return;
+    const fila = quitar.closest('tr');
+    if (fila) fila.remove();
+    recalcular();
+  });
+  plan.addEventListener('input', recalcular);
+  document.addEventListener('sputnik-total', recalcular);
+  recalcular();
+})();
+</script>

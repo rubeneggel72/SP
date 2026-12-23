@@ -198,8 +198,17 @@
     </label>
     <% } %>
   </div>
+  <% if (orden.esCotizacion && verPrecios) { %>
+    <%- include('partials/plan-pagos', {
+      planFilas: orden.planPagos || [],
+      planBaseUno: unoValor,
+      planBaseDos: dosValor,
+      planEditable: Boolean(orden.editable && !orden.consulta && orden.estado !== 'cancel'),
+    }) %>
+  <% } %>
   <div class="tabla-wrap compra-lineas">
-    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : 0); %>
+    <% const verDespachado = Boolean(verPrecios || despachar); %>
+    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : (verDespachado ? 1 : 0)); %>
     <% const colsOcultas = colsLinea - 6; %>
     <table class="datos lineas-venta<%= despachar ? ' con-despacho' : '' %><%= orden.requiereIva ? ' mostrar-iva' : '' %>" data-cols="<%= colsLinea %>" data-cols-ocultas="<%= colsOcultas %>">
       <colgroup>
@@ -219,7 +228,7 @@
         <col style="width:6%">
         <col style="width:6%">
         <% } else { %>
-        <col style="width:<%= verPrecios ? 16 : 38 %>%">
+        <col style="width:<%= verPrecios ? 26 : 38 %>%">
         <col style="width:5%">
         <col class="col-cantidades" style="width:5%">
         <col class="col-cantidades" style="width:5%">
@@ -240,7 +249,10 @@
         <col style="width:4%">
         <col style="width:4%">
         <col style="width:4%">
-        <col style="width:13%">
+        <col style="width:8%">
+        <% if (verDespachado) { %>
+        <col style="width:6%">
+        <% } %>
         <% } %>
       </colgroup>
       <thead>
@@ -283,8 +295,10 @@
           <th class="marca-venta" title="Stock">STK</th>
           <th class="marca-venta" title="Reventa">RV</th>
           <th class="col-forzar"></th>
-          <% if (despachar) { %>
+          <% if (verDespachado) { %>
           <th class="num" title="Cantidad ya despachada">Despachado</th>
+          <% } %>
+          <% if (despachar) { %>
           <th class="col-despacho">A despachar</th>
           <% } %>
         </tr>
@@ -413,8 +427,10 @@
                   <button type="button" class="boton forzar-compra">Forzar compra</button>
                 <% } %>
               </td>
-              <% if (despachar) { %>
+              <% if (verDespachado) { %>
               <td class="num"><%= formatCantidad(linea.despachado || 0) %></td>
+              <% } %>
+              <% if (despachar) { %>
               <td class="col-despacho">
                 <% if (linea.productoId && linea.pendiente > 0) { %>
                   <span class="despacho-acciones">
@@ -1155,6 +1171,7 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
   });
 })();
 </script>
+<%- include('partials/plan-pagos-js') %>
 <% } %>
 <% if (verPrecios) { %>
 <script>

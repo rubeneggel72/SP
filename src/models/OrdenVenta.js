@@ -48,6 +48,15 @@ const ordenVentaSchema = new mongoose.Schema(
       }, { _id: false })],
       default: [],
     },
+    planPagos: {
+      type: [new mongoose.Schema({
+        concepto: { type: String, default: '' },
+        pago1: { type: Number, default: 0 },
+        pago2: { type: Number, default: 0 },
+        fecha: { type: String, default: '' },
+      }, { _id: false })],
+      default: [],
+    },
     lineasUno: {
       type: [new mongoose.Schema({
         lineaId: { type: Number, required: true },

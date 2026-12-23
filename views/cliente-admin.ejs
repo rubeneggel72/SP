@@ -1,0 +1,129 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= cliente.nombre || 'Cliente' %></h1>
+    <p class="ayuda"><%= ordenes.length %> <%= ordenes.length === 1 ? 'orden de venta' : 'órdenes de venta' %>.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/administracion/clientes">Volver</a>
+  </div>
+</div>
+<section class="panel">
+  <div class="ficha">
+    <label>Nombre
+      <input type="text" value="<%= cliente.nombre || '' %>" readonly>
+    </label>
+    <label>CUIT
+      <input type="text" value="<%= cliente.cuit || '' %>" readonly>
+    </label>
+  </div>
+</section>
+<% if (cobrosError) { %>
+  <p class="flash error"><%= cobrosError %></p>
+<% } %>
+<section class="panel tabla-panel">
+  <div class="tabla-wrap">
+    <table class="datos orden-vivo">
+      <thead>
+        <tr>
+          <th class="col-ojo"></th>
+          <% const columnas = [['numero', 'Nº orden de venta'], ['titulo', 'Título'], ['fecha', 'Fecha orden de venta'], ['entrega', 'Fecha de entrega'], ['moneda', 'Moneda'], ['precio1', 'Precio 1'], ['iva', 'IVA'], ['precio2', 'Precio 2'], ['total', 'Total']]; %>
+          <% columnas.forEach(function (item) { %>
+            <th class="ordenable<%= ['precio1', 'iva', 'precio2', 'total'].includes(item[0]) ? ' num' : '' %><%= col === item[0] ? ' activa' : '' %>"><a href="<%= hrefColumna(item[0]) %>"><%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i></a></th>
+          <% }) %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!ordenes.length) { %>
+          <tr><td colspan="10" class="vacio">Este cliente no tiene órdenes de venta.</td></tr>
+        <% } %>
+        <% ordenes.forEach(function (orden, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= orden.id %>">
+            <td class="col-ojo">
+              <button type="button" class="ojo" aria-pressed="false" title="Ver facturas y pagos" aria-label="Ver facturas y pagos de <%= orden.numero || 'la orden' %>" data-abrir="Ver facturas y pagos" data-cerrar="Ocultar facturas y pagos">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                  <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                </svg>
+              </button>
+            </td>
+            <td><a class="lista" href="/ventas/<%= orden.id %>"><%= orden.numero || '—' %></a></td>
+            <td><span class="recorte"<% if (orden.titulo) { %> title="<%= orden.titulo %>"<% } %>><%= orden.titulo || '—' %></span></td>
+            <td><%= orden.fechaTexto || '—' %></td>
+            <td><%= orden.entregaTexto || '—' %></td>
+            <td><%= orden.moneda || '—' %></td>
+            <td class="num"><%= formatPrecio(orden.precio1) %></td>
+            <td class="num"><%= formatPrecio(orden.iva) %></td>
+            <td class="num"><%= formatPrecio(orden.precio2) %></td>
+            <td class="num"><%= formatPrecio(orden.total) %></td>
+          </tr>
+          <tr class="desc-row" hidden>
+            <td colspan="10">
+              <div class="cobros-orden">
+                <div>
+                  <h2>Facturas</h2>
+                  <table class="datos">
+                    <thead>
+                      <tr>
+                        <th>Nº de factura</th>
+                        <th>Fecha</th>
+                        <th class="num">Importe</th>
+                        <th class="num">IVA</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% if (!(orden.facturas || []).length) { %>
+                        <tr><td colspan="4" class="vacio">Sin facturas.</td></tr>
+                      <% } %>
+                      <% (orden.facturas || []).forEach(function (factura) { %>
+                        <tr>
+                          <td><%= factura.numero || '—' %></td>
+                          <td><%= factura.fechaTexto || '—' %></td>
+                          <td class="num"><%= formatPrecio(factura.importe) %></td>
+                          <td class="num"><%= formatPrecio(factura.iva) %></td>
+                        </tr>
+                      <% }) %>
+                    </tbody>
+                  </table>
+                </div>
+                <div>
+                  <h2>Pagos</h2>
+                  <table class="datos">
+                    <thead>
+                      <tr>
+                        <th>Nº de pago</th>
+                        <th>Método</th>
+                        <th class="num">Importe total</th>
+                        <th class="num">Importe 1</th>
+                        <th class="num">IVA</th>
+                        <th class="num">Importe 2</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <% if (!(orden.pagos || []).length) { %>
+                        <tr><td colspan="6" class="vacio">Sin pagos.</td></tr>
+                      <% } %>
+                      <% (orden.pagos || []).forEach(function (pago) { %>
+                        <tr>
+                          <td><%= pago.numero %></td>
+                          <td><%= pago.metodo || '—' %></td>
+                          <td class="num"><%= formatPrecio(pago.importe) %></td>
+                          <td class="num"><%= formatPrecio(pago.importe1) %></td>
+                          <td class="num"><%= formatPrecio(pago.iva) %></td>
+                          <td class="num"><%= formatPrecio(pago.importe2) %></td>
+                        </tr>
+                      <% }) %>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+</section>
+<script src="/js/ojo.js"></script>
+<script src="/js/ordenes.js?v=17"></script>
+<%- include('partials/footer') %>

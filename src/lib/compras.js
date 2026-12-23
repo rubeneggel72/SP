@@ -1,6 +1,7 @@
 const { sesion, ejecutar, texto, fallo, urlCompra, urlFactura, urlReporteCompra } = require('./odoo');
 const { fold, terminosSugerencia, coincideBusqueda, coincideProducto } = require('./texto');
 const { formatDia, parsePrecio, codigoMoneda } = require('./format');
+const { planPagosDe } = require('./planPagos');
 const OrdenCompra = require('../models/OrdenCompra');
 const Comprador = require('../models/Comprador');
 
@@ -709,9 +710,28 @@ async function leerOrden(id) {
   const orden = armarOrden(pedido, lineas, usuarios);
   await reflejarCompra(orden, uid);
   orden.facturasEnlace = await facturasDeOdoo(uid, pedido);
-  const local = await OrdenCompra.findOne({ odooId: id }).select('empresa').lean();
+  const local = await OrdenCompra.findOne({ odooId: id }).select('empresa planPagos via2 lineasUno').lean();
   orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
+  orden.planPagos = Array.isArray(local && local.planPagos) ? local.planPagos : [];
+  const unos = new Map(((local && local.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila]));
+  orden.lineas.forEach((linea) => {
+    if (!linea || linea.tipo) return;
+    const guardado = unos.get(Number(linea.id));
+    const uno = guardado && Number.isFinite(Number(guardado.unoPorc)) ? Number(guardado.unoPorc) : 100;
+    linea.unoPorc = Math.round(Math.min(100, Math.max(0, uno)) * 100) / 100;
+    linea.precio1 = Math.round((Number(linea.subtotal) || 0) * linea.unoPorc) / 100;
+    linea.precio2 = Math.round((Number(linea.subtotal) || 0) * (100 - linea.unoPorc)) / 100;
+  });
+  const hayPrecio2 = orden.lineas.some((linea) => linea && !linea.tipo && Math.abs(Number(linea.precio2) || 0) > 0.0001);
+  orden.via2 = Boolean(local && local.via2) || hayPrecio2;
   return orden;
+}
+
+function unoPorcDe(valor) {
+  if (valor == null || String(valor).trim() === '') return 100;
+  const n = numero(valor);
+  if (n == null || n < 0 || n > 100) return null;
+  return Math.round(n * 100) / 100;
 }
 
 async function idProveedor(uid, nombre, proveedorId) {
@@ -775,6 +795,15 @@ async function guardarOrden(id, body) {
   const orden = await leerOrden(id);
   if (!orden) throw fallo('No encontré la orden de compra.', 404);
   if (!orden.editable) throw fallo('Esta orden no se puede editar.', 400);
+  if (body.via2 != null) {
+    const unosPrevios = lista(body.unoPorc);
+    for (let i = 0; i < unosPrevios.length; i += 1) {
+      if (unoPorcDe(unosPrevios[i]) == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    }
+    if (body.nuevoUnoPorc != null && unoPorcDe(body.nuevoUnoPorc) == null) {
+      throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    }
+  }
   const valores = {
     x_studio_titulo: String(body.titulo || '').trim(),
     partner_ref: String(body.referencia || '').trim(),
@@ -823,14 +852,35 @@ async function guardarOrden(id, body) {
       await ejecutar(uid, 'purchase.order.line', 'write', [[lineaId], cambios]);
     }
   }
+  let nuevaLineaId = null;
   if (orden.puedeAgregar && String(body.nuevoProducto || '').trim()) {
     const llegada = odooDia(body.llegada) || (orden.llegadaDia ? odooDia(orden.llegadaDia) : false);
-    await agregarProducto(uid, id, valores.partner_id || orden.proveedorId, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, llegada, body.nuevoProductoId);
+    nuevaLineaId = await agregarProducto(uid, id, valores.partner_id || orden.proveedorId, body.nuevoProducto, body.nuevaCantidad, body.nuevoPrecio, llegada, body.nuevoProductoId);
   }
   await guardarCopia(id);
+  const local = { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' };
+  if (body.planPagosPresente === '1') local.planPagos = planPagosDe(body);
+  if (body.via2 != null) {
+    const ids = lista(body.lineaId);
+    const unos = lista(body.unoPorc);
+    const lineasUno = [];
+    for (let i = 0; i < ids.length; i += 1) {
+      const lineaId = Number(ids[i]);
+      if (!Number.isInteger(lineaId) || lineaId <= 0) continue;
+      const uno = unoPorcDe(unos[i]);
+      if (uno == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+      lineasUno.push({ lineaId, unoPorc: uno });
+    }
+    if (nuevaLineaId) {
+      const unoNuevo = unoPorcDe(body.nuevoUnoPorc);
+      lineasUno.push({ lineaId: Number(nuevaLineaId), unoPorc: unoNuevo == null ? 100 : unoNuevo });
+    }
+    local.lineasUno = lineasUno;
+    local.via2 = body.via2 === '1' || body.via2 === 'on' || lineasUno.some((fila) => fila.unoPorc < 99.999);
+  }
   await OrdenCompra.updateOne(
     { odooId: id },
-    { $set: { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' } }
+    { $set: local }
   );
 }
 

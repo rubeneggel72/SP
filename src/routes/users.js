@@ -2,7 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const express = require('express');
 const multer = require('multer');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const { cifrarClave, descifrarClave, claveValida } = require('../lib/claveUsuario');
 const { requireAdmin, requireUser } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
@@ -119,9 +121,11 @@ router.post('/perfil', requireUser, subirAvatarPropio, asyncRoute(async (req, re
 
 router.get('/usuarios', requireAdmin, asyncRoute(async (req, res) => {
   await pasarNumerosAUsuarios();
-  const usuarios = await User.find().sort({ createdAt: 1 }).lean();
+  const usuarios = await User.find().select('+claveVisible').sort({ createdAt: 1 }).lean();
   await Promise.all(usuarios.map(async (usuario) => {
     usuario.avatar = await fotoVisible(usuario);
+    usuario.clave = descifrarClave(usuario.claveVisible);
+    delete usuario.claveVisible;
   }));
   const avisosDeRol = await avisosPorRol();
   const navDeRol = await navPorRol();
@@ -210,6 +214,25 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
     req.session.user.avatar = user.avatar;
   }
   avisar(req, 'ok', 'Se guardó el nombre, el avatar y el WhatsApp.');
+  res.redirect('/usuarios');
+}));
+
+router.post('/usuarios/:id/clave', requireAdmin, asyncRoute(async (req, res) => {
+  const user = await User.findById(req.params.id).select('+password +claveVisible');
+  if (!user) {
+    avisar(req, 'error', 'El usuario no existe.');
+    return res.redirect('/usuarios');
+  }
+  const clave = String(req.body.clave || '');
+  const error = claveValida(clave);
+  if (error) {
+    avisar(req, 'error', error);
+    return res.redirect('/usuarios');
+  }
+  user.password = await bcrypt.hash(clave, 10);
+  user.claveVisible = cifrarClave(clave);
+  await user.save();
+  avisar(req, 'ok', 'Se guardó la contraseña.');
   res.redirect('/usuarios');
 }));
 

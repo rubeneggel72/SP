@@ -15,6 +15,8 @@ const { asegurarImagen, etiquetaTipo, etiquetaClase } = require('../lib/capturas
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
+const { cotizacionOficial } = require('../lib/dolar');
+const { generarPdfCompra } = require('../lib/pdfCompra');
 
 function idCompra(valor) {
   const id = Number(valor);
@@ -362,6 +364,20 @@ router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute
   }
 }));
 
+router.get('/compras/:id/pdf', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  try {
+    const { buffer, nombre } = await generarPdfCompra(id, req.query);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nombre}"`);
+    return res.send(buffer);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo imprimir la orden de compra.'));
+    return res.redirect(`/compras/${id}`);
+  }
+}));
+
 router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
@@ -389,12 +405,14 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
   }
   const facturasOrden = await Captura.find({ tipo: 'factura', clase: 'proveedores', ordenCargadaId: id })
     .select('razonSocial numero precio moneda createdAt').sort({ updatedAt: -1 }).lean();
+  const dolar = await cotizacionOficial();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
     seccion: desdeTercerizacion ? 'produccion' : 'compras',
     desde: desdeTercerizacion ? 'tercerizacion' : '',
     orden,
     facturasOrden,
+    dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     claseCuerpo: 'con-actividad',
   });
 }));

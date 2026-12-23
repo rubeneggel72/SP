@@ -29,6 +29,7 @@
       <div class="bienvenida-sub">
         <% if (nav.crm) { %><a href="/ventas/crm">CRM</a><% } %>
         <% if (nav.ordenesVenta) { %><a href="/ventas">Cotizaciones y órdenes</a><% } %>
+        <% if (nav.ordenesVenta || nav.ventas) { %><a href="/ventas/pendiente-entrega">Pendiente a entrega</a><% } %>
         <% if (nav.preeditor) { %><a href="/cotizaciones">Pre-Editor</a><% } %>
         <a href="/productos">Producto-Ventas</a>
         <a href="/stock/productos">Productos</a>
