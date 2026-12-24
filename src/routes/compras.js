@@ -67,13 +67,13 @@ const ORDEN = {
   total: (compra) => compra.total,
   recepcion: (compra) => compra.recepcionEtiqueta,
   facturacion: (compra) => compra.facturacionEtiqueta,
-  facturas: (compra) => compra.facturas,
+  facturas: (compra) => compra.facturasCantidad,
   cobro: (compra) => compra.cobroEtiqueta,
   destino: (compra) => compra.destino,
   of: (compra) => compra.of,
   porc: (compra) => compra.porcOrden,
 };
-const NUMERICAS = new Set(['confirmacion', 'llegada', 'total', 'porc']);
+const NUMERICAS = new Set(['confirmacion', 'llegada', 'total', 'porc', 'facturas']);
 
 function comparar(col, dir) {
   const valor = ORDEN[col] || ORDEN.numero;
@@ -419,9 +419,9 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     orden.puedeAgregar = false;
   }
   const facturasOrden = await Captura.find({ tipo: 'factura', clase: 'proveedores', ordenCargadaId: id })
-    .select('razonSocial numero precio moneda createdAt usuarioId').sort({ updatedAt: -1 }).lean();
+    .select('razonSocial numero precio moneda createdAt usuarioId subidoPorId clase tipo ordenCargadaId').sort({ updatedAt: -1 }).lean();
   facturasOrden.forEach((factura) => {
-    factura.puedeVer = puedeVerCaptura(req.session.user, factura);
+    factura.puedeVer = puedeAbrirCaptura(req.session.user, factura);
   });
   const remitosOrden = await remitosDeOrden({ id, numero: orden.numero, tipo: 'compra' });
   remitosOrden.forEach((remito) => {
@@ -430,7 +430,8 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     remito.ordenCargadaTipo = 'compra';
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
-  const puedeAsignar = puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
+  const llevaRemito = orden.estado === 'purchase' && (orden.recibeMercaderia || remitosOrden.length > 0);
+  const puedeAsignar = llevaRemito && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
   const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('proveedor') : [];
   const dolar = await cotizacionOficial();
   res.render('compra', {
@@ -441,6 +442,7 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     facturasOrden,
     remitosOrden,
     remitosLibres,
+    llevaRemito,
     puedeAsignarRemito: puedeAsignar,
     asignarAction: `/compras/${id}/remito`,
     quitarBase: `/compras/${id}/remito`,
@@ -568,9 +570,10 @@ router.post('/compras/:id/remito', requireSeccion('compras'), asyncRoute(async (
   const id = idCompra(req.params.id);
   const capturaId = idCaptura(req.body && req.body.captura);
   if (!id) return res.redirect('/compras');
-  const orden = await OrdenCompra.findOne({ odooId: id }).select('numero').lean();
+  let orden = null;
+  try { orden = await leerOrden(id); } catch (err) { orden = null; }
   const doc = capturaId ? await Captura.findById(capturaId).select('-imagen') : null;
-  if (!orden || !doc || doc.tipo !== 'remito' || doc.clase !== 'proveedor') {
+  if (!orden || orden.estado !== 'purchase' || !orden.recibeMercaderia || !doc || doc.tipo !== 'remito' || doc.clase !== 'proveedor') {
     avisar(req, 'error', 'Elegí un remito de proveedor.');
     return res.redirect(`/compras/${id}`);
   }
@@ -604,7 +607,9 @@ router.post('/compras/:id/factura/:capturaId/quitar', requireSeccion('compras'),
   }
   doc.ordenCargadaId = null;
   doc.ordenCargadaNumero = '';
+  doc.ordenCargadaTipo = '';
   doc.ordenCargaError = '';
+  doc.ordenCargaManual = true;
   await doc.save();
   avisar(req, 'ok', 'Se quitó la factura de la orden. La foto sigue en Documentos.');
   return res.redirect(`/compras/${id}`);

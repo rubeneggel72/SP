@@ -95,8 +95,15 @@ function puedeVerRemitoAsignado(user, doc) {
   return false;
 }
 
+function puedeVerFacturaAsignada(user, doc) {
+  if (!user || !doc || doc.tipo !== 'factura' || doc.clase !== 'proveedores' || !doc.ordenCargadaId) return false;
+  if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
+  const nav = require('./navVisibilidad').navDe(user);
+  return Boolean(nav.compras || nav.tercerizacion);
+}
+
 function puedeAbrirCaptura(user, doc) {
-  return puedeVerCaptura(user, doc) || puedeVerRemitoAsignado(user, doc);
+  return puedeVerCaptura(user, doc) || puedeVerRemitoAsignado(user, doc) || puedeVerFacturaAsignada(user, doc);
 }
 
 function puedeAsignarRemito(user, doc) {
@@ -106,6 +113,13 @@ function puedeAsignarRemito(user, doc) {
   if (doc.clase === 'proveedor') return Boolean(nav.compras);
   if (doc.clase === 'comun') return Boolean(nav.stock || nav.ventas || nav.ordenesVenta);
   return false;
+}
+
+function puedeAsignarFactura(user, doc) {
+  if (!user || !doc || doc.tipo !== 'factura' || doc.clase !== 'proveedores') return false;
+  if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
+  const nav = require('./navVisibilidad').navDe(user);
+  return Boolean(nav.compras);
 }
 
 function juntarVisibles(filtro, user) {
@@ -686,8 +700,53 @@ function juntarLecturas(lecturas) {
   return salida;
 }
 
+async function huellaPagina(buffer) {
+  return sharp(buffer).resize(48, 48, { fit: 'fill' }).grayscale().raw().toBuffer();
+}
+
+function paginasParecidas(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff += Math.abs(a[i] - b[i]);
+  return (diff / a.length) < 10;
+}
+
+async function paginaSinCopiaDoble(pagina) {
+  const meta = await sharp(pagina.buffer).metadata();
+  const ancho = meta.width || 0;
+  const alto = meta.height || 0;
+  if (alto < Math.round(ancho * 1.7) || alto < 80) return pagina;
+  const mitad = Math.round(alto / 2);
+  if (Math.abs(alto - (mitad * 2)) > 8) return pagina;
+  const arriba = await sharp(pagina.buffer).extract({ left: 0, top: 0, width: ancho, height: mitad }).jpeg({ quality: CALIDAD, mozjpeg: true }).toBuffer();
+  const abajo = await sharp(pagina.buffer).extract({ left: 0, top: mitad, width: ancho, height: alto - mitad }).jpeg({ quality: CALIDAD, mozjpeg: true }).toBuffer();
+  if (!paginasParecidas(await huellaPagina(arriba), await huellaPagina(abajo))) return pagina;
+  const recorte = await sharp(arriba).metadata();
+  return {
+    buffer: arriba,
+    ancho: recorte.width || ancho,
+    alto: recorte.height || mitad,
+    peso: arriba.length,
+  };
+}
+
+async function paginasUnicas(paginas) {
+  const salida = [];
+  const huellas = [];
+  for (const pagina of paginas || []) {
+    const limpia = await paginaSinCopiaDoble(pagina);
+    const huella = await huellaPagina(limpia.buffer);
+    if (huellas.some((otra) => paginasParecidas(huella, otra))) continue;
+    huellas.push(huella);
+    salida.push(limpia);
+  }
+  return salida;
+}
+
 async function apilarPaginas(paginas) {
-  if (paginas.length === 1) return paginas[0];
+  const unicas = await paginasUnicas(paginas);
+  if (unicas.length === 1) return unicas[0];
+  paginas = unicas;
   const metas = [];
   for (const pagina of paginas) metas.push(await sharp(pagina.buffer).metadata());
   const ancho = Math.max(...metas.map((meta) => meta.width || 1));
@@ -731,10 +790,11 @@ async function leerPaginasCaptura(tipo, paginas) {
     error.status = 400;
     throw error;
   }
+  const unicas = await paginasUnicas(normalizadas);
   let lectura = lecturaVacia();
   if (tipo === 'factura' || tipo === 'remito' || tipo === 'cheque') {
     const lecturas = [];
-    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer, tipo));
+    for (const pagina of unicas) lecturas.push(await leerFactura(pagina.buffer, tipo));
     lectura = juntarLecturas(lecturas);
   }
   return lectura;
@@ -760,14 +820,15 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     error.status = 400;
     throw error;
   }
+  const unicas = await paginasUnicas(normalizadas);
   let lectura = extra && extra.lectura ? extra.lectura : lecturaVacia();
   if (!(extra && extra.lectura) && (tipo === 'factura' || tipo === 'remito' || tipo === 'cheque')) {
     const lecturas = [];
-    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer, tipo));
+    for (const pagina of unicas) lecturas.push(await leerFactura(pagina.buffer, tipo));
     lectura = juntarLecturas(lecturas);
   }
   lectura = corregirLecturaEmpresa(lectura, tipo);
-  const junta = await apilarPaginas(normalizadas);
+  const junta = await apilarPaginas(unicas);
   const imagen = await guardarImagenLista(tipo, junta);
   const subio = extra && extra.subio;
   const doc = {
@@ -799,11 +860,12 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
   }
   const normalizadas = [];
   for (const pagina of lista) normalizadas.push(await normalizar(pagina));
-  const junta = await apilarPaginas(normalizadas);
+  const unicas = await paginasUnicas(normalizadas);
+  const junta = await apilarPaginas(unicas);
   const imagen = await guardarImagenLista('factura', junta);
   const nombre = asignado && (asignado.nombre || asignado.email) || '';
   const lecturas = [];
-  for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+  for (const pagina of unicas) lecturas.push(await leerFactura(pagina.buffer));
   const lectura = juntarLecturas(lecturas);
   const doc = {
     tipo: 'factura',
@@ -1339,8 +1401,54 @@ async function cargarRemitoDetectado(doc) {
   return { cargada: true, elegida: extra.elegida, tipo: extra.tipo, motivo: extra.motivo };
 }
 
+async function ordenParaFactura(numero) {
+  const codigo = codigoOrden(numero);
+  if (!codigo) return null;
+  return OrdenCompra.findOne({
+    numero: { $in: numerosOrden(codigo) },
+    estado: 'purchase',
+  }).select('odooId numero proveedor estado').lean();
+}
+
+async function guardarAsignacionFactura(doc, orden) {
+  if (!doc) return false;
+  const numero = orden ? (orden.numero || '') : '';
+  const id = orden ? (orden.odooId || null) : null;
+  await Captura.updateOne({ _id: doc._id }, {
+    $set: {
+      ordenCargadaId: id,
+      ordenCargadaNumero: numero,
+      ordenCargadaTipo: id ? 'compra' : '',
+      ordenCargaError: '',
+      ordenCargaManual: true,
+      texto: textoBusqueda({
+        tipo: doc.tipo,
+        clase: doc.clase,
+        usuario: doc.usuario,
+        razonSocial: doc.razonSocial,
+        cliente: doc.cliente,
+        cuit: doc.cuit,
+        numero: doc.numero,
+        ordenCompra: doc.ordenCompra,
+        ordenEntrega: doc.ordenEntrega,
+        ordenCargadaNumero: numero,
+        items: doc.items,
+        moneda: doc.moneda,
+      }),
+    },
+  });
+  doc.ordenCargadaId = id;
+  doc.ordenCargadaNumero = numero;
+  doc.ordenCargadaTipo = id ? 'compra' : '';
+  doc.ordenCargaManual = true;
+  return true;
+}
+
 async function cargarOrdenDetectada(doc, usuario) {
   if (!doc || doc.clase !== 'proveedores') return { cargada: false, elegida: null, motivo: '', ordenes: [] };
+  if (doc.ordenCargaManual && !doc.ordenCargadaId) {
+    return { cargada: false, elegida: null, motivo: '', ordenes: [] };
+  }
   if (doc.ordenCargadaId) {
     return {
       cargada: true,
@@ -1421,9 +1529,13 @@ module.exports = {
   etiquetaCategoria,
   puedeVerCaptura,
   puedeVerRemitoAsignado,
+  puedeVerFacturaAsignada,
   puedeAbrirCaptura,
   puedeAsignarRemito,
+  puedeAsignarFactura,
   ordenParaRemito,
+  ordenParaFactura,
+  guardarAsignacionFactura,
   asignarRemitoAOrden,
   quitarRemitoDeOrden,
   listarRemitosParaAsignar,

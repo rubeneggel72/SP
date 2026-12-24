@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, ordenParaRemito, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -97,7 +97,7 @@ router.post('/capturas/:id/borrar', requireUser, asyncRoute(async (req, res) => 
 router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
   let doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('-imagen').lean() : null;
   if (!puedeAbrirCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
-  if (doc.clase === 'proveedores' && !doc.ordenCargadaId) {
+  if (doc.clase === 'proveedores' && !doc.ordenCargadaId && !doc.ordenCargaManual) {
     const carga = await cargarOrdenDetectada(doc, req.session.user);
     if (carga.cargada) doc = await Captura.findById(doc._id).select('-imagen').lean();
   }
@@ -111,6 +111,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     doc,
     puedeEditar: puedeVerCaptura(req.session.user, doc),
     puedeAsignarRemito: puedeAsignarRemito(req.session.user, doc),
+    puedeAsignarFactura: puedeAsignarFactura(req.session.user, doc),
     usuarios,
     ordenes: extra.ordenes,
     contacto: extra.contacto,
@@ -159,6 +160,56 @@ router.post('/capturas/:id/asignar-orden', requireUser, asyncRoute(async (req, r
   }
   await asignarRemitoAOrden(doc, orden);
   avisar(req, 'ok', orden.id ? `Se asignó el remito a ${orden.numero}.` : `Se asignó el remito a ${orden.numero}. Cuando exista la orden, va a aparecer ahí.`);
+  return res.redirect(`/capturas/${id}`);
+}));
+
+router.post('/capturas/:id/asignar-factura', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const doc = id ? await Captura.findById(id) : null;
+  if (!puedeAbrirCaptura(req.session.user, doc) || !puedeAsignarFactura(req.session.user, doc)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  }
+  const numero = String(req.body && req.body.orden || '').trim();
+  if (!numero) {
+    await guardarAsignacionFactura(doc, null);
+    avisar(req, 'ok', 'Se quitó la factura de la orden. La foto sigue en Documentos.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  const orden = await ordenParaFactura(numero);
+  if (!orden) {
+    avisar(req, 'error', 'No encontré esa orden de compra confirmada. Escribila como P01401.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  if (Number(doc.ordenCargadaId) === Number(orden.odooId)) {
+    avisar(req, 'ok', `Esta factura ya está en ${orden.numero}.`);
+    return res.redirect(`/capturas/${id}`);
+  }
+  const yaEstaba = Boolean(doc.ordenCargadaId);
+  if (!yaEstaba) {
+    try {
+      const bytes = await asegurarImagen(doc);
+      if (!bytes) {
+        const error = new Error('No está la foto de la factura.');
+        error.status = 400;
+        throw error;
+      }
+      await subirFactura(orden.odooId, {
+        buffer: bytes,
+        originalname: `factura-${doc.numero || 'foto'}.jpg`,
+        mimetype: 'image/jpeg',
+      });
+      olvidarCompras();
+    } catch (err) {
+      avisar(req, 'error', err && err.status ? String(err.message).slice(0, 400) : 'No se pudo cargar la factura en la orden.');
+      return res.redirect(`/capturas/${id}`);
+    }
+  }
+  const anterior = doc.ordenCargadaNumero || '';
+  await guardarAsignacionFactura(doc, orden);
+  olvidarCompras();
+  avisar(req, 'ok', yaEstaba
+    ? `Se pasó la factura de ${anterior || 'la orden anterior'} a ${orden.numero}.`
+    : `Se cargó la factura en ${orden.numero}.`);
   return res.redirect(`/capturas/${id}`);
 }));
 

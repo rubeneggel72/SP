@@ -4,6 +4,7 @@ const { formatDia, parsePrecio, codigoMoneda } = require('./format');
 const { planPagosDe } = require('./planPagos');
 const OrdenCompra = require('../models/OrdenCompra');
 const Comprador = require('../models/Comprador');
+const Captura = require('../models/Captura');
 
 const avatares = new Map();
 
@@ -21,6 +22,7 @@ const CAMPOS = [
   'locked',
   'is_shipped',
   'invoice_status',
+  'invoice_count',
   'receipt_status',
   'x_studio_titulo',
   'x_studio_con_precios_1',
@@ -141,6 +143,7 @@ function armarCompra(pedido) {
     facturacionEtiqueta: factura.etiqueta,
     facturacionClase: factura.clase,
     facturas: texto(pedido.x_studio_facturas),
+    facturasCantidad: Number(pedido.invoice_count) || 0,
     cobroEtiqueta: cobro.etiqueta,
     cobroClase: cobro.clase,
     destino: unir(bloques.map((bloque) => bloque.destino)),
@@ -293,6 +296,7 @@ function compraLocal(doc) {
     facturacionEtiqueta: doc.facturacionEtiqueta || '',
     facturacionClase: doc.facturacionClase || '',
     facturas: doc.facturas || '',
+    facturasCantidad: Number(doc.facturasCantidad) || 0,
     cobroEtiqueta: doc.cobroEtiqueta || '',
     cobroClase: doc.cobroClase || '',
     destino: doc.destino || '',
@@ -303,9 +307,29 @@ function compraLocal(doc) {
   };
 }
 
+function cantidadStudio(textoFacturas) {
+  return String(textoFacturas || '').split(/[,;\n·]+/).map((n) => n.trim()).filter(Boolean).length;
+}
+
 async function leerCompras() {
   const filas = await OrdenCompra.find({ estado: { $ne: 'cancel' } }).select('-lineas').lean();
-  return filas.map(compraLocal);
+  const compras = filas.map(compraLocal);
+  const ids = compras.map((compra) => compra.id).filter(Boolean);
+  const asignadas = ids.length
+    ? await Captura.aggregate([
+      { $match: { tipo: 'factura', clase: 'proveedores', ordenCargadaId: { $in: ids } } },
+      { $group: { _id: '$ordenCargadaId', cantidad: { $sum: 1 } } },
+    ])
+    : [];
+  const porOrden = new Map(asignadas.map((fila) => [Number(fila._id), Number(fila.cantidad) || 0]));
+  compras.forEach((compra) => {
+    compra.facturasCantidad = Math.max(
+      Number(compra.facturasCantidad) || 0,
+      porOrden.get(Number(compra.id)) || 0,
+      cantidadStudio(compra.facturas)
+    );
+  });
+  return compras;
 }
 
 function documentoCompra(compra, lineas) {
@@ -337,6 +361,7 @@ function documentoCompra(compra, lineas) {
     facturacionEtiqueta: compra.facturacionEtiqueta || '',
     facturacionClase: compra.facturacionClase || '',
     facturas: compra.facturas || '',
+    facturasCantidad: Number(compra.facturasCantidad) || 0,
     cobroEtiqueta: compra.cobroEtiqueta || '',
     cobroClase: compra.cobroClase || '',
     destino: compra.destino || '',
@@ -371,6 +396,7 @@ function firmaCompra(doc) {
     doc.total,
     doc.moneda,
     doc.facturas,
+    doc.facturasCantidad,
     doc.destino,
     doc.of,
     doc.porc,
@@ -626,6 +652,7 @@ function armarOrden(pedido, lineas, compradores) {
     compradores,
     pdf: urlReporteCompra(pedido.id, estado),
     puedeRecibir: estado === 'purchase' && !pedido.is_shipped && Number(pedido.incoming_picking_count) > 0,
+    recibeMercaderia: Boolean(pedido.receipt_status) || Number(pedido.incoming_picking_count) > 0 || Boolean(pedido.is_shipped),
     puedeFactura: estado === 'purchase',
     puedeEnviar: estado === 'draft' || estado === 'sent' || estado === 'purchase',
     puedeConfirmar: estado === 'draft' || estado === 'sent',

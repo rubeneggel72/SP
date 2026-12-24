@@ -31,6 +31,7 @@ const ordenCompraSchema = new mongoose.Schema(
     facturacionEtiqueta: { type: String, default: '' },
     facturacionClase: { type: String, default: '' },
     facturas: { type: String, default: '' },
+    facturasCantidad: { type: Number, default: 0 },
     cobroEtiqueta: { type: String, default: '' },
     cobroClase: { type: String, default: '' },
     destino: { type: String, default: '' },

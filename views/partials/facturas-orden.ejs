@@ -1,0 +1,25 @@
+<h2 class="antes-panel">Facturas</h2>
+<section class="panel remitos-orden">
+  <% (facturasOdoo || []).forEach(function (factura) { %>
+    <article class="remito-orden">
+      <a href="<%= factura.url %>" target="_blank" rel="noopener noreferrer"><%= factura.numero || 'Factura' %></a>
+    </article>
+  <% }) %>
+  <% (facturasOrden || []).forEach(function (factura) { %>
+    <article class="remito-orden">
+      <% if (factura.puedeVer) { %>
+        <a class="remito-orden-foto" href="/capturas/<%= factura._id %>">
+          <img src="/capturas/<%= factura._id %>/archivo" alt="Factura <%= factura.numero || '' %>">
+        </a>
+        <a href="/capturas/<%= factura._id %>"><%= factura.razonSocial || 'Factura' %><%= factura.numero ? ' · ' + factura.numero : '' %><%= factura.precio != null ? ' · ' + formatPrecio(factura.precio) : '' %></a>
+      <% } else { %>
+        <span><%= factura.razonSocial || 'Factura' %><%= factura.numero ? ' · ' + factura.numero : '' %></span>
+      <% } %>
+      <% if (orden.puedeFactura) { %>
+        <form method="post" action="/compras/<%= orden.id %>/factura/<%= factura._id %>/quitar" onsubmit="return confirm('¿Quitar esta factura de la orden? La foto sigue en Documentos.')">
+          <button class="boton borrar" type="submit">Eliminar</button>
+        </form>
+      <% } %>
+    </article>
+  <% }) %>
+</section>

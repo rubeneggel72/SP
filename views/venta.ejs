@@ -616,7 +616,7 @@
     <button class="primario" type="submit">Guardar</button>
   <% } %>
 </form>
-<% if (orden.estado === 'sale') { %>
+<% if (typeof llevaRemito !== 'undefined' && llevaRemito) { %>
   <%- include('partials/remitos-orden', { remitosOrden, remitosLibres, puedeAsignarRemito, asignarAction, quitarBase }) %>
 <% } %>
 <% if (orden.estado === 'sale' && nav.ingenieria && !orden.proyectoId) { %>

@@ -990,10 +990,10 @@ router.post('/ventas/:id/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVent
 router.post('/ventas/:id/remito', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'stock']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   const volver = id ? `/ventas/${id}` : '/ventas';
-  const orden = id ? await OrdenVenta.findOne({ odooId: id }).select('odooId numero estado').lean() : null;
+  const orden = id ? await OrdenVenta.findOne({ odooId: id }).select('odooId numero estado entregaEtiqueta').lean() : null;
   const capturaId = /^[a-f0-9]{24}$/i.test(String(req.body && req.body.captura || '')) ? String(req.body.captura) : '';
   const doc = capturaId ? await Captura.findById(capturaId).select('-imagen') : null;
-  if (!orden || orden.estado !== 'sale' || !doc || doc.tipo !== 'remito' || doc.clase !== 'comun') {
+  if (!orden || orden.estado !== 'sale' || !orden.entregaEtiqueta || !doc || doc.tipo !== 'remito' || doc.clase !== 'comun') {
     avisar(req, 'error', 'Elegí un remito común.');
     return res.redirect(volver);
   }
@@ -1309,7 +1309,8 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
   remitosOrden.forEach((remito) => {
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
-  const puedeAsignar = orden.estado === 'sale' && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
+  const llevaRemito = orden.estado === 'sale' && (Boolean(orden.entregaEtiqueta) || remitosOrden.length > 0);
+  const puedeAsignar = llevaRemito && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
   const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('comun') : [];
   res.render('venta', {
     title: orden.numero || 'Venta',
@@ -1317,6 +1318,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     orden,
     remitosOrden,
     remitosLibres,
+    llevaRemito,
     puedeAsignarRemito: puedeAsignar,
     asignarAction: `/ventas/${id}/remito`,
     quitarBase: `/ventas/${id}/remito`,

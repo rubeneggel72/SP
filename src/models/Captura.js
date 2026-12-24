@@ -36,6 +36,7 @@ const capturaSchema = new mongoose.Schema(
     ordenCargadaNumero: { type: String, default: '' },
     ordenCargadaTipo: { type: String, default: '' },
     ordenCargaError: { type: String, default: '' },
+    ordenCargaManual: { type: Boolean, default: false },
     texto: { type: String, default: '' },
     imagen: { type: Buffer, default: null },
   },

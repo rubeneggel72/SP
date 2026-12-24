@@ -68,7 +68,7 @@
           </tr>
         <% } %>
         <% compras.forEach(function (compra, i) { %>
-          <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturas %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
+          <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturasCantidad || '' %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
             <td class="logo-col">
               <% const empresa = compra.empresa === 'ec2' ? 'ec2' : 'ec'; %>
               <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'ECU' : 'EC' %>">
@@ -105,7 +105,7 @@
                 <span class="estado-prod <%= compra.facturacionClase %>"><%= compra.facturacionEtiqueta %></span>
               <% } else { %>—<% } %>
             </td>
-            <td><span class="recorte"<% if (compra.facturas) { %> title="<%= compra.facturas %>"<% } %>><%= compra.facturas || '—' %></span></td>
+            <td class="num"><span<% if (compra.facturas) { %> title="<%= compra.facturas %>"<% } %>><%= compra.facturasCantidad ? compra.facturasCantidad : '—' %></span></td>
             <td>
               <% if (compra.cobroEtiqueta) { %>
                 <span class="estado-prod <%= compra.cobroClase %>"><%= compra.cobroEtiqueta %></span>
