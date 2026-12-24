@@ -43,6 +43,21 @@ function esNo(texto) {
   return /^(no|incorrecto|mal)[.!]?$/i.test(String(texto || '').trim());
 }
 
+function pareceConsulta(texto) {
+  const limpio = limpioDe(texto);
+  if (!limpio) return false;
+  if (limpio.split(' ').length >= 5) return true;
+  return /\b(hola|orden|ordenes|corte|cortes|stock|dato|datos|consulta|consultar|busca|buscar|pasame|pasa|podes|quiero|necesito|cual|como|donde)\b/.test(limpio);
+}
+
+function sigueAdelanto(pendiente, texto) {
+  if (!pendiente || pendiente.tipo !== 'adelanto') return false;
+  if (esCancelar(texto) || limpioDe(texto) === 'volver' || limpioDe(texto) === 'volve' || limpioDe(texto) === 'atras') return true;
+  if (pareceConsulta(texto)) return false;
+  if (pendiente.paso === 'confirmar') return esSi(texto) || esNo(texto);
+  return Boolean(montoDeTexto(texto) || nombreDeTexto(texto));
+}
+
 function esReciboAdelanto(texto) {
   const limpio = limpioDe(texto);
   return limpio === '4' || /\badelanto\b/.test(limpio) || /\brecibo\b/.test(limpio);
@@ -268,5 +283,6 @@ module.exports = {
   esImagen,
   recibirAdelanto,
   seguirAdelanto,
+  sigueAdelanto,
   limpiarAdelanto,
 };

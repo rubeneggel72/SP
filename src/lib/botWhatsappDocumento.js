@@ -149,6 +149,33 @@ function esVolver(texto) {
   return limpio === 'volver' || limpio === 'volve' || limpio === 'atras';
 }
 
+function pareceConsulta(texto) {
+  const limpio = limpioDe(texto);
+  if (!limpio) return false;
+  if (limpio.split(' ').length >= 5) return true;
+  return /\b(hola|orden|ordenes|corte|cortes|stock|dato|datos|consulta|consultar|busca|buscar|pasame|pasa|podes|quiero|necesito|cual|como|donde)\b/.test(limpio);
+}
+
+function sigueEscaneo(pendiente, texto) {
+  if (!pendiente || pendiente.tipo !== 'documento') return false;
+  if (esCancelar(texto) || esVolver(texto)) return true;
+  if (pareceConsulta(texto)) return false;
+  const limpio = limpioDe(texto);
+  if (!limpio) return false;
+  if (pendiente.paso === 'confirmar') {
+    if (esSi(texto)) return true;
+    return limpio.split(' ').length <= 4;
+  }
+  if (pendiente.paso === 'listo') return Boolean(pendiente.archivo) && limpio.split(' ').length <= 3;
+  if (pendiente.paso === 'clase') {
+    if (pendiente.tipoDoc === 'factura') {
+      return /^(1|2|3|servicios?|proveedores?|gastos?)$/.test(limpio);
+    }
+    return /^(1|2|de proveedor|proveedor|comun)$/.test(limpio);
+  }
+  return /^(1|2|3|4|5|6|factura|remito|cheque|viaticos?|recupero( iva)?|recibo( de adelanto)?|adelanto)$/.test(limpio);
+}
+
 function esSi(texto) {
   const limpio = String(texto || '').trim().replace(/\s+/g, ' ');
   return /^(s[ií]|confirmo|confirmar|dale|ok|de acuerdo)[.!]?$/i.test(limpio);
@@ -441,6 +468,7 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
 module.exports = {
   esPdf,
   esVolver,
+  sigueEscaneo,
   preguntaTipo,
   preguntaClase,
   leerTipo,

@@ -6,6 +6,7 @@ const { bajarMedia, bajarDocumento, bajarImagen, enviarTexto, enviarAudio } = re
 const {
   recibirAdelanto,
   seguirAdelanto,
+  sigueAdelanto,
 } = require('./botWhatsappAdelanto');
 const {
   preguntaTipo,
@@ -16,6 +17,7 @@ const {
   recibirArchivo,
   empezarEscaneo,
   seguirDocumento,
+  sigueEscaneo,
 } = require('./botWhatsappDocumento');
 const { transcribir, hablar, responder } = require('./botWhatsappGrok');
 
@@ -87,6 +89,7 @@ function pedidoAprende(texto) {
 
 function pideEscanear(texto) {
   const limpio = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/\bno\b/.test(limpio) && /\b(escane\w*|scane\w*|scanneo|scanner|scan)\b/.test(limpio)) return false;
   return /\b(escane\w*|scane\w*|scanneo|scanner|scan)\b/.test(limpio);
 }
 
@@ -295,7 +298,7 @@ async function atenderMensaje(mensaje) {
   }
 
   const charlaDoc = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
-  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'adelanto') {
+  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'adelanto' && sigueAdelanto(charlaDoc.pendiente, contenido.texto)) {
     if (esVolver(contenido.texto)) {
       const pendienteDoc = {
         tipo: 'documento',
@@ -333,7 +336,7 @@ async function atenderMensaje(mensaje) {
     await registrar(registrado, mensaje, 'enviado', respuestaDoc, 0);
     return;
   }
-  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'documento') {
+  if (charlaDoc && charlaDoc.pendiente && charlaDoc.pendiente.tipo === 'documento' && (eligeAdelanto(charlaDoc.pendiente, contenido.texto) || sigueEscaneo(charlaDoc.pendiente, contenido.texto))) {
     if (eligeAdelanto(charlaDoc.pendiente, contenido.texto)) {
       let respuestaDoc;
       try {
