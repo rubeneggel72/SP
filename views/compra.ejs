@@ -293,7 +293,7 @@
     <button class="primario" type="submit">Guardar</button>
   <% } %>
 </form>
-<%- include('partials/remitos-orden', { remitosOrden }) %>
+<%- include('partials/remitos-orden', { remitosOrden, remitosLibres, puedeAsignarRemito, asignarAction, quitarBase }) %>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
 <aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos">

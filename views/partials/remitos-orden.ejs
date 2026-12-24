@@ -13,6 +13,24 @@
       <% } else { %>
         <span><%= remito.razonSocial || remito.cliente || 'Remito' %><%= remito.numero ? ' · ' + remito.numero : '' %></span>
       <% } %>
+      <% if (typeof puedeAsignarRemito !== 'undefined' && puedeAsignarRemito && typeof quitarBase !== 'undefined' && quitarBase) { %>
+        <form method="post" action="<%= quitarBase %>/<%= remito._id %>/quitar" onsubmit="return confirm('¿Quitar este remito de la orden?')">
+          <button class="boton" type="submit">Quitar</button>
+        </form>
+      <% } %>
     </article>
   <% }) %>
+  <% if (typeof puedeAsignarRemito !== 'undefined' && puedeAsignarRemito && typeof asignarAction !== 'undefined' && asignarAction) { %>
+    <form class="asignar-remito" method="post" action="<%= asignarAction %>">
+      <label>Asignar remito
+        <select name="captura" required>
+          <option value="">Elegí un remito</option>
+          <% (remitosLibres || []).forEach(function (remito) { %>
+            <option value="<%= remito._id %>"><%= remito.razonSocial || remito.cliente || 'Remito' %><%= remito.numero ? ' · ' + remito.numero : '' %><%= remito.ordenCargadaNumero ? ' · ahora en ' + remito.ordenCargadaNumero : '' %></option>
+          <% }) %>
+        </select>
+      </label>
+      <button class="boton" type="submit">Asignar</button>
+    </form>
+  <% } %>
 </section>

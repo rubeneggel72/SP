@@ -617,7 +617,7 @@
   <% } %>
 </form>
 <% if (orden.estado === 'sale') { %>
-  <%- include('partials/remitos-orden', { remitosOrden }) %>
+  <%- include('partials/remitos-orden', { remitosOrden, remitosLibres, puedeAsignarRemito, asignarAction, quitarBase }) %>
 <% } %>
 <% if (orden.estado === 'sale' && nav.ingenieria && !orden.proyectoId) { %>
 <form id="form-proyecto" method="post" action="/ventas/<%= orden.id %>/proyecto">

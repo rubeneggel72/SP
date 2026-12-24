@@ -16,7 +16,7 @@ const { filasEntrega, conExistencia, entregarExpedicion, devolverExpedicion, ano
 const Expedicion = require('../models/Expedicion');
 const Remito = require('../models/Remito');
 const Captura = require('../models/Captura');
-const { puedeAbrirCaptura } = require('../lib/capturas');
+const { puedeAbrirCaptura, puedeAsignarRemito, listarRemitosParaAsignar, asignarRemitoAOrden, quitarRemitoDeOrden, remitosDeOrden } = require('../lib/capturas');
 const { generarPdfRemito } = require('../lib/pdfRemito');
 
 const SECCIONES = [
@@ -481,23 +481,55 @@ router.get('/expedicion/:id', requireSeccion('stock'), asyncRoute(async (req, re
     ? await Expedicion.findOne({ ventaId }).lean()
     : null;
   if (!fila) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa orden de entrega no existe.' });
-  const remitosOrden = await Captura.find({ tipo: 'remito', clase: 'comun', ordenCargadaId: fila.ventaId })
-    .select('razonSocial cliente numero createdAt usuarioId subidoPorId clase')
-    .sort({ updatedAt: -1 })
-    .lean();
+  const remitosOrden = await remitosDeOrden({ id: fila.ventaId, numero: fila.numero, tipo: 'entrega' });
   remitosOrden.forEach((remito) => {
     remito.tipo = 'remito';
     remito.ordenCargadaId = fila.ventaId;
     remito.ordenCargadaTipo = 'entrega';
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
+  const puedeAsignar = puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
+  const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('comun') : [];
   return res.render('expedicion-detalle', {
     title: fila.numero || 'Órdenes de entrega',
     seccion: 'expedicion',
     fila,
     productos: await conExistencia(await filasEntrega(fila)),
     remitosOrden,
+    remitosLibres,
+    puedeAsignarRemito: puedeAsignar,
+    asignarAction: `/expedicion/${fila.ventaId}/remito`,
+    quitarBase: `/expedicion/${fila.ventaId}/remito`,
   });
+}));
+
+router.post('/expedicion/:id/remito', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.id);
+  const volver = Number.isInteger(ventaId) && ventaId > 0 ? `/expedicion/${ventaId}` : '/expedicion';
+  const fila = Number.isInteger(ventaId) && ventaId > 0 ? await Expedicion.findOne({ ventaId }).select('ventaId numero').lean() : null;
+  const capturaId = /^[a-f0-9]{24}$/i.test(String(req.body && req.body.captura || '')) ? String(req.body.captura) : '';
+  const doc = capturaId ? await Captura.findById(capturaId).select('-imagen') : null;
+  if (!fila || !doc || doc.tipo !== 'remito' || doc.clase !== 'comun') {
+    avisar(req, 'error', 'Elegí un remito común.');
+    return res.redirect(volver);
+  }
+  await asignarRemitoAOrden(doc, { id: fila.ventaId, numero: fila.numero || '', tipo: 'entrega' });
+  avisar(req, 'ok', 'Se asignó el remito a la orden.');
+  return res.redirect(volver);
+}));
+
+router.post('/expedicion/:id/remito/:capturaId/quitar', requireSeccion('stock'), asyncRoute(async (req, res) => {
+  const ventaId = Number(req.params.id);
+  const volver = Number.isInteger(ventaId) && ventaId > 0 ? `/expedicion/${ventaId}` : '/expedicion';
+  const capturaId = /^[a-f0-9]{24}$/i.test(String(req.params.capturaId || '')) ? String(req.params.capturaId) : '';
+  const doc = capturaId ? await Captura.findById(capturaId).select('ordenCargadaId clase tipo') : null;
+  if (!doc || doc.tipo !== 'remito' || doc.clase !== 'comun' || Number(doc.ordenCargadaId) !== ventaId) {
+    avisar(req, 'error', 'Ese remito no está en esta orden.');
+    return res.redirect(volver);
+  }
+  await quitarRemitoDeOrden(doc);
+  avisar(req, 'ok', 'Se quitó el remito de la orden.');
+  return res.redirect(volver);
 }));
 
 router.post('/expedicion/:id/entregar', requireSeccion('stock'), asyncRoute(async (req, res) => {

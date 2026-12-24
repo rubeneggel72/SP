@@ -7,6 +7,7 @@ const OrdenCompra = require('../models/OrdenCompra');
 const Expedicion = require('../models/Expedicion');
 const OrdenEntrega = require('../models/OrdenEntrega');
 const Remito = require('../models/Remito');
+const OrdenVenta = require('../models/OrdenVenta');
 const { subirFactura, olvidarCompras } = require('./compras');
 const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
@@ -96,6 +97,15 @@ function puedeVerRemitoAsignado(user, doc) {
 
 function puedeAbrirCaptura(user, doc) {
   return puedeVerCaptura(user, doc) || puedeVerRemitoAsignado(user, doc);
+}
+
+function puedeAsignarRemito(user, doc) {
+  if (!user || !doc || doc.tipo !== 'remito') return false;
+  if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
+  const nav = require('./navVisibilidad').navDe(user);
+  if (doc.clase === 'proveedor') return Boolean(nav.compras);
+  if (doc.clase === 'comun') return Boolean(nav.stock || nav.ventas || nav.ordenesVenta);
+  return false;
 }
 
 function juntarVisibles(filtro, user) {
@@ -258,12 +268,21 @@ function codigoEntrega(valor) {
   const texto = String(valor || '').toUpperCase();
   const compacto = texto.replace(/\s+/g, '');
   const venta = compacto.match(/S\d{4,6}/);
-  if (venta) return venta[0];
+  if (venta) return `S${venta[0].slice(1).padStart(5, '0')}`;
   const entrega = compacto.match(/\bE\d{4,6}\b/) || compacto.match(/E\d{5}/);
   if (entrega) return `E${String(entrega[0]).slice(1).padStart(5, '0')}`;
   const dicha = texto.match(/(?:ORDEN\s*DE\s*ENTREGA|ORDEN\s*DE\s*VENTA|O\.?\s*E\.?)\s*[:#-]?\s*([SE]?\d{4,6})\b/);
   if (dicha) return codigoEntrega(dicha[1]);
   return '';
+}
+
+function ordenVentaLeida(leido) {
+  if (!leido || typeof leido !== 'object') return codigoEntrega(leido);
+  return codigoEntrega(leido.ordenEntrega || leido.orden_entrega)
+    || codigoEntrega(leido.ordenVenta || leido.orden_venta)
+    || codigoEntrega(leido.orden)
+    || codigoEntrega(leido.ordenCompra || leido.orden_compra)
+    || codigoEntrega(JSON.stringify(leido));
 }
 
 function numerosOrden(codigo) {
@@ -459,7 +478,7 @@ function promptLectura(tipo) {
       'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
       'numero es el número de remito completo, con punto de venta y ceros si figuran.',
       'ordenCompra es el número de orden de compra si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número de compra, devolvé ese número. Si no está, vacío. No uses el número del remito.',
-      'ordenEntrega es el número de orden de entrega o de venta si está impreso, como S00811, E00012 u Orden de entrega. Si no está, vacío. No uses el número del remito ni el de la orden de compra.',
+      'ordenEntrega es la orden anotada en el remito. El formato es siempre S y 5 dígitos, por ejemplo S00802. Buscala en todo el remito, aunque diga orden, pedido o referencia. Devolvé exactamente S00802. Si no está, vacío. No uses el número del remito.',
       'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario si figura. Si no se leen, una lista vacía.',
       'precio es el total si está impreso, número con punto decimal y sin separador de miles. Si el remito no trae total, null.',
       'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
@@ -576,7 +595,7 @@ async function leerFactura(buffer, tipo) {
       cuit: cuitDe(leido.cuit),
       numero: String(leido.numero || leido.numeroFactura || leido.numeroCheque || leido.numeroRemito || '').replace(/\s+/g, ' ').trim().slice(0, 40),
       ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
-      ordenEntrega: clase === 'remito' ? (codigoEntrega(leido.ordenEntrega || leido.orden_entrega) || codigoEntrega(leido.ordenCompra || leido.orden_compra)) : '',
+      ordenEntrega: clase === 'remito' ? ordenVentaLeida(leido) : '',
       items: clase === 'cheque' ? [] : itemsDe(leido.items),
       precio: precioDe(leido.precio != null ? leido.precio : leido.importe),
       iva: clase === 'factura' ? precioDe(leido.iva) : null,
@@ -1089,7 +1108,10 @@ async function expedicionPorNumero(codigo) {
   if (!clave) return null;
   if (clave.startsWith('S')) {
     const filas = await Expedicion.find({ numero: clave }).select('ventaId numero cliente productos').limit(3).lean();
-    return filas.length === 1 ? filas[0] : null;
+    if (filas.length === 1) return filas[0];
+    const venta = await OrdenVenta.findOne({ numero: clave, estado: 'sale' }).select('odooId numero cliente').lean();
+    if (!venta) return null;
+    return { ventaId: venta.odooId, numero: venta.numero, cliente: venta.cliente || '', productos: [] };
   }
   if (clave.startsWith('E')) {
     const entrega = await OrdenEntrega.findOne({ numero: clave }).select('ventaId ventaNumero').lean();
@@ -1150,6 +1172,23 @@ async function ubicarEntrega(captura) {
 
 async function ubicarRemito(doc) {
   if (!doc || doc.tipo !== 'remito') return { elegida: null, tipo: '', motivo: '' };
+  const plano = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+  const numeroS = codigoEntrega(plano.ordenEntrega) || codigoEntrega(plano.ordenCompra) || codigoEntrega(plano.numero);
+  if (numeroS) {
+    const porNumero = await expedicionPorNumero(numeroS);
+    if (porNumero) {
+      return {
+        elegida: { odooId: porNumero.ventaId, numero: porNumero.numero, cliente: porNumero.cliente || '' },
+        tipo: 'entrega',
+        motivo: `El remito trae ${porNumero.numero}.`,
+      };
+    }
+    return {
+      elegida: { odooId: null, numero: numeroS, cliente: '' },
+      tipo: 'entrega',
+      motivo: `El remito queda asignado a ${numeroS}.`,
+    };
+  }
   if (doc.clase === 'proveedor') {
     const plano = typeof doc.toObject === 'function' ? doc.toObject() : doc;
     const extra = await sugerencias({ ...plano, tipo: 'factura', clase: 'proveedores' });
@@ -1166,9 +1205,93 @@ async function ubicarRemito(doc) {
   return { elegida: null, tipo: '', motivo: '' };
 }
 
+async function ordenParaRemito(doc, numero) {
+  const texto = String(numero || '').trim();
+  if (!doc || doc.tipo !== 'remito' || !texto) return null;
+  const numeroS = codigoEntrega(texto);
+  if (numeroS) {
+    const fila = await expedicionPorNumero(numeroS);
+    return { id: fila ? fila.ventaId : null, numero: (fila && fila.numero) || numeroS, tipo: 'entrega' };
+  }
+  if (doc.clase === 'proveedor') {
+    const codigo = codigoOrden(texto);
+    const clave = codigo || texto.toUpperCase();
+    const nombres = codigo ? numerosOrden(codigo) : [clave];
+    const orden = await OrdenCompra.findOne({
+      numero: { $in: nombres },
+      estado: { $ne: 'cancel' },
+    }).select('odooId numero').lean();
+    return { id: orden ? orden.odooId : null, numero: (orden && orden.numero) || clave, tipo: 'compra' };
+  }
+  if (doc.clase === 'comun') {
+    const clave = codigoEntrega(texto) || texto.toUpperCase();
+    const fila = await Expedicion.findOne({ numero: clave }).select('ventaId numero').lean();
+    return { id: fila ? fila.ventaId : null, numero: (fila && fila.numero) || clave, tipo: 'entrega' };
+  }
+  return null;
+}
+
+async function asignarRemitoAOrden(doc, orden) {
+  if (!doc || !orden || !orden.numero) return false;
+  await Captura.updateOne({ _id: doc._id }, {
+    $set: {
+      ordenCargadaId: orden.id || null,
+      ordenCargadaNumero: orden.numero || '',
+      ordenCargadaTipo: orden.tipo || '',
+      ordenCargaError: '',
+    },
+  });
+  return true;
+}
+
+async function quitarRemitoDeOrden(doc) {
+  if (!doc) return false;
+  await Captura.updateOne({ _id: doc._id }, {
+    $set: {
+      ordenCargadaId: null,
+      ordenCargadaNumero: '',
+      ordenCargadaTipo: '',
+      ordenCargaError: '',
+    },
+  });
+  return true;
+}
+
+async function remitosDeOrden({ id, numero, tipo }) {
+  const nro = String(numero || '').trim().toUpperCase();
+  const ordenId = Number(id) || null;
+  if (nro && ordenId) {
+    await Captura.updateMany(
+      {
+        tipo: 'remito',
+        ordenCargadaNumero: nro,
+        $or: [{ ordenCargadaId: null }, { ordenCargadaId: 0 }],
+      },
+      { $set: { ordenCargadaId: ordenId, ordenCargadaTipo: tipo || '' } }
+    );
+  }
+  const filtro = { tipo: 'remito', $or: [] };
+  if (ordenId) filtro.$or.push({ ordenCargadaId: ordenId });
+  if (nro) filtro.$or.push({ ordenCargadaNumero: nro });
+  if (!filtro.$or.length) return [];
+  return Captura.find(filtro)
+    .select('razonSocial cliente numero createdAt usuarioId subidoPorId clase tipo ordenCargadaId ordenCargadaTipo ordenCargadaNumero')
+    .sort({ updatedAt: -1 })
+    .lean();
+}
+
+async function listarRemitosParaAsignar(clase) {
+  if (clase !== 'proveedor' && clase !== 'comun') return [];
+  return Captura.find({ tipo: 'remito', clase })
+    .select('razonSocial cliente numero ordenCargadaNumero createdAt')
+    .sort({ createdAt: -1 })
+    .limit(60)
+    .lean();
+}
+
 async function cargarRemitoDetectado(doc) {
   if (!doc || doc.tipo !== 'remito') return { cargada: false, elegida: null, tipo: '', motivo: '' };
-  if (doc.ordenCargadaId) {
+  if (doc.ordenCargadaId || doc.ordenCargadaNumero) {
     return {
       cargada: true,
       elegida: { odooId: doc.ordenCargadaId, numero: doc.ordenCargadaNumero },
@@ -1180,13 +1303,13 @@ async function cargarRemitoDetectado(doc) {
   if (!extra.elegida) return { cargada: false, elegida: null, tipo: extra.tipo, motivo: extra.motivo };
   await Captura.updateOne({ _id: doc._id }, {
     $set: {
-      ordenCargadaId: extra.elegida.odooId,
+      ordenCargadaId: extra.elegida.odooId || null,
       ordenCargadaNumero: extra.elegida.numero || '',
       ordenCargadaTipo: extra.tipo,
       ordenCargaError: '',
     },
   });
-  doc.ordenCargadaId = extra.elegida.odooId;
+  doc.ordenCargadaId = extra.elegida.odooId || null;
   doc.ordenCargadaNumero = extra.elegida.numero || '';
   doc.ordenCargadaTipo = extra.tipo;
   return { cargada: true, elegida: extra.elegida, tipo: extra.tipo, motivo: extra.motivo };
@@ -1275,6 +1398,12 @@ module.exports = {
   puedeVerCaptura,
   puedeVerRemitoAsignado,
   puedeAbrirCaptura,
+  puedeAsignarRemito,
+  ordenParaRemito,
+  asignarRemitoAOrden,
+  quitarRemitoDeOrden,
+  listarRemitosParaAsignar,
+  remitosDeOrden,
   juntarVisibles,
   rutaDe,
   normalizar,

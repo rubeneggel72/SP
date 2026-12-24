@@ -940,6 +940,14 @@ dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
   border: 1px solid var(--borde-tabla);
   background: #fff;
 }
+.asignar-remito {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+}
+.asignar-remito label { min-width: min(320px, 100%); }
 .compra-lineas { margin: 16px 0; }
 .tabla-wrap.compra-lineas { overflow: visible; max-width: 100%; }
 .compra-lineas input,

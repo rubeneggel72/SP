@@ -47,8 +47,8 @@
     <% if (doc.clase === 'proveedores' || doc.clase === 'proveedor') { %>
       <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
     <% } %>
-    <% if (doc.tipo === 'remito' && doc.clase === 'comun') { %>
-      <label>Orden de entrega<input type="text" value="<%= doc.ordenEntrega || '—' %>" readonly></label>
+    <% if (doc.tipo === 'remito') { %>
+      <label>Orden<input type="text" value="<%= doc.ordenEntrega || doc.ordenCargadaNumero || '—' %>" readonly></label>
     <% } %>
     <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
     <% if (doc.tipo === 'factura') { %>
@@ -77,10 +77,26 @@
   <% if (contacto) { %>
     <p class="ayuda">Proveedor: <%= contacto.nombre || '—' %><% if (contacto.fiscal) { %> · <%= contacto.fiscal %><% } %></p>
   <% } %>
-  <% if (doc.tipo === 'remito' && doc.ordenCargadaId) { %>
-    <p class="ayuda">Se asignó a <a href="<%= doc.ordenCargadaTipo === 'entrega' ? '/expedicion/' + doc.ordenCargadaId : '/compras/' + doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero || 'la orden' %></a>.</p>
-  <% } else if (doc.tipo === 'remito') { %>
-    <p class="ayuda"><%= doc.clase === 'comun' ? 'No encontré una sola orden de entrega para este remito.' : 'No encontré una sola orden de compra para este remito.' %></p>
+  <% if (doc.tipo === 'remito') { %>
+    <% if (doc.ordenCargadaNumero) { %>
+      <p class="ayuda">Se asignó a <% if (doc.ordenCargadaId) { %><a href="<%= doc.ordenCargadaTipo === 'entrega' ? '/expedicion/' + doc.ordenCargadaId : '/compras/' + doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero %></a><% } else { %><%= doc.ordenCargadaNumero %>. Cuando exista la orden, el remito va a aparecer ahí.<% } %></p>
+    <% } else { %>
+      <p class="ayuda">Este remito todavía no tiene orden.</p>
+    <% } %>
+    <% if (puedeAsignarRemito) { %>
+      <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/asignar-orden">
+        <label>Orden
+          <input type="text" name="orden" value="<%= doc.ordenCargadaNumero || doc.ordenEntrega || '' %>" placeholder="S00802" autocomplete="off" required>
+        </label>
+        <button class="boton" type="submit">Asignar</button>
+      </form>
+      <% if (doc.ordenCargadaId || doc.ordenCargadaNumero) { %>
+        <form method="post" action="/capturas/<%= doc._id %>/asignar-orden" onsubmit="return confirm('¿Quitar este remito de la orden?')">
+          <input type="hidden" name="orden" value="">
+          <button class="boton" type="submit">Quitar de la orden</button>
+        </form>
+      <% } %>
+    <% } %>
   <% } else if (doc.clase === 'proveedores' && doc.ordenCargadaId) { %>
     <p class="ayuda">Se cargó en <a href="/compras/<%= doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero || 'la orden' %></a>. Esa orden puede recibir más facturas.</p>
   <% } else if (doc.clase === 'proveedores' && elegida) { %>

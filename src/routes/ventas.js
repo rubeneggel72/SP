@@ -33,7 +33,7 @@ const DespieceGenerico = require('../models/DespieceGenerico');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const OrdenVenta = require('../models/OrdenVenta');
 const Captura = require('../models/Captura');
-const { puedeAbrirCaptura } = require('../lib/capturas');
+const { puedeAbrirCaptura, puedeAsignarRemito, listarRemitosParaAsignar, asignarRemitoAOrden, quitarRemitoDeOrden, remitosDeOrden } = require('../lib/capturas');
 const CompraForzada = require('../models/CompraForzada');
 const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
 const { comprasPorProducto } = require('../lib/materialesCompra');
@@ -987,6 +987,35 @@ router.post('/ventas/:id/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVent
   return res.redirect(`/ventas/${id}`);
 }));
 
+router.post('/ventas/:id/remito', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'stock']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  const volver = id ? `/ventas/${id}` : '/ventas';
+  const orden = id ? await OrdenVenta.findOne({ odooId: id }).select('odooId numero estado').lean() : null;
+  const capturaId = /^[a-f0-9]{24}$/i.test(String(req.body && req.body.captura || '')) ? String(req.body.captura) : '';
+  const doc = capturaId ? await Captura.findById(capturaId).select('-imagen') : null;
+  if (!orden || orden.estado !== 'sale' || !doc || doc.tipo !== 'remito' || doc.clase !== 'comun') {
+    avisar(req, 'error', 'Elegí un remito común.');
+    return res.redirect(volver);
+  }
+  await asignarRemitoAOrden(doc, { id: orden.odooId, numero: orden.numero || '', tipo: 'entrega' });
+  avisar(req, 'ok', 'Se asignó el remito a la orden.');
+  return res.redirect(volver);
+}));
+
+router.post('/ventas/:id/remito/:capturaId/quitar', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'stock']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  const volver = id ? `/ventas/${id}` : '/ventas';
+  const capturaId = /^[a-f0-9]{24}$/i.test(String(req.params.capturaId || '')) ? String(req.params.capturaId) : '';
+  const doc = capturaId ? await Captura.findById(capturaId).select('ordenCargadaId clase tipo') : null;
+  if (!doc || doc.tipo !== 'remito' || doc.clase !== 'comun' || Number(doc.ordenCargadaId) !== id) {
+    avisar(req, 'error', 'Ese remito no está en esta orden.');
+    return res.redirect(volver);
+  }
+  await quitarRemitoDeOrden(doc);
+  avisar(req, 'ok', 'Se quitó el remito de la orden.');
+  return res.redirect(volver);
+}));
+
 router.post('/ventas/:id/despachar', requireAlgunaSeccion(['stock']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   const volver = id ? `/ventas/${id}?desde=expedicion` : '/ventas?desde=expedicion';
@@ -1275,19 +1304,22 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
   }
   const dolar = !sector ? await cotizacionOficial() : null;
   const remitosOrden = orden.estado === 'sale'
-    ? await Captura.find({ tipo: 'remito', clase: 'comun', ordenCargadaId: id })
-      .select('razonSocial cliente numero createdAt usuarioId subidoPorId clase tipo ordenCargadaId ordenCargadaTipo')
-      .sort({ updatedAt: -1 })
-      .lean()
+    ? await remitosDeOrden({ id, numero: orden.numero, tipo: 'entrega' })
     : [];
   remitosOrden.forEach((remito) => {
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
+  const puedeAsignar = orden.estado === 'sale' && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
+  const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('comun') : [];
   res.render('venta', {
     title: orden.numero || 'Venta',
     seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
     orden,
     remitosOrden,
+    remitosLibres,
+    puedeAsignarRemito: puedeAsignar,
+    asignarAction: `/ventas/${id}/remito`,
+    quitarBase: `/ventas/${id}/remito`,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     verPrecios: !sector,
     cobrosError,

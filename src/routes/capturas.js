@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, cargarRemitoDetectado, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, puedeAbrirCaptura, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, ordenParaRemito, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -101,10 +101,6 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     const carga = await cargarOrdenDetectada(doc, req.session.user);
     if (carga.cargada) doc = await Captura.findById(doc._id).select('-imagen').lean();
   }
-  if (doc.tipo === 'remito' && !doc.ordenCargadaId) {
-    const carga = await cargarRemitoDetectado(doc);
-    if (carga.cargada) doc = await Captura.findById(doc._id).select('-imagen').lean();
-  }
   const extra = await sugerencias(doc);
   const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
@@ -114,6 +110,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     seccion: 'capturas',
     doc,
     puedeEditar: puedeVerCaptura(req.session.user, doc),
+    puedeAsignarRemito: puedeAsignarRemito(req.session.user, doc),
     usuarios,
     ordenes: extra.ordenes,
     contacto: extra.contacto,
@@ -140,6 +137,28 @@ router.post('/capturas/:id/adelanto', requireUser, asyncRoute(async (req, res) =
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
   }
   avisar(req, 'ok', 'Se modificó el recibo.');
+  return res.redirect(`/capturas/${id}`);
+}));
+
+router.post('/capturas/:id/asignar-orden', requireUser, asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const doc = id ? await Captura.findById(id).select('-imagen') : null;
+  if (!puedeAbrirCaptura(req.session.user, doc) || !puedeAsignarRemito(req.session.user, doc)) {
+    return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  }
+  const numero = String(req.body && req.body.orden || '').trim();
+  if (!numero) {
+    await quitarRemitoDeOrden(doc);
+    avisar(req, 'ok', 'Se quitó el remito de la orden.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  const orden = await ordenParaRemito(doc, numero);
+  if (!orden) {
+    avisar(req, 'error', 'Escribí la orden, por ejemplo S00802.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  await asignarRemitoAOrden(doc, orden);
+  avisar(req, 'ok', orden.id ? `Se asignó el remito a ${orden.numero}.` : `Se asignó el remito a ${orden.numero}. Cuando exista la orden, va a aparecer ahí.`);
   return res.redirect(`/capturas/${id}`);
 }));
 

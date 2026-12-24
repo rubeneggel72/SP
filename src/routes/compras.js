@@ -11,7 +11,7 @@ const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, 
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
-const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, puedeAbrirCaptura, juntarVisibles } = require('../lib/capturas');
+const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, listarRemitosParaAsignar, asignarRemitoAOrden, quitarRemitoDeOrden, remitosDeOrden, juntarVisibles } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
@@ -423,14 +423,15 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
   facturasOrden.forEach((factura) => {
     factura.puedeVer = puedeVerCaptura(req.session.user, factura);
   });
-  const remitosOrden = await Captura.find({ tipo: 'remito', clase: 'proveedor', ordenCargadaId: id })
-    .select('razonSocial numero createdAt usuarioId subidoPorId clase').sort({ updatedAt: -1 }).lean();
+  const remitosOrden = await remitosDeOrden({ id, numero: orden.numero, tipo: 'compra' });
   remitosOrden.forEach((remito) => {
     remito.tipo = 'remito';
     remito.ordenCargadaId = id;
     remito.ordenCargadaTipo = 'compra';
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
+  const puedeAsignar = puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
+  const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('proveedor') : [];
   const dolar = await cotizacionOficial();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
@@ -439,6 +440,10 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     orden,
     facturasOrden,
     remitosOrden,
+    remitosLibres,
+    puedeAsignarRemito: puedeAsignar,
+    asignarAction: `/compras/${id}/remito`,
+    quitarBase: `/compras/${id}/remito`,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     claseCuerpo: 'con-actividad',
   });
@@ -556,6 +561,35 @@ router.post('/compras/:id/factura', requireSeccion('compras'), asyncRoute(async 
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo cargar la factura.'));
   }
+  return res.redirect(`/compras/${id}`);
+}));
+
+router.post('/compras/:id/remito', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const capturaId = idCaptura(req.body && req.body.captura);
+  if (!id) return res.redirect('/compras');
+  const orden = await OrdenCompra.findOne({ odooId: id }).select('numero').lean();
+  const doc = capturaId ? await Captura.findById(capturaId).select('-imagen') : null;
+  if (!orden || !doc || doc.tipo !== 'remito' || doc.clase !== 'proveedor') {
+    avisar(req, 'error', 'Elegí un remito de proveedor.');
+    return res.redirect(`/compras/${id}`);
+  }
+  await asignarRemitoAOrden(doc, { id, numero: orden.numero || '', tipo: 'compra' });
+  avisar(req, 'ok', 'Se asignó el remito a la orden.');
+  return res.redirect(`/compras/${id}`);
+}));
+
+router.post('/compras/:id/remito/:capturaId/quitar', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const capturaId = idCaptura(req.params.capturaId);
+  if (!id || !capturaId) return res.redirect(id ? `/compras/${id}` : '/compras');
+  const doc = await Captura.findById(capturaId).select('ordenCargadaId clase tipo');
+  if (!doc || doc.tipo !== 'remito' || doc.clase !== 'proveedor' || Number(doc.ordenCargadaId) !== id) {
+    avisar(req, 'error', 'Ese remito no está en esta orden.');
+    return res.redirect(`/compras/${id}`);
+  }
+  await quitarRemitoDeOrden(doc);
+  avisar(req, 'ok', 'Se quitó el remito de la orden.');
   return res.redirect(`/compras/${id}`);
 }));
 

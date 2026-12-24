@@ -205,7 +205,7 @@ function preguntaConfirmarDoc(pendiente) {
     if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
     lineas.push(`Número: ${lectura.numero || '—'}`);
     if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
-    if (pendiente.tipoDoc === 'remito' && pendiente.clase === 'comun') lineas.push(`Orden de entrega: ${lectura.ordenEntrega || '—'}`);
+    if (pendiente.tipoDoc === 'remito') lineas.push(`Orden: ${lectura.ordenEntrega || '—'}`);
     if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
     if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
       lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
