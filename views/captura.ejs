@@ -55,6 +55,18 @@
     <label>IVA<input type="text" value="<%= doc.iva == null ? '—' : (formatPrecio(doc.iva) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
     <label>Otros impuestos<input type="text" value="<%= doc.otrosImpuestos == null ? '—' : (formatPrecio(doc.otrosImpuestos) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
     <% } %>
+    <% if (doc.tipo === 'factura') { %>
+      <% if (puedeEditar) { %>
+      <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/patente">
+        <label>Patente
+          <input type="text" name="patente" value="<%= doc.patente || '' %>" maxlength="12" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="boton" type="submit">Guardar</button>
+      </form>
+      <% } else { %>
+      <label>Patente<input type="text" value="<%= doc.patente || '—' %>" readonly></label>
+      <% } %>
+    <% } %>
     <% if (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto') { %>
       <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/adelanto">
         <label>Persona

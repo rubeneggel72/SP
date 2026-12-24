@@ -445,6 +445,14 @@ async function guardarLote(ops) {
   }
 }
 
+async function asegurarComprasAlDia() {
+  const uid = await sesion();
+  const ids = await ejecutar(uid, 'purchase.order', 'search', [[['state', '!=', 'cancel']]]);
+  const locales = await OrdenCompra.distinct('odooId', { estado: { $ne: 'cancel' } });
+  const tengo = new Set(locales);
+  if ((ids || []).some((id) => !tengo.has(id))) await sincronizarCompras();
+}
+
 async function sincronizarCompras() {
   olvidarCompras();
   const uid = await sesion();
@@ -1471,6 +1479,7 @@ async function anularOrdenTercerizacion(compraId) {
 module.exports = {
   leerCompras,
   sincronizarCompras,
+  asegurarComprasAlDia,
   olvidarCompras,
   leerAvatar,
   asegurarAvatar,

@@ -434,6 +434,14 @@ async function guardarLote(ops) {
   }
 }
 
+async function asegurarVentasAlDia() {
+  const uid = await sesion();
+  const ids = await ejecutar(uid, 'sale.order', 'search', [[['state', '!=', 'cancel']]]);
+  const locales = await OrdenVenta.distinct('odooId', { estado: { $ne: 'cancel' } });
+  const tengo = new Set(locales);
+  if ((ids || []).some((id) => !tengo.has(id))) await sincronizarVentas();
+}
+
 async function sincronizarVentas() {
   avatares.clear();
   const uid = await sesion();
@@ -1295,6 +1303,7 @@ async function accionOrden(id, accion) {
 module.exports = {
   leerVentasLocal,
   sincronizarVentas,
+  asegurarVentasAlDia,
   leerOrden,
   guardarOrden,
   crearCotizacion,

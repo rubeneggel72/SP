@@ -16,6 +16,7 @@ const capturaSchema = new mongoose.Schema(
     cliente: { type: String, default: '' },
     cuit: { type: String, default: '' },
     numero: { type: String, default: '' },
+    patente: { type: String, default: '' },
     ordenCompra: { type: String, default: '' },
     ordenEntrega: { type: String, default: '' },
     items: {

@@ -13,6 +13,7 @@ const { terminosBusqueda, fold, coincideBusqueda } = require('../lib/texto');
 const {
   leerVentasLocal,
   sincronizarVentas,
+  asegurarVentasAlDia,
   leerOrden,
   guardarOrden,
   crearCotizacion,
@@ -742,6 +743,7 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
   let aviso = '';
   let ventas = [];
   try {
+    try { await asegurarVentasAlDia(); } catch (err) { /* La lista local sigue disponible si Odoo no responde. */ }
     ventas = await leerVentasLocal();
     if (!ventas.length) {
       await sincronizarVentas();

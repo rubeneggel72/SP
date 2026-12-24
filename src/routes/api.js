@@ -454,6 +454,7 @@ function capturaDe(doc) {
     razonSocial: doc.razonSocial || '',
     cuit: doc.cuit || '',
     numero: doc.numero || '',
+    patente: doc.patente || '',
     ordenCompra: doc.ordenCompra || '',
     ordenEntrega: doc.ordenEntrega || '',
     cliente: doc.cliente || '',

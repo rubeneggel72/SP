@@ -6,7 +6,7 @@ const { avisar } = require('../lib/flash');
 const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold, termRegex, coincideBusqueda } = require('../lib/texto');
-const { leerCompras, sincronizarCompras, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
+const { leerCompras, sincronizarCompras, asegurarComprasAlDia, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
 const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
@@ -112,6 +112,7 @@ router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) =>
   let aviso = '';
   let compras = [];
   try {
+    try { await asegurarComprasAlDia(); } catch (err) { /* La lista local sigue disponible si Odoo no responde. */ }
     compras = await leerCompras();
     if (!compras.length) {
       await sincronizarCompras();

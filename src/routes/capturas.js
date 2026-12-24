@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -81,6 +81,17 @@ router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
   }
   avisar(req, 'ok', 'Se cambió la categoría.');
+  return res.redirect(`/capturas/${id}`);
+}));
+
+router.post('/capturas/:id/patente', requireUser, asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const actual = id ? await Captura.findById(id).select('usuarioId clase subidoPorId tipo') : null;
+  if (!actual || actual.tipo !== 'factura' || !puedeVerCaptura(req.session.user, actual) || !await cambiarPatente(id, req.body && req.body.patente)) {
+    avisar(req, 'error', 'No se pudo guardar la patente.');
+    return res.redirect(id ? `/capturas/${id}` : '/capturas');
+  }
+  avisar(req, 'ok', 'Se guardó la patente.');
   return res.redirect(`/capturas/${id}`);
 }));
 

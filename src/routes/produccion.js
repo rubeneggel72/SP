@@ -17,6 +17,13 @@ const { pageNum, paginar } = require('../lib/paginacion');
 const { filtroOrdenes, fold, terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const { urlBom, urlVenta, sesion, ejecutar } = require('../lib/odoo');
 const { sincronizarOrdenes, clavesOrigen, leerVentas, olvidarVentas, materialesDeOrden, borrarOrdenFabricacion, agregarMaterialOrden, editarCantidadMaterialOrden, quitarMaterialOrden } = require('../lib/manufactura');
+const { sincronizarCompras } = require('../lib/compras');
+const { sincronizarVentas } = require('../lib/ventas');
+const { sincronizarStock } = require('../lib/stock');
+const { sincronizarContactos } = require('../lib/contactos');
+const { sincronizarProyectos } = require('../lib/proyectos');
+const { sincronizarCrm } = require('../lib/crm');
+const { sincronizarContabilidad } = require('../lib/contabilidad');
 const DespieceGenerico = require('../models/DespieceGenerico');
 const { buscarProductos, leerFichaProducto, leerListasMaterial } = require('../lib/stock');
 const ProductoStock = require('../models/ProductoStock');
@@ -1372,19 +1379,50 @@ router.post('/produccion/actualizar', requireAlgunaSeccion(['actualizar', 'ingen
       mensaje: 'Esta sección no está habilitada para tu rol.',
     });
   }
-  const volver = sector ? `/produccion/ordenes?desde=${sector}` : '/produccion/ordenes';
-  try {
-    const resumen = await sincronizarOrdenes();
-    avisar(req, 'ok', resumen.mensaje);
-    return terminarActualizacion(req, res, volver);
-  } catch (err) {
-    const mensaje = err.status
-      ? err.message
-      : 'No se pudieron actualizar las órdenes de manufactura.';
-    avisar(req, 'error', mensaje);
-    return terminarActualizacion(req, res, sector ? volver : '/produccion');
+  const respaldo = sector ? `/produccion/ordenes?desde=${sector}` : '/produccion/ordenes';
+  const volver = volverActualizar(req, respaldo);
+  const pasos = [
+    ['contactos', sincronizarContactos],
+    ['compras', sincronizarCompras],
+    ['ventas', sincronizarVentas],
+    ['manufactura', sincronizarOrdenes],
+    ['stock', async () => {
+      const resultado = await sincronizarStock();
+      return { mensaje: `Stock actualizado: ${resultado.productos} productos, ${resultado.recepciones} recepciones y ${resultado.entregas} entregas.` };
+    }],
+    ['proyectos', sincronizarProyectos],
+    ['CRM', sincronizarCrm],
+    ['contabilidad', sincronizarContabilidad],
+  ];
+  const hechos = [];
+  const fallas = [];
+  for (const [nombre, paso] of pasos) {
+    try {
+      await paso();
+      hechos.push(nombre);
+    } catch (err) {
+      const detalle = err && err.status ? err.message : `No se pudo actualizar ${nombre}.`;
+      fallas.push(String(detalle).replace(/\s+/g, ' ').trim().slice(0, 180));
+    }
   }
+  if (fallas.length && hechos.length) avisar(req, 'error', `Se actualizó ${hechos.join(', ')}. ${fallas.join(' ')}`);
+  else if (fallas.length) avisar(req, 'error', fallas.join(' '));
+  else avisar(req, 'ok', `Se actualizó todo: ${hechos.join(', ')}.`);
+  return terminarActualizacion(req, res, volver);
 }));
+
+function volverActualizar(req, respaldo) {
+  const ref = String(req.get('Referer') || '');
+  try {
+    const url = new URL(ref);
+    if (url.host === req.get('host') && url.pathname.startsWith('/') && !url.pathname.startsWith('//')) {
+      return `${url.pathname}${url.search}`;
+    }
+  } catch (err) {
+    return respaldo;
+  }
+  return respaldo;
+}
 
 const COLUMNAS_ORDEN = new Set([
   'origen', 'cliente', 'producto', 'titulo', 'venta', 'entrega', 'inicio', 'estimada', 'referencia',

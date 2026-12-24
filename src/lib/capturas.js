@@ -658,6 +658,7 @@ function textoBusqueda(doc) {
     doc.cliente,
     doc.cuit,
     doc.numero,
+    doc.patente,
     doc.ordenCompra,
     doc.ordenEntrega,
     doc.ordenCargadaNumero,
@@ -893,6 +894,19 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
   return Captura.create(doc);
+}
+
+function patenteDe(valor) {
+  return String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+}
+
+async function cambiarPatente(id, patente) {
+  const doc = await Captura.findById(id);
+  if (!doc || doc.tipo !== 'factura') return false;
+  doc.patente = patenteDe(patente);
+  doc.texto = textoBusqueda(doc);
+  await doc.save();
+  return true;
 }
 
 async function cambiarAdelanto(id, asignado, monto) {
@@ -1429,6 +1443,7 @@ async function guardarAsignacionFactura(doc, orden) {
         cliente: doc.cliente,
         cuit: doc.cuit,
         numero: doc.numero,
+        patente: doc.patente,
         ordenCompra: doc.ordenCompra,
         ordenEntrega: doc.ordenEntrega,
         ordenCargadaNumero: numero,
@@ -1548,6 +1563,8 @@ module.exports = {
   leerPaginasCaptura,
   crearReciboAdelanto,
   cambiarAdelanto,
+  cambiarPatente,
+  patenteDe,
   leerFactura,
   leerReciboAdelanto,
   precioDe,
