@@ -293,6 +293,7 @@
     <button class="primario" type="submit">Guardar</button>
   <% } %>
 </form>
+<%- include('partials/remitos-orden', { remitosOrden }) %>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
 <aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos">
@@ -310,7 +311,7 @@
       facturasOrden.forEach(function (factura) { if (factura.numero) yaMostrada[factura.numero] = true; });
       const facturasOdoo = (orden.facturasEnlace || []).filter(function (factura) { return factura.numero && !yaMostrada[factura.numero]; });
     %>
-    <% if (!facturasOrden.length && !facturasOdoo.length) { %>
+    <% if (!facturasOrden.length && !facturasOdoo.length && !(remitosOrden || []).length) { %>
       <p class="actividad-vacio">Todavía no hay facturas en esta orden.</p>
     <% } %>
     <% facturasOdoo.forEach(function (factura) { %>
@@ -327,6 +328,15 @@
           <form method="post" action="/compras/<%= orden.id %>/factura/<%= factura._id %>/quitar" onsubmit="return confirm('¿Quitar esta factura de la orden? La foto sigue en Documentos.')">
             <button class="boton borrar" type="submit">Eliminar</button>
           </form>
+        <% } %>
+      </article>
+    <% }) %>
+    <% (remitosOrden || []).forEach(function (remito) { %>
+      <article class="factura-orden">
+        <% if (remito.puedeVer) { %>
+        <a href="/capturas/<%= remito._id %>">Remito · <%= remito.razonSocial || 'Sin razón social' %><%= remito.numero ? ' · ' + remito.numero : '' %></a>
+        <% } else { %>
+        <span>Remito · <%= remito.razonSocial || 'Sin razón social' %><%= remito.numero ? ' · ' + remito.numero : '' %></span>
         <% } %>
       </article>
     <% }) %>

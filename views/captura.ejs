@@ -6,9 +6,11 @@
   </div>
   <div class="acciones-top">
     <a class="boton" href="/capturas">Volver</a>
+    <% if (puedeEditar) { %>
     <form method="post" action="/capturas/<%= doc._id %>/borrar" onsubmit="return confirm('¿Borrar este documento?')">
       <button class="boton borrar" type="submit">Borrar</button>
     </form>
+    <% } %>
   </div>
 </div>
 <section class="panel carga captura-lado">
@@ -39,8 +41,14 @@
     <label><%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %><input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
     <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
     <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>
+    <% if (doc.tipo === 'remito' && doc.cliente) { %>
+      <label>Cliente<input type="text" value="<%= doc.cliente %>" readonly></label>
+    <% } %>
     <% if (doc.clase === 'proveedores' || doc.clase === 'proveedor') { %>
       <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
+    <% } %>
+    <% if (doc.tipo === 'remito' && doc.clase === 'comun') { %>
+      <label>Orden de entrega<input type="text" value="<%= doc.ordenEntrega || '—' %>" readonly></label>
     <% } %>
     <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
     <% if (doc.tipo === 'factura') { %>
@@ -69,7 +77,11 @@
   <% if (contacto) { %>
     <p class="ayuda">Proveedor: <%= contacto.nombre || '—' %><% if (contacto.fiscal) { %> · <%= contacto.fiscal %><% } %></p>
   <% } %>
-  <% if (doc.clase === 'proveedores' && doc.ordenCargadaId) { %>
+  <% if (doc.tipo === 'remito' && doc.ordenCargadaId) { %>
+    <p class="ayuda">Se asignó a <a href="<%= doc.ordenCargadaTipo === 'entrega' ? '/expedicion/' + doc.ordenCargadaId : '/compras/' + doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero || 'la orden' %></a>.</p>
+  <% } else if (doc.tipo === 'remito') { %>
+    <p class="ayuda"><%= doc.clase === 'comun' ? 'No encontré una sola orden de entrega para este remito.' : 'No encontré una sola orden de compra para este remito.' %></p>
+  <% } else if (doc.clase === 'proveedores' && doc.ordenCargadaId) { %>
     <p class="ayuda">Se cargó en <a href="/compras/<%= doc.ordenCargadaId %>"><%= doc.ordenCargadaNumero || 'la orden' %></a>. Esa orden puede recibir más facturas.</p>
   <% } else if (doc.clase === 'proveedores' && elegida) { %>
     <p class="ayuda"><%= motivo %> <a href="/compras/<%= elegida.odooId %>"><%= elegida.numero %></a><% if (elegida.proveedor) { %> de <%= elegida.proveedor %><% } %>.</p>

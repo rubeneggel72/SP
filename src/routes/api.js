@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, etiquetaCategoria, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
+const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, etiquetaCategoria, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, cargarRemitoDetectado, juntarVisibles } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
@@ -455,6 +455,10 @@ function capturaDe(doc) {
     cuit: doc.cuit || '',
     numero: doc.numero || '',
     ordenCompra: doc.ordenCompra || '',
+    ordenEntrega: doc.ordenEntrega || '',
+    cliente: doc.cliente || '',
+    ordenCargadaNumero: doc.ordenCargadaNumero || '',
+    ordenCargadaTipo: doc.ordenCargadaTipo || '',
     precio: doc.precio,
     precioTexto: doc.precio == null ? '' : formatPrecio(doc.precio),
     iva: doc.iva,
@@ -568,6 +572,14 @@ router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res)
     }
     json.ordenCargada = Boolean(carga.cargada);
     if (carga.error) json.ordenCargaError = carga.error;
+  } else if (doc.tipo === 'remito') {
+    const carga = doc.ordenCargadaId
+      ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero }, tipo: doc.ordenCargadaTipo }
+      : await cargarRemitoDetectado(doc);
+    if (carga.elegida) json.ordenNumero = carga.elegida.numero || '';
+    json.ordenCargada = Boolean(carga.cargada);
+    json.ordenCargadaTipo = carga.tipo || doc.ordenCargadaTipo || '';
+    json.ordenCargadaNumero = (carga.elegida && carga.elegida.numero) || doc.ordenCargadaNumero || '';
   }
   res.json(json);
 }));

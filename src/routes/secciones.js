@@ -15,6 +15,8 @@ const { crearOrdenFabricacion } = require('../lib/manufactura');
 const { filasEntrega, conExistencia, entregarExpedicion, devolverExpedicion, anotarExpediciones } = require('../lib/expedicion');
 const Expedicion = require('../models/Expedicion');
 const Remito = require('../models/Remito');
+const Captura = require('../models/Captura');
+const { puedeAbrirCaptura } = require('../lib/capturas');
 const { generarPdfRemito } = require('../lib/pdfRemito');
 
 const SECCIONES = [
@@ -479,11 +481,22 @@ router.get('/expedicion/:id', requireSeccion('stock'), asyncRoute(async (req, re
     ? await Expedicion.findOne({ ventaId }).lean()
     : null;
   if (!fila) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Esa orden de entrega no existe.' });
+  const remitosOrden = await Captura.find({ tipo: 'remito', clase: 'comun', ordenCargadaId: fila.ventaId })
+    .select('razonSocial cliente numero createdAt usuarioId subidoPorId clase')
+    .sort({ updatedAt: -1 })
+    .lean();
+  remitosOrden.forEach((remito) => {
+    remito.tipo = 'remito';
+    remito.ordenCargadaId = fila.ventaId;
+    remito.ordenCargadaTipo = 'entrega';
+    remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
+  });
   return res.render('expedicion-detalle', {
     title: fila.numero || 'Órdenes de entrega',
     seccion: 'expedicion',
     fila,
     productos: await conExistencia(await filasEntrega(fila)),
+    remitosOrden,
   });
 }));
 

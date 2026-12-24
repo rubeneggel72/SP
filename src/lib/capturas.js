@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const sharp = require('sharp');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
+const Expedicion = require('../models/Expedicion');
+const OrdenEntrega = require('../models/OrdenEntrega');
+const Remito = require('../models/Remito');
 const { subirFactura, olvidarCompras } = require('./compras');
 const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
@@ -76,6 +79,23 @@ function puedeVerCaptura(user, doc) {
   if (!user.id) return false;
   const id = String(user.id);
   return String(doc.usuarioId || '') === id || String(doc.subidoPorId || '') === id;
+}
+
+function puedeVerRemitoAsignado(user, doc) {
+  if (!user || !doc || doc.tipo !== 'remito' || !doc.ordenCargadaId) return false;
+  if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
+  const nav = require('./navVisibilidad').navDe(user);
+  if (doc.clase === 'comun' || doc.ordenCargadaTipo === 'entrega') {
+    return Boolean(nav.stock || nav.ventas || nav.ordenesVenta || nav.ingenieria);
+  }
+  if (doc.clase === 'proveedor' || doc.ordenCargadaTipo === 'compra') {
+    return Boolean(nav.compras || nav.tercerizacion);
+  }
+  return false;
+}
+
+function puedeAbrirCaptura(user, doc) {
+  return puedeVerCaptura(user, doc) || puedeVerRemitoAsignado(user, doc);
 }
 
 function juntarVisibles(filtro, user) {
@@ -231,6 +251,18 @@ function codigoOrden(valor) {
   if (conOc) return `P${conOc[1].padStart(5, '0')}`;
   const solo = compacto.match(/^\d{3,6}$/);
   if (solo) return `P${solo[0].padStart(5, '0')}`;
+  return '';
+}
+
+function codigoEntrega(valor) {
+  const texto = String(valor || '').toUpperCase();
+  const compacto = texto.replace(/\s+/g, '');
+  const venta = compacto.match(/S\d{4,6}/);
+  if (venta) return venta[0];
+  const entrega = compacto.match(/\bE\d{4,6}\b/) || compacto.match(/E\d{5}/);
+  if (entrega) return `E${String(entrega[0]).slice(1).padStart(5, '0')}`;
+  const dicha = texto.match(/(?:ORDEN\s*DE\s*ENTREGA|ORDEN\s*DE\s*VENTA|O\.?\s*E\.?)\s*[:#-]?\s*([SE]?\d{4,6})\b/);
+  if (dicha) return codigoEntrega(dicha[1]);
   return '';
 }
 
@@ -421,11 +453,13 @@ function promptLectura(tipo) {
   if (tipo === 'remito') {
     return [
       'Leé este remito argentino.',
-      'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio y moneda.',
+      'Respondé solo un JSON con las claves razonSocial, cliente, cuit, numero, ordenCompra, ordenEntrega, items, precio y moneda.',
       'razonSocial es quien emite el remito, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
+      'cliente es el destinatario o cliente del remito, si figura. Si no está, vacío.',
       'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
       'numero es el número de remito completo, con punto de venta y ceros si figuran.',
-      'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número, devolvé ese número. Si no está, vacío.',
+      'ordenCompra es el número de orden de compra si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número de compra, devolvé ese número. Si no está, vacío. No uses el número del remito.',
+      'ordenEntrega es el número de orden de entrega o de venta si está impreso, como S00811, E00012 u Orden de entrega. Si no está, vacío. No uses el número del remito ni el de la orden de compra.',
       'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario si figura. Si no se leen, una lista vacía.',
       'precio es el total si está impreso, número con punto decimal y sin separador de miles. Si el remito no trae total, null.',
       'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
@@ -471,9 +505,11 @@ function lecturaErrorVacia(mensaje) {
     lectura: mensaje === 'sin-clave' ? 'sin-clave' : 'error',
     lecturaError: mensaje === 'sin-clave' ? 'Falta la clave de Grok. Se carga en API SPmovil.' : mensaje,
     razonSocial: '',
+    cliente: '',
     cuit: '',
     numero: '',
     ordenCompra: '',
+    ordenEntrega: '',
     items: [],
     precio: null,
     iva: null,
@@ -536,9 +572,11 @@ async function leerFactura(buffer, tipo) {
       lectura: 'leida',
       lecturaError: '',
       razonSocial: String(leido.razonSocial || leido.razon_social || leido.banco || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      cliente: clase === 'remito' ? String(leido.cliente || leido.destinatario || '').replace(/\s+/g, ' ').trim().slice(0, 160) : '',
       cuit: cuitDe(leido.cuit),
       numero: String(leido.numero || leido.numeroFactura || leido.numeroCheque || leido.numeroRemito || '').replace(/\s+/g, ' ').trim().slice(0, 40),
       ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
+      ordenEntrega: clase === 'remito' ? (codigoEntrega(leido.ordenEntrega || leido.orden_entrega) || codigoEntrega(leido.ordenCompra || leido.orden_compra)) : '',
       items: clase === 'cheque' ? [] : itemsDe(leido.items),
       precio: precioDe(leido.precio != null ? leido.precio : leido.importe),
       iva: clase === 'factura' ? precioDe(leido.iva) : null,
@@ -561,16 +599,19 @@ function textoBusqueda(doc) {
     etiquetaCategoria(doc.tipo, doc.clase),
     doc.usuario,
     doc.razonSocial,
+    doc.cliente,
     doc.cuit,
     doc.numero,
     doc.ordenCompra,
+    doc.ordenEntrega,
+    doc.ordenCargadaNumero,
     ...(doc.items || []).map((item) => item.descripcion),
     doc.moneda,
   ].filter(Boolean).join(' '));
 }
 
 function lecturaVacia() {
-  return { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, iva: null, otrosImpuestos: null, moneda: '' };
+  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', ordenCompra: '', ordenEntrega: '', items: [], precio: null, iva: null, otrosImpuestos: null, moneda: '' };
 }
 
 function juntarLecturas(lecturas) {
@@ -582,9 +623,11 @@ function juntarLecturas(lecturas) {
       salida.lectura = 'leida';
       salida.lecturaError = '';
       if (!salida.razonSocial && leida.razonSocial) salida.razonSocial = leida.razonSocial;
+      if (!salida.cliente && leida.cliente) salida.cliente = leida.cliente;
       if (!salida.cuit && leida.cuit) salida.cuit = leida.cuit;
       if (!salida.numero && leida.numero) salida.numero = leida.numero;
       if (!salida.ordenCompra && leida.ordenCompra) salida.ordenCompra = leida.ordenCompra;
+      if (!salida.ordenEntrega && leida.ordenEntrega) salida.ordenEntrega = leida.ordenEntrega;
       if (leida.precio != null) salida.precio = leida.precio;
       if (leida.iva != null) salida.iva = leida.iva;
       if (leida.otrosImpuestos != null) salida.otrosImpuestos = leida.otrosImpuestos;
@@ -699,7 +742,9 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
   };
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
-  return Captura.create(doc);
+  const creado = await Captura.create(doc);
+  if (creado.tipo === 'remito') await cargarRemitoDetectado(creado);
+  return creado;
 }
 
 async function crearReciboAdelanto(paginas, asignado, monto, subio) {
@@ -1025,6 +1070,128 @@ async function anotarFactura(ordenId, texto, usuario) {
   }
 }
 
+function mismoCliente(nombre, cliente) {
+  if (!nombre || !cliente) return false;
+  return nombresParecidos(nombre, cliente) || fold(nombre) === fold(cliente);
+}
+
+function puntajeEntrega(expedicion, captura) {
+  let puntos = 0;
+  const items = Array.isArray(captura.items) ? captura.items : [];
+  const productos = Array.isArray(expedicion.productos) ? expedicion.productos : [];
+  const coincidencias = items.filter((item) => productos.some((linea) => lineaParecida(linea, item))).length;
+  if (coincidencias) puntos += Math.min(4, coincidencias * 2);
+  return puntos;
+}
+
+async function expedicionPorNumero(codigo) {
+  const clave = codigoEntrega(codigo);
+  if (!clave) return null;
+  if (clave.startsWith('S')) {
+    const filas = await Expedicion.find({ numero: clave }).select('ventaId numero cliente productos').limit(3).lean();
+    return filas.length === 1 ? filas[0] : null;
+  }
+  if (clave.startsWith('E')) {
+    const entrega = await OrdenEntrega.findOne({ numero: clave }).select('ventaId ventaNumero').lean();
+    if (!entrega) return null;
+    return Expedicion.findOne({ ventaId: entrega.ventaId }).select('ventaId numero cliente productos').lean();
+  }
+  return null;
+}
+
+async function ubicarEntrega(captura) {
+  const porNumero = await expedicionPorNumero(captura.ordenEntrega)
+    || await expedicionPorNumero(captura.ordenCompra)
+    || await expedicionPorNumero(captura.numero);
+  if (porNumero) {
+    return {
+      elegida: { odooId: porNumero.ventaId, numero: porNumero.numero, cliente: porNumero.cliente || '' },
+      motivo: `El remito trae ${porNumero.numero}.`,
+    };
+  }
+  const numeroRemito = String(captura.numero || '').replace(/\D/g, '');
+  if (numeroRemito.length >= 4) {
+    const remitos = await Remito.find({
+      numero: { $in: [numeroRemito, numeroRemito.padStart(5, '0'), String(captura.numero || '').trim()] },
+    }).select('ventaId ventaNumero numero').limit(3).lean();
+    if (remitos.length === 1 && remitos[0].ventaId) {
+      const fila = await Expedicion.findOne({ ventaId: remitos[0].ventaId }).select('ventaId numero cliente').lean();
+      if (fila) {
+        return {
+          elegida: { odooId: fila.ventaId, numero: fila.numero, cliente: fila.cliente || '' },
+          motivo: `El remito ${remitos[0].numero} es de ${fila.numero}.`,
+        };
+      }
+    }
+  }
+  const cliente = captura.cliente || '';
+  if (fold(cliente).length < 4) return { elegida: null, motivo: '' };
+  let candidatas = await Expedicion.find({}).select('ventaId numero cliente productos').sort({ fecha: -1 }).limit(80).lean();
+  candidatas = candidatas.filter((fila) => mismoCliente(fila.cliente, cliente));
+  if (candidatas.length === 1) {
+    return {
+      elegida: { odooId: candidatas[0].ventaId, numero: candidatas[0].numero, cliente: candidatas[0].cliente || '' },
+      motivo: `Es la única orden de entrega de ${candidatas[0].cliente}.`,
+    };
+  }
+  const puntuadas = candidatas
+    .map((fila) => ({ fila, puntos: puntajeEntrega(fila, captura) }))
+    .sort((a, b) => b.puntos - a.puntos);
+  const mejor = puntuadas[0];
+  const segunda = puntuadas[1];
+  if (mejor && mejor.puntos >= 2 && (!segunda || mejor.puntos - segunda.puntos >= 2)) {
+    return {
+      elegida: { odooId: mejor.fila.ventaId, numero: mejor.fila.numero, cliente: mejor.fila.cliente || '' },
+      motivo: 'Los productos coinciden con esa orden de entrega.',
+    };
+  }
+  return { elegida: null, motivo: '' };
+}
+
+async function ubicarRemito(doc) {
+  if (!doc || doc.tipo !== 'remito') return { elegida: null, tipo: '', motivo: '' };
+  if (doc.clase === 'proveedor') {
+    const plano = typeof doc.toObject === 'function' ? doc.toObject() : doc;
+    const extra = await sugerencias({ ...plano, tipo: 'factura', clase: 'proveedores' });
+    return {
+      elegida: extra.elegida ? { odooId: extra.elegida.odooId, numero: extra.elegida.numero, proveedor: extra.elegida.proveedor || '' } : null,
+      tipo: 'compra',
+      motivo: extra.motivo || '',
+    };
+  }
+  if (doc.clase === 'comun') {
+    const extra = await ubicarEntrega(doc);
+    return { elegida: extra.elegida, tipo: 'entrega', motivo: extra.motivo || '' };
+  }
+  return { elegida: null, tipo: '', motivo: '' };
+}
+
+async function cargarRemitoDetectado(doc) {
+  if (!doc || doc.tipo !== 'remito') return { cargada: false, elegida: null, tipo: '', motivo: '' };
+  if (doc.ordenCargadaId) {
+    return {
+      cargada: true,
+      elegida: { odooId: doc.ordenCargadaId, numero: doc.ordenCargadaNumero },
+      tipo: doc.ordenCargadaTipo || (doc.clase === 'comun' ? 'entrega' : 'compra'),
+      motivo: '',
+    };
+  }
+  const extra = await ubicarRemito(doc);
+  if (!extra.elegida) return { cargada: false, elegida: null, tipo: extra.tipo, motivo: extra.motivo };
+  await Captura.updateOne({ _id: doc._id }, {
+    $set: {
+      ordenCargadaId: extra.elegida.odooId,
+      ordenCargadaNumero: extra.elegida.numero || '',
+      ordenCargadaTipo: extra.tipo,
+      ordenCargaError: '',
+    },
+  });
+  doc.ordenCargadaId = extra.elegida.odooId;
+  doc.ordenCargadaNumero = extra.elegida.numero || '';
+  doc.ordenCargadaTipo = extra.tipo;
+  return { cargada: true, elegida: extra.elegida, tipo: extra.tipo, motivo: extra.motivo };
+}
+
 async function cargarOrdenDetectada(doc, usuario) {
   if (!doc || doc.clase !== 'proveedores') return { cargada: false, elegida: null, motivo: '', ordenes: [] };
   if (doc.ordenCargadaId) {
@@ -1056,6 +1223,7 @@ async function cargarOrdenDetectada(doc, usuario) {
       $set: {
         ordenCargadaId: extra.elegida.odooId,
         ordenCargadaNumero: extra.elegida.numero || '',
+        ordenCargadaTipo: 'compra',
         ordenCargaError: '',
       },
     });
@@ -1105,6 +1273,8 @@ module.exports = {
   etiquetaClase,
   etiquetaCategoria,
   puedeVerCaptura,
+  puedeVerRemitoAsignado,
+  puedeAbrirCaptura,
   juntarVisibles,
   rutaDe,
   normalizar,
@@ -1119,6 +1289,8 @@ module.exports = {
   asegurarImagen,
   sugerencias,
   cargarOrdenDetectada,
+  cargarRemitoDetectado,
+  ubicarRemito,
   cambiarClase,
   borrarCaptura,
 };

@@ -12,6 +12,7 @@ const {
   crearCapturaPaginas,
   leerPaginasCaptura,
   cargarOrdenDetectada,
+  cargarRemitoDetectado,
   etiquetaTipo,
   etiquetaClase,
   etiquetaCategoria,
@@ -204,6 +205,8 @@ function preguntaConfirmarDoc(pendiente) {
     if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
     lineas.push(`Número: ${lectura.numero || '—'}`);
     if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
+    if (pendiente.tipoDoc === 'remito' && pendiente.clase === 'comun') lineas.push(`Orden de entrega: ${lectura.ordenEntrega || '—'}`);
+    if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
     if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
       lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
     }
@@ -374,9 +377,13 @@ async function guardarDocumento(pendiente, usuario) {
   let carga = null;
   if (doc.clase === 'proveedores') {
     carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
+  } else if (doc.tipo === 'remito') {
+    carga = doc.ordenCargadaId
+      ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero } }
+      : await cargarRemitoDetectado(doc);
   }
   let texto = `Subido correctamente. Quedó vinculado a ${asignado.nombre || asignado.email || 'esa persona'}.`;
-  if (doc.clase === 'proveedores') {
+  if (doc.clase === 'proveedores' || doc.tipo === 'remito') {
     if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
       texto += `\nLa asocié a ${carga.elegida.numero}.`;
     } else {

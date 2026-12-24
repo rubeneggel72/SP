@@ -87,6 +87,7 @@
     </table>
   </div>
 </section>
+<%- include('partials/remitos-orden', { remitosOrden }) %>
 <script>
 document.querySelectorAll('form.entregar').forEach((form) => {
   form.addEventListener('submit', (event) => {

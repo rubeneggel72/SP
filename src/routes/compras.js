@@ -11,7 +11,7 @@ const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, 
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
-const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, puedeAbrirCaptura, juntarVisibles } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
@@ -423,6 +423,14 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
   facturasOrden.forEach((factura) => {
     factura.puedeVer = puedeVerCaptura(req.session.user, factura);
   });
+  const remitosOrden = await Captura.find({ tipo: 'remito', clase: 'proveedor', ordenCargadaId: id })
+    .select('razonSocial numero createdAt usuarioId subidoPorId clase').sort({ updatedAt: -1 }).lean();
+  remitosOrden.forEach((remito) => {
+    remito.tipo = 'remito';
+    remito.ordenCargadaId = id;
+    remito.ordenCargadaTipo = 'compra';
+    remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
+  });
   const dolar = await cotizacionOficial();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
@@ -430,6 +438,7 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     desde: desdeTercerizacion ? 'tercerizacion' : '',
     orden,
     facturasOrden,
+    remitosOrden,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     claseCuerpo: 'con-actividad',
   });

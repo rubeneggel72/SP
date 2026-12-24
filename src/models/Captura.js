@@ -13,9 +13,11 @@ const capturaSchema = new mongoose.Schema(
     subidoPorId: { type: String, default: '' },
     subidoPor: { type: String, default: '' },
     razonSocial: { type: String, default: '' },
+    cliente: { type: String, default: '' },
     cuit: { type: String, default: '' },
     numero: { type: String, default: '' },
     ordenCompra: { type: String, default: '' },
+    ordenEntrega: { type: String, default: '' },
     items: {
       type: [{
         descripcion: { type: String, default: '' },
@@ -32,6 +34,7 @@ const capturaSchema = new mongoose.Schema(
     lecturaError: { type: String, default: '' },
     ordenCargadaId: { type: Number, default: null },
     ordenCargadaNumero: { type: String, default: '' },
+    ordenCargadaTipo: { type: String, default: '' },
     ordenCargaError: { type: String, default: '' },
     texto: { type: String, default: '' },
     imagen: { type: Buffer, default: null },

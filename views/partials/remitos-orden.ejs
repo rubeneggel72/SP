@@ -1,0 +1,18 @@
+<h2 class="antes-panel">Remitos</h2>
+<section class="panel remitos-orden">
+  <% if (!(remitosOrden || []).length) { %>
+    <p class="ayuda">Todavía no hay remitos en esta orden.</p>
+  <% } %>
+  <% (remitosOrden || []).forEach(function (remito) { %>
+    <article class="remito-orden">
+      <% if (remito.puedeVer) { %>
+        <a class="remito-orden-foto" href="/capturas/<%= remito._id %>">
+          <img src="/capturas/<%= remito._id %>/archivo" alt="Remito <%= remito.numero || '' %>">
+        </a>
+        <a href="/capturas/<%= remito._id %>"><%= remito.razonSocial || remito.cliente || 'Remito' %><%= remito.numero ? ' · ' + remito.numero : '' %></a>
+      <% } else { %>
+        <span><%= remito.razonSocial || remito.cliente || 'Remito' %><%= remito.numero ? ' · ' + remito.numero : '' %></span>
+      <% } %>
+    </article>
+  <% }) %>
+</section>

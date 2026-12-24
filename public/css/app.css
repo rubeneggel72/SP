@@ -922,6 +922,24 @@ dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
 }
 .factura-orden form { margin: 0; }
 .factura-orden .boton { padding: 4px 10px; }
+.remitos-orden {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.remito-orden {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(220px, 100%);
+}
+.remito-orden-foto img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--borde-tabla);
+  background: #fff;
+}
 .compra-lineas { margin: 16px 0; }
 .tabla-wrap.compra-lineas { overflow: visible; max-width: 100%; }
 .compra-lineas input,

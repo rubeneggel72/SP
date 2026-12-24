@@ -32,6 +32,8 @@ const ProductoGenerico = require('../models/ProductoGenerico');
 const DespieceGenerico = require('../models/DespieceGenerico');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const OrdenVenta = require('../models/OrdenVenta');
+const Captura = require('../models/Captura');
+const { puedeAbrirCaptura } = require('../lib/capturas');
 const CompraForzada = require('../models/CompraForzada');
 const { volcarForzadas, fraseVolcado, retirarForzada, retirarVenta } = require('../lib/comprasKm');
 const { comprasPorProducto } = require('../lib/materialesCompra');
@@ -1272,10 +1274,20 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     cobrosError = cobros.cobrosError || '';
   }
   const dolar = !sector ? await cotizacionOficial() : null;
+  const remitosOrden = orden.estado === 'sale'
+    ? await Captura.find({ tipo: 'remito', clase: 'comun', ordenCargadaId: id })
+      .select('razonSocial cliente numero createdAt usuarioId subidoPorId clase tipo ordenCargadaId ordenCargadaTipo')
+      .sort({ updatedAt: -1 })
+      .lean()
+    : [];
+  remitosOrden.forEach((remito) => {
+    remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
+  });
   res.render('venta', {
     title: orden.numero || 'Venta',
     seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
     orden,
+    remitosOrden,
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     verPrecios: !sector,
     cobrosError,
