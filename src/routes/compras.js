@@ -11,7 +11,7 @@ const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, 
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
-const { asegurarImagen, etiquetaTipo, etiquetaClase, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
@@ -489,6 +489,7 @@ router.get('/compras/:id/facturas-buscar', requireSeccion('compras'), asyncRoute
     paginacion: paginar(pagina, paginas, q, { tipo: clase ? '' : (tipo || ''), clase: clase || '' }),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 

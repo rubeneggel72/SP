@@ -53,7 +53,7 @@
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/capturas/<%= fila._id %>">
             <td><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a></td>
-            <td><%= etiquetaClase(fila.clase) || etiquetaTipo(fila.tipo) %></td>
+            <td><%= etiquetaCategoria(fila.tipo, fila.clase) %></td>
             <td><%= fila.razonSocial || '—' %></td>
             <td><%= fila.cuit || '—' %></td>
             <td><%= fila.numero || '—' %></td>

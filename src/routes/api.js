@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
+const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, etiquetaCategoria, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, juntarVisibles } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
@@ -446,7 +446,7 @@ function capturaDe(doc) {
     tipo: doc.tipo,
     tipoEtiqueta: etiquetaTipo(doc.tipo),
     clase: doc.clase || '',
-    claseEtiqueta: etiquetaClase(doc.clase),
+    claseEtiqueta: etiquetaCategoria(doc.tipo, doc.clase),
     ancho: doc.ancho,
     alto: doc.alto,
     peso: doc.peso,
@@ -454,6 +454,7 @@ function capturaDe(doc) {
     razonSocial: doc.razonSocial || '',
     cuit: doc.cuit || '',
     numero: doc.numero || '',
+    ordenCompra: doc.ordenCompra || '',
     precio: doc.precio,
     precioTexto: doc.precio == null ? '' : formatPrecio(doc.precio),
     iva: doc.iva,

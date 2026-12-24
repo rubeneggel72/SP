@@ -1,7 +1,7 @@
 <%- include('partials/header') %>
 <div class="encabezado">
   <div>
-    <h1><%= etiquetaTipo(doc.tipo) %></h1>
+    <h1><%= etiquetaCategoria(doc.tipo, doc.clase) %></h1>
     <p class="ayuda"><%= doc.createdAt ? formatFecha(doc.createdAt) : '' %><% if (doc.usuario) { %> · <%= doc.usuario %><% } %> · <%= doc.ancho %> × <%= doc.alto %> px · <%= Math.max(1, Math.round(doc.peso / 1024)) %> KB</p>
   </div>
   <div class="acciones-top">
@@ -34,7 +34,7 @@
       <button class="boton" type="submit">Guardar</button>
     </form>
     <% } else if (doc.clase) { %>
-      <label>Categoría<input type="text" value="<%= etiquetaClase(doc.clase) || doc.clase %>" readonly></label>
+      <label>Categoría<input type="text" value="<%= etiquetaCategoria(doc.tipo, doc.clase) %>" readonly></label>
     <% } %>
     <label><%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %><input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
     <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
@@ -105,7 +105,7 @@
 </section>
 <dialog class="panel popup-foto" id="popup-foto" hidden>
   <div class="actividad-cabeza">
-    <h2><%= etiquetaTipo(doc.tipo) %></h2>
+    <h2><%= etiquetaCategoria(doc.tipo, doc.clase) %></h2>
     <button type="button" class="texto" id="cerrar-foto" aria-label="Cerrar">×</button>
   </div>
   <img class="captura-grande" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">

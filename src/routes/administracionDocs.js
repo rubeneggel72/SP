@@ -6,7 +6,7 @@ const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, termRegex, coincideBusqueda } = require('../lib/texto');
 const Captura = require('../models/Captura');
 const User = require('../models/User');
-const { etiquetaTipo, etiquetaClase } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria } = require('../lib/capturas');
 const { formatPrecio } = require('../lib/format');
 
 const router = express.Router();
@@ -133,6 +133,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     paginacion: paginar(pagina, paginas, q),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 
@@ -210,6 +211,7 @@ router.get('/administracion/viaticos/:id', requireSeccion('administracion'), asy
     paginacion: paginar(pagina, paginas, q),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 
@@ -281,6 +283,7 @@ router.get('/administracion/recupero-iva/:id', requireSeccion('administracion'),
     paginacion: paginar(pagina, paginas, q),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 
@@ -352,6 +355,7 @@ router.get('/administracion/recibo-adelanto/:id', requireSeccion('administracion
     paginacion: paginar(pagina, paginas, q),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 

@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -59,6 +59,7 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
     paginacion: paginar(pagina, paginas, q, { tipo: clase ? '' : (tipo || ''), clase: clase || '' }),
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 
@@ -105,7 +106,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
     : [];
   return res.render('captura', {
-    title: etiquetaTipo(doc.tipo),
+    title: etiquetaCategoria(doc.tipo, doc.clase),
     seccion: 'capturas',
     doc,
     usuarios,
@@ -115,6 +116,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     motivo: extra.motivo,
     etiquetaTipo,
     etiquetaClase,
+    etiquetaCategoria,
   });
 }));
 

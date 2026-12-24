@@ -14,6 +14,7 @@ const {
   cargarOrdenDetectada,
   etiquetaTipo,
   etiquetaClase,
+  etiquetaCategoria,
 } = require('./capturas');
 
 const CARPETA = path.resolve(__dirname, '../../data/whatsapp-docs');
@@ -170,8 +171,7 @@ async function buscarUsuario(nombre) {
 function preguntaConfirmarDoc(pendiente) {
   const lectura = pendiente && pendiente.lectura || {};
   const lineas = ['Antes de subirlo, confirmame esto.'];
-  const clase = etiquetaClase(pendiente && pendiente.clase);
-  lineas.push(`Categoría: ${clase || etiquetaTipo(pendiente && pendiente.tipoDoc)}`);
+  lineas.push(`Categoría: ${etiquetaCategoria(pendiente && pendiente.tipoDoc, pendiente && pendiente.clase)}`);
   if (pendiente && (pendiente.tipoDoc === 'factura' || pendiente.tipoDoc === 'remito' || pendiente.tipoDoc === 'cheque')) {
     lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
     if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);

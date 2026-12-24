@@ -59,6 +59,15 @@ function etiquetaClase(clase) {
   return CLASES[clase] || '';
 }
 
+function etiquetaCategoria(tipo, clase) {
+  const tipoTxt = etiquetaTipo(tipo);
+  let claseTxt = etiquetaClase(clase);
+  if (clase === 'proveedor') claseTxt = 'Proveedor';
+  if (clase === 'comun') claseTxt = 'Común';
+  if (claseTxt && tipoTxt && tipoTxt !== 'Documento') return `${tipoTxt} - ${claseTxt}`;
+  return claseTxt || tipoTxt;
+}
+
 function puedeVerCaptura(user, doc) {
   if (!user || !doc) return false;
   if (user.nivel === 'administrador') return true;
@@ -549,6 +558,7 @@ function textoBusqueda(doc) {
   return fold([
     etiquetaTipo(doc.tipo),
     etiquetaClase(doc.clase),
+    etiquetaCategoria(doc.tipo, doc.clase),
     doc.usuario,
     doc.razonSocial,
     doc.cuit,
@@ -1093,6 +1103,7 @@ module.exports = {
   claseDeTipo,
   etiquetaTipo,
   etiquetaClase,
+  etiquetaCategoria,
   puedeVerCaptura,
   juntarVisibles,
   rutaDe,
