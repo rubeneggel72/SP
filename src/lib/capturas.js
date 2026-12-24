@@ -243,6 +243,29 @@ function cuitDe(valor) {
   return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
 }
 
+const CUIT_EMPRESA = '20227156547';
+
+function esEmpresaPropia(nombre) {
+  const plano = fold(nombre);
+  if (!plano) return false;
+  if (plano.includes('ec-ingenieria') || plano.includes('ec ingenieria')) return true;
+  const compacto = plano.replace(/[^a-z0-9]+/g, '');
+  const coria = compacto.includes('coria');
+  const eggel = compacto.includes('eggel') || compacto.includes('egel') || compacto.includes('eggei');
+  return coria && eggel;
+}
+
+function corregirLecturaEmpresa(lectura, tipo) {
+  if (!lectura || typeof lectura !== 'object') return lectura;
+  const salida = { ...lectura };
+  if (String(salida.cuit || '').replace(/\D/g, '') === CUIT_EMPRESA) salida.cuit = '';
+  if (esEmpresaPropia(salida.razonSocial)) {
+    if (tipo === 'remito' && salida.cliente && !esEmpresaPropia(salida.cliente)) salida.razonSocial = salida.cliente;
+    else salida.razonSocial = '';
+  }
+  return salida;
+}
+
 function itemsDe(valor) {
   if (!Array.isArray(valor)) return [];
   return valor.slice(0, 8).map((item) => ({
@@ -473,9 +496,9 @@ function promptLectura(tipo) {
     return [
       'Leé este remito argentino.',
       'Respondé solo un JSON con las claves razonSocial, cliente, cuit, numero, ordenCompra, ordenEntrega, items, precio y moneda.',
-      'razonSocial es quien emite el remito, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
+      'razonSocial es la otra empresa del remito, no Eggel & Coria Ingeniería ni EC-INGENIERIA. Esa es nuestra empresa. Si el remito lo emitimos nosotros, razonSocial es el cliente o destinatario. Si lo emite un proveedor, razonSocial es el proveedor. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
       'cliente es el destinatario o cliente del remito, si figura. Si no está, vacío.',
-      'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
+      'cuit es el CUIT de esa otra empresa, con guiones. No uses el CUIT ni el CUIL 20-22715654-7 de Eggel & Coria o EC-INGENIERIA.',
       'numero es el número de remito completo, con punto de venta y ceros si figuran.',
       'ordenCompra es el número de orden de compra si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número de compra, devolvé ese número. Si no está, vacío. No uses el número del remito.',
       'ordenEntrega es la orden anotada en el remito. El formato es siempre S y 5 dígitos, por ejemplo S00802. Buscala en todo el remito, aunque diga orden, pedido o referencia. Devolvé exactamente S00802. Si no está, vacío. No uses el número del remito.',
@@ -501,8 +524,8 @@ function promptLectura(tipo) {
   return [
     'Leé esta factura o tique argentino.',
     'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio, iva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
-    'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
-    'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
+    'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso. No uses Eggel & Coria Ingeniería ni EC-INGENIERIA: esa es nuestra empresa y suele figurar como cliente.',
+    'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente. No uses el CUIT ni el CUIL 20-22715654-7 de Eggel & Coria o EC-INGENIERIA.',
     'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
     'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número, devolvé ese número. Si no está, vacío. No uses el número de la factura ni el del remito.',
     'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario. No pongas subtotales, IVA ni impuestos como renglones. Si no se leen, una lista vacía.',
@@ -587,7 +610,7 @@ async function leerFactura(buffer, tipo) {
       return lecturaErrorVacia(String(detalle || `No se pudo leer el documento (${res.status}).`).replace(/\s+/g, ' ').trim().slice(0, 240));
     }
     const leido = jsonDe(textoRespuesta(data)) || {};
-    return {
+    return corregirLecturaEmpresa({
       lectura: 'leida',
       lecturaError: '',
       razonSocial: String(leido.razonSocial || leido.razon_social || leido.banco || '').replace(/\s+/g, ' ').trim().slice(0, 160),
@@ -601,7 +624,7 @@ async function leerFactura(buffer, tipo) {
       iva: clase === 'factura' ? precioDe(leido.iva) : null,
       otrosImpuestos: clase === 'factura' ? otrosImpuestosDe(leido) : null,
       moneda: String(leido.moneda || '').replace(/\s+/g, '').trim().slice(0, 8).toUpperCase(),
-    };
+    }, clase);
   } catch (err) {
     return lecturaErrorVacia(err && err.name === 'AbortError'
       ? 'La lectura del documento tardó demasiado.'
@@ -743,6 +766,7 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer, tipo));
     lectura = juntarLecturas(lecturas);
   }
+  lectura = corregirLecturaEmpresa(lectura, tipo);
   const junta = await apilarPaginas(normalizadas);
   const imagen = await guardarImagenLista(tipo, junta);
   const subio = extra && extra.subio;
