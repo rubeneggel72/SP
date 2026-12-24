@@ -17,7 +17,7 @@ const {
   empezarEscaneo,
   seguirDocumento,
 } = require('./botWhatsappDocumento');
-const { transcribir, hablar } = require('./botWhatsappGrok');
+const { transcribir, hablar, responder } = require('./botWhatsappGrok');
 
 function firmaValida(raw, encabezado, secret) {
   if (!secret) return true;
@@ -110,7 +110,12 @@ function saludoDe(usuario) {
 }
 
 function preguntaEscanear(usuario) {
-  return `${saludoDe(usuario)} ¿Querés escanear algo?`;
+  return `${saludoDe(usuario)} ¿Querés escanear algo? También podés preguntarme por una orden o un dato que ya puedas ver.`;
+}
+
+function esSoloSaludo(texto) {
+  const limpio = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^(hola|buen dia|buenos dias|buenas|buenas tardes|buenas noches)$/.test(limpio);
 }
 
 function ultimoPreguntoEscanear(charla) {
@@ -384,16 +389,45 @@ async function atenderMensaje(mensaje) {
   }
 
   const charla = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('mensajes').lean();
-  let respuesta = preguntaEscanear(registrado.usuario);
   if (ultimoPreguntoEscanear(charla) && esSi(contenido.texto)) {
     await empezarEscaneo(registrado.telefonoCanon);
-    respuesta = preguntaTipo(registrado.usuario);
-  } else if (ultimoPreguntoEscanear(charla) && esNo(contenido.texto)) {
-    respuesta = 'Cuando quieras escanear algo, escribime hola.';
+    const respuestaScan = preguntaTipo(registrado.usuario);
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaScan);
+    await enviarTexto(de, respuestaScan);
+    await registrar(registrado, mensaje, 'enviado', respuestaScan, 0);
+    return;
   }
-  await recordarCharla(registrado.telefonoCanon, contenido.texto, respuesta);
-  await enviarTexto(de, respuesta);
-  await registrar(registrado, mensaje, 'enviado', respuesta, 0);
+  if (ultimoPreguntoEscanear(charla) && esNo(contenido.texto)) {
+    const respuestaNo = 'Cuando quieras escanear algo, escribime hola. Si necesitás un dato, preguntame.';
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaNo);
+    await enviarTexto(de, respuestaNo);
+    await registrar(registrado, mensaje, 'enviado', respuestaNo, 0);
+    return;
+  }
+  if (esSoloSaludo(contenido.texto)) {
+    const respuestaHola = preguntaEscanear(registrado.usuario);
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaHola);
+    await enviarTexto(de, respuestaHola);
+    await registrar(registrado, mensaje, 'enviado', respuestaHola, 0);
+    return;
+  }
+  let respuesta = 'No pude completar esa consulta. Probá de nuevo en un rato.';
+  let tokens = 0;
+  let audio = false;
+  try {
+    const salida = await responder({
+      usuario: registrado.usuario,
+      telefonoCanon: registrado.telefonoCanon,
+      texto: contenido.texto,
+      vinoAudio: contenido.audio,
+    });
+    respuesta = salida.texto;
+    tokens = salida.tokens || 0;
+    audio = Boolean(salida.audio);
+  } catch (err) {
+    respuesta = 'No pude completar esa consulta. Probá de nuevo en un rato.';
+  }
+  await mandarRespuesta(de, registrado, mensaje, respuesta, tokens, audio);
 }
 
 async function atenderWebhook(body) {

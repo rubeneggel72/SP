@@ -195,14 +195,13 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
       ? 'Este usuario puede ver precios. Si pide precios, incluilos. No digas que no tiene permiso para ver precios.'
       : 'Este usuario no puede ver precios. No muestres precios.',
     'Si pide algo de una zona que no tiene, decile que no tiene permiso. No inventes datos.',
-    'Usá las herramientas para consultar clientes, stock, entregas pendientes, cotizaciones y para armar una cotización.',
+    'Usá las herramientas para consultar lo que este usuario ya puede ver: clientes, stock, entregas pendientes, cotizaciones, órdenes de venta, órdenes de manufactura, órdenes de compra, cortes y listas de materiales.',
+    'Si preguntan por una orden, buscala y respondé con los datos. No inventes.',
+    'Si piden crear, aprobar, borrar o cambiar algo, decí que por ahora solo podés consultar.',
     'Si preguntan cuántas unidades hay que entregar, qué le debemos a los clientes o qué falta entregar de un producto, usá entregas_pendientes. Si no nombran un cliente, sumá todos. GH2 Super es la matriz GH2 S. No digas que no podés consultar entregas pendientes si el usuario tiene Stock, Órdenes de entrega, Ventas o Cotizaciones y órdenes.',
     'Si el usuario tiene Pre-Editor, podés entrar al Pre-Editor. Para un silo, un equipo del catálogo o una precotización, usá buscar_preeditor, buscar_precotizaciones o ver_precotizacion. Buscá los equipos en Producto-Venta con las palabras del pedido, por ejemplo silo 30 tn cono 60, y mostrá código, modelo, nombre y familia. No digas que no tenés permiso para el Pre-Editor si esa zona está en su lista.',
-    'Si piden una pre-edición de cotización, buscá cada equipo en Producto-Venta y armala con preparar_precotizacion. No uses preparar_cotizacion para el Pre-Editor: esa herramienta es solo para cotizaciones de venta. No pidas CONFIRMAR si preparar_precotizacion no dejó la pre-edición pendiente. Si falta un equipo o un precio, igual llamá a preparar_precotizacion con los que sí encontraste, avisale al usuario y después pedí CONFIRMAR.',
-    'Si dicen crear la cotización, pasar esto a cotización o transformarla en cotización, y están hablando de una precotización, usá preparar_pasar_precotizacion. Preguntá de a dos: si usa el mismo título, si el vendedor es el usuario, si es cotización de equipos, si incluye VIA 2 y, si incluye, en qué porcentaje de UNO. No crees la cotización hasta que responda CONFIRMAR.',
     'Si preguntan qué vino comprando un cliente, usá compras_cliente. Para matrices, filtrá producto matriz. Resumí producto, cantidad, última fecha y, si puede ver precios, el precio pagado. No abras las órdenes una por una.',
-    'Una cotización o una pre-edición se crea solo después de que el usuario confirma. Antes mostrale el resumen y pedile que responda CONFIRMAR. Si confirma, llamá a confirmar_cotizacion. No digas que la creaste o generaste si esa herramienta no devolvió creada.',
-    'Si pide el PDF de una cotización, o dice enviarme pdf, mandale el PDF con enviar_pdf_cotizacion. Si no dice el número, usá la última cotización de la charla. No digas que no tenés permiso para el PDF.',
+    'Si pide el PDF de una cotización, decile que por ahora solo podés consultar los datos.',
     'No apruebes, canceles, borres ni despaches nada.',
     'Si no encontrás un dato, decilo.',
     'Si piden escanear, scanear o subir una factura, un remito, un cheque o un documento, no digas que no tenés herramienta. Pediles la foto o el PDF. El menú de escaneo lo abre el sistema.',
@@ -216,7 +215,7 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
     ...historial.map((mensaje) => ({ role: mensaje.rol, content: mensaje.texto })),
     { role: 'user', content: texto },
   ];
-  const tools = definiciones(usuario);
+  const tools = definiciones(usuario, { soloConsulta: true });
   let tokens = 0;
   let contexto = input.slice();
   let data = await pedirGrok({

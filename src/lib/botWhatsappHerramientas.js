@@ -1,5 +1,9 @@
 const Contacto = require('../models/Contacto');
 const OrdenVenta = require('../models/OrdenVenta');
+const OrdenCompra = require('../models/OrdenCompra');
+const OrdenManufactura = require('../models/OrdenManufactura');
+const Corte = require('../models/Corte');
+const ListaMaterial = require('../models/ListaMaterial');
 const ProductoStock = require('../models/ProductoStock');
 const Product = require('../models/Product');
 const Quote = require('../models/Quote');
@@ -8,7 +12,7 @@ const { buscarProductos } = require('./stock');
 const { crearCotizacion, leerOrden, buscarClientes, buscarProductos: buscarProductosVenta } = require('./ventas');
 const { pasarPrecotizacion, vendedorPorNombre, porcentajeDe } = require('./precotizacionVenta');
 const { fold, terminosBusqueda, coincideBusqueda } = require('./texto');
-const { formatPrecio, formatCantidad, parseCantidad } = require('./format');
+const { formatPrecio, formatCantidad, formatDia, parseCantidad } = require('./format');
 const { puede, vePrecios } = require('./botWhatsapp');
 const { generarPdfCotizacion } = require('./pdfCotizacion');
 const { armarDescripcion, factoresMontaje } = require('./descripcion');
@@ -235,6 +239,196 @@ async function verCotizacion(consulta, usuario) {
       cantidad: linea.cantidad,
       precio: precios ? linea.precio : undefined,
       descuento: precios ? linea.descuento : undefined,
+    })),
+  };
+}
+
+function puedeManufactura(usuario) {
+  return puede(usuario, ['manufactura', 'compras', 'ingenieria']);
+}
+
+function puedeCompras(usuario) {
+  return puede(usuario, ['compras']);
+}
+
+function puedeCortes(usuario) {
+  return puede(usuario, ['cortes', 'compras', 'ingenieria']);
+}
+
+function puedeMateriales(usuario) {
+  return puede(usuario, ['compras', 'ingenieria']);
+}
+
+function puedeStock(usuario) {
+  return puede(usuario, ['stock', 'compras', 'ingenieria', 'manufactura', 'produccion', 'ventas', 'ordenesVenta', 'preeditor', 'crm']);
+}
+
+function estadoManufactura(orden) {
+  const lista = (orden && orden.estadosProduccion) || [];
+  const ultimo = lista[lista.length - 1];
+  return (ultimo && ultimo.estado) || '';
+}
+
+function resumenManufactura(orden) {
+  return {
+    id: orden.odooId,
+    referencia: orden.referencia || '',
+    producto: orden.producto || '',
+    cantidad: orden.cantidad,
+    cliente: orden.cliente || '',
+    origen: orden.origen || '',
+    titulo: orden.titulo || '',
+    estado: estadoManufactura(orden),
+    responsable: orden.responsable || '',
+    entrega: formatDia(orden.fechaEntrega),
+    listaMateriales: orden.listaMateriales || '',
+  };
+}
+
+async function buscarOrdenesManufactura(consulta, usuario) {
+  if (!puedeManufactura(usuario)) return sinPermiso('consultar órdenes de manufactura');
+  const q = termino(consulta);
+  const filtro = { oculto: { $ne: true } };
+  if (q) {
+    filtro.$or = [
+      { referencia: regex(q) },
+      { producto: regex(q) },
+      { cliente: regex(q) },
+      { origen: regex(q) },
+      { titulo: regex(q) },
+      { responsable: regex(q) },
+    ];
+  }
+  const filas = await OrdenManufactura.find(filtro).sort({ referencia: -1 }).limit(8).lean();
+  return { ordenes: filas.map(resumenManufactura) };
+}
+
+async function verOrdenManufactura(consulta, usuario) {
+  if (!puedeManufactura(usuario)) return sinPermiso('consultar órdenes de manufactura');
+  const q = termino(consulta);
+  if (!q) return { error: 'Indicá la orden, por ejemplo ALMAC/MNF/00198.' };
+  const orden = await OrdenManufactura.findOne({
+    oculto: { $ne: true },
+    $or: [{ referencia: regex(q) }, { odooId: Number(q) || -1 }, { origen: regex(q) }],
+  }).lean();
+  if (!orden) return { error: 'No encontré esa orden de manufactura.' };
+  const materiales = [];
+  const listas = orden.listasMaterial && orden.listasMaterial.listas || [];
+  listas.forEach((lista) => {
+    (lista.lineas || []).forEach((linea) => {
+      if (materiales.length < 20) {
+        materiales.push({
+          lista: lista.titulo || '',
+          producto: linea.nombre || '',
+          codigo: linea.codigo || '',
+          porUsar: linea.porUsar,
+          usado: linea.usado,
+        });
+      }
+    });
+  });
+  (orden.lineasExtra || []).forEach((linea) => {
+    if (materiales.length < 20) {
+      materiales.push({
+        lista: 'Extra',
+        producto: linea.nombre || '',
+        codigo: linea.codigo || '',
+        porUsar: linea.porUsar,
+        usado: linea.usado,
+      });
+    }
+  });
+  return { ...resumenManufactura(orden), materiales };
+}
+
+function resumenCompra(orden, precios) {
+  return {
+    id: orden.odooId,
+    numero: orden.numero || '',
+    proveedor: orden.proveedor || '',
+    titulo: orden.titulo || '',
+    estado: orden.estadoEtiqueta || orden.estado || '',
+    recepcion: orden.recepcionEtiqueta || '',
+    facturacion: orden.facturacionEtiqueta || '',
+    total: precios && orden.total != null ? formatPrecio(orden.total) : undefined,
+    moneda: precios ? orden.moneda : undefined,
+  };
+}
+
+async function buscarOrdenesCompra(consulta, usuario) {
+  if (!puedeCompras(usuario)) return sinPermiso('consultar órdenes de compra');
+  const q = termino(consulta);
+  const filtro = { estado: { $ne: 'cancel' } };
+  if (q) {
+    filtro.$or = [
+      { numero: regex(q) },
+      { proveedor: regex(q) },
+      { titulo: regex(q) },
+      { referencia: regex(q) },
+    ];
+  }
+  const filas = await OrdenCompra.find(filtro).sort({ confirmacion: -1, numero: -1 }).limit(8).lean();
+  return { ordenes: filas.map((fila) => resumenCompra(fila, true)) };
+}
+
+async function verOrdenCompra(consulta, usuario) {
+  if (!puedeCompras(usuario)) return sinPermiso('consultar órdenes de compra');
+  const q = termino(consulta);
+  if (!q) return { error: 'Indicá la orden, por ejemplo P01401.' };
+  const orden = await OrdenCompra.findOne({
+    $or: [{ numero: regex(q) }, { odooId: Number(q) || -1 }],
+  }).lean();
+  if (!orden) return { error: 'No encontré esa orden de compra.' };
+  return {
+    ...resumenCompra(orden, true),
+    lineas: (orden.lineas || []).slice(0, 20).map((linea) => ({
+      producto: linea.producto || linea.detalle || '',
+      cantidad: linea.cantidad,
+      precio: linea.precio,
+    })),
+  };
+}
+
+async function buscarCortes(consulta, usuario) {
+  if (!puedeCortes(usuario)) return sinPermiso('consultar cortes');
+  const q = termino(consulta);
+  const filtro = {};
+  if (q) {
+    filtro.$or = [
+      { nombre: regex(q) },
+      { proveedor: regex(q) },
+      { ordenCompra: regex(q) },
+      { textoFold: regex(q) },
+    ];
+    if (/^\d+$/.test(q)) filtro.$or.push({ numero: Number(q) });
+  }
+  const filas = await Corte.find(filtro).sort({ numero: -1 }).limit(8).populate('orden', 'referencia origen producto').lean();
+  return {
+    cortes: filas.map((fila) => ({
+      numero: fila.numero,
+      nombre: fila.nombre || '',
+      cantidad: fila.cantidad,
+      proveedor: fila.proveedor || '',
+      ordenCompra: fila.ordenCompra || '',
+      orden: fila.orden && fila.orden.referencia || '',
+      origen: fila.orden && fila.orden.origen || '',
+    })),
+  };
+}
+
+async function buscarMateriales(consulta, usuario) {
+  if (!puedeMateriales(usuario)) return sinPermiso('consultar listas de materiales');
+  const q = termino(consulta);
+  if (q.length < 2) return { error: 'Pedí al menos 2 letras o el nombre de la lista.' };
+  const filas = await ListaMaterial.find({
+    $or: [{ nombre: regex(q) }],
+  }).sort({ orden: 1 }).limit(8).lean();
+  return {
+    listas: filas.map((fila) => ({
+      id: fila.bomId,
+      nombre: fila.nombre || '',
+      productoId: fila.productoId,
+      renglones: (fila.lineas || []).length,
     })),
   };
 }
@@ -1045,8 +1239,9 @@ async function enviarPdfCotizacion(consulta, usuario, telefonoCanon) {
   return { enviado: true, numero: orden.numero, archivo: pdf.nombre };
 }
 
-function definiciones(usuario) {
+function definiciones(usuario, opciones) {
   const tools = [];
+  const soloConsulta = Boolean(opciones && opciones.soloConsulta);
   if (puede(usuario, ['ventas', 'ordenesVenta', 'contactos', 'crm'])) {
     tools.push({
       type: 'function',
@@ -1059,7 +1254,7 @@ function definiciones(usuario) {
       },
     });
   }
-  if (puede(usuario, ['stock', 'ventas', 'ordenesVenta', 'compras', 'produccion'])) {
+  if (puedeStock(usuario)) {
     tools.push({
       type: 'function',
       name: 'consultar_stock',
@@ -1083,6 +1278,71 @@ function definiciones(usuario) {
           cliente: { type: 'string', description: 'Cliente opcional. Vacío suma todos los clientes.' },
         },
         required: ['producto'],
+      },
+    });
+  }
+  if (puedeManufactura(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_ordenes_manufactura',
+      description: 'Busca órdenes de manufactura por referencia, producto, cliente, origen o título. Usala cuando pregunten por una orden de manufactura o ALMAC/MNF.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Referencia, producto, cliente u origen. Vacío lista las últimas.' } },
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'ver_orden_manufactura',
+      description: 'Muestra una orden de manufactura, su estado y los materiales. Usala cuando pregunten el detalle de una orden ALMAC/MNF o de una orden de venta que la originó.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Referencia como ALMAC/MNF/00198, origen S00811 o id.' } },
+        required: ['consulta'],
+      },
+    });
+  }
+  if (puedeCompras(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_ordenes_compra',
+      description: 'Busca órdenes de compra por número, proveedor o título.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número P01401, proveedor o título. Vacío lista las últimas.' } },
+      },
+    });
+    tools.push({
+      type: 'function',
+      name: 'ver_orden_compra',
+      description: 'Muestra una orden de compra y sus renglones.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número como P01401.' } },
+        required: ['consulta'],
+      },
+    });
+  }
+  if (puedeCortes(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_cortes',
+      description: 'Busca cortes por número, plano, proveedor u orden de compra.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Número, plano, proveedor o P01307. Vacío lista los últimos.' } },
+      },
+    });
+  }
+  if (puedeMateriales(usuario)) {
+    tools.push({
+      type: 'function',
+      name: 'buscar_materiales',
+      description: 'Busca listas de materiales por nombre.',
+      parameters: {
+        type: 'object',
+        properties: { consulta: { type: 'string', description: 'Nombre de la lista o del producto.' } },
+        required: ['consulta'],
       },
     });
   }
@@ -1120,7 +1380,7 @@ function definiciones(usuario) {
       },
     });
   }
-  if (puedePdf(usuario)) {
+  if (!soloConsulta && puedePdf(usuario)) {
     tools.push({
       type: 'function',
       name: 'enviar_pdf_cotizacion',
@@ -1162,7 +1422,7 @@ function definiciones(usuario) {
         required: ['consulta'],
       },
     });
-    tools.push({
+    if (!soloConsulta) tools.push({
       type: 'function',
       name: 'preparar_pasar_precotizacion',
       description: 'Pasa una precotización a cotización de venta. Si faltan datos, devuelve hasta dos preguntas. No crea nada hasta que el usuario confirme. Usala cuando digan crear la cotización, pasar esto a cotización o transformarla en cotización, si están hablando de una precotización.',
@@ -1180,7 +1440,7 @@ function definiciones(usuario) {
         },
       },
     });
-    tools.push({
+    if (!soloConsulta) tools.push({
       type: 'function',
       name: 'preparar_precotizacion',
       description: 'Arma una pre-edición de cotización del Pre-Editor con equipos de Producto-Venta y la deja pendiente. No la crea hasta que el usuario confirme. Usala cuando pidan una pre-edición, no una cotización de venta.',
@@ -1206,7 +1466,7 @@ function definiciones(usuario) {
       },
     });
   }
-  if (puede(usuario, ['ventas', 'ordenesVenta'])) {
+  if (!soloConsulta && puede(usuario, ['ventas', 'ordenesVenta'])) {
     tools.push({
       type: 'function',
       name: 'preparar_cotizacion',
@@ -1247,7 +1507,7 @@ function definiciones(usuario) {
       description: 'Descarta la cotización que estaba esperando confirmación.',
       parameters: { type: 'object', properties: {} },
     });
-  } else if (puede(usuario, ['preeditor'])) {
+  } else if (!soloConsulta && puede(usuario, ['preeditor'])) {
     tools.push({
       type: 'function',
       name: 'confirmar_cotizacion',
@@ -1270,9 +1530,15 @@ async function ejecutarHerramienta(nombre, args, usuario, telefonoCanon) {
     return buscarClientesBot(args.consulta);
   }
   if (nombre === 'consultar_stock') {
-    if (!puede(usuario, ['stock', 'ventas', 'ordenesVenta', 'compras', 'produccion'])) return sinPermiso('consultar stock');
+    if (!puedeStock(usuario)) return sinPermiso('consultar stock');
     return consultarStock(args.consulta, usuario);
   }
+  if (nombre === 'buscar_ordenes_manufactura') return buscarOrdenesManufactura(args.consulta, usuario);
+  if (nombre === 'ver_orden_manufactura') return verOrdenManufactura(args.consulta, usuario);
+  if (nombre === 'buscar_ordenes_compra') return buscarOrdenesCompra(args.consulta, usuario);
+  if (nombre === 'ver_orden_compra') return verOrdenCompra(args.consulta, usuario);
+  if (nombre === 'buscar_cortes') return buscarCortes(args.consulta, usuario);
+  if (nombre === 'buscar_materiales') return buscarMateriales(args.consulta, usuario);
   if (nombre === 'entregas_pendientes') return entregasPendientes(args, usuario);
   if (nombre === 'buscar_preeditor') return buscarPreeditor(args.consulta, usuario);
   if (nombre === 'buscar_precotizaciones') return buscarPrecotizaciones(args.consulta, usuario);
