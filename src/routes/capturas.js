@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, sugerencias, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, precioDe, puedeVerCaptura, juntarVisibles } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -94,8 +94,12 @@ router.post('/capturas/:id/borrar', requireUser, asyncRoute(async (req, res) => 
 }));
 
 router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
-  const doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('-imagen').lean() : null;
+  let doc = idDe(req.params.id) ? await Captura.findById(req.params.id).select('-imagen').lean() : null;
   if (!puedeVerCaptura(req.session.user, doc)) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'Ese documento no existe.' });
+  if (doc.clase === 'proveedores' && !doc.ordenCargadaId) {
+    const carga = await cargarOrdenDetectada(doc, req.session.user);
+    if (carga.cargada) doc = await Captura.findById(doc._id).select('-imagen').lean();
+  }
   const extra = await sugerencias(doc);
   const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()

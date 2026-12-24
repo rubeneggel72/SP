@@ -170,14 +170,23 @@ async function buscarUsuario(nombre) {
 function preguntaConfirmarDoc(pendiente) {
   const lectura = pendiente && pendiente.lectura || {};
   const lineas = ['Antes de subirlo, confirmame esto.'];
-  const tipo = etiquetaTipo(pendiente && pendiente.tipoDoc);
   const clase = etiquetaClase(pendiente && pendiente.clase);
-  lineas.push(`Tipo: ${tipo}${clase ? ' · ' + clase : ''}`);
-  if (pendiente && pendiente.tipoDoc === 'factura') {
-    lineas.push(`Razón social: ${lectura.razonSocial || '—'}`);
-    lineas.push(`CUIT: ${lectura.cuit || '—'}`);
+  lineas.push(`Categoría: ${clase || etiquetaTipo(pendiente && pendiente.tipoDoc)}`);
+  if (pendiente && (pendiente.tipoDoc === 'factura' || pendiente.tipoDoc === 'remito' || pendiente.tipoDoc === 'cheque')) {
+    lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
+    if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
     lineas.push(`Número: ${lectura.numero || '—'}`);
-    lineas.push(`Total: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+    if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
+    if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
+      lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+    }
+    if (pendiente.tipoDoc === 'factura') {
+      lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Otros impuestos: ${lectura.otrosImpuestos == null ? '—' : formatPrecio(lectura.otrosImpuestos)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+    }
+    if (lectura.lectura === 'error' || lectura.lectura === 'sin-clave') {
+      lineas.push(lectura.lecturaError || 'No se pudieron leer los datos.');
+    }
   }
   lineas.push(`Lo vinculo a ${pendiente && pendiente.asignadoNombre || 'esa persona'}.`);
   lineas.push('Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si te confundiste, escribí volver.');
@@ -240,7 +249,8 @@ async function recibirArchivo(telefonoCanon, media) {
   }
   const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).select('pendiente').lean();
   const previo = charla && charla.pendiente;
-  if (previo && previo.tipo === 'documento') await limpiarPendiente(telefonoCanon, previo);
+  const esperaArchivo = previo && previo.tipo === 'documento' && !previo.archivo;
+  if (previo && previo.tipo === 'documento' && previo.archivo) await limpiarPendiente(telefonoCanon, previo);
   const anterior = previo && previo.tipo === 'documento'
     ? (previo.anterior || null)
     : (previo || null);
@@ -250,15 +260,32 @@ async function recibirArchivo(telefonoCanon, media) {
   await fs.promises.writeFile(path.join(CARPETA, archivo), media.buffer);
   const pendiente = {
     tipo: 'documento',
-    paso: 'tipo',
+    paso: esperaArchivo ? (previo.paso || 'tipo') : 'tipo',
     archivo,
     nombre: String(media.nombre || (pdf ? 'documento.pdf' : 'imagen.jpg')).slice(0, 120),
-    tipoDoc: '',
-    clase: '',
+    tipoDoc: esperaArchivo ? (previo.tipoDoc || '') : '',
+    clase: esperaArchivo ? (previo.clase || '') : '',
     anterior,
   };
   await guardarPendiente(telefonoCanon, pendiente);
   return { pendiente };
+}
+
+async function empezarEscaneo(telefonoCanon) {
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon }).select('pendiente').lean();
+  const previo = charla && charla.pendiente;
+  if (previo && previo.tipo === 'documento') return previo;
+  const pendiente = {
+    tipo: 'documento',
+    paso: 'tipo',
+    archivo: '',
+    nombre: '',
+    tipoDoc: '',
+    clase: '',
+    anterior: previo || null,
+  };
+  await guardarPendiente(telefonoCanon, pendiente);
+  return pendiente;
 }
 
 async function paginasDeArchivo(buffer, nombre) {
@@ -396,6 +423,10 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     actual.clase = clase;
     actual.paso = 'listo';
   }
+  if (!actual.archivo) {
+    await guardarPendiente(telefonoCanon, actual);
+    return { texto: 'Mandame la foto o el PDF.' };
+  }
   const leido = await leerDocumento(actual);
   if (leido.error) return { texto: leido.error };
   const corto = usuarioCaptura(usuario);
@@ -418,6 +449,7 @@ module.exports = {
   listoParaGuardar,
   recibirPdf: recibirArchivo,
   recibirArchivo,
+  empezarEscaneo,
   seguirDocumento,
   limpiarPendiente,
 };

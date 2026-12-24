@@ -11,14 +11,14 @@
     </form>
   </div>
 </div>
-<section class="panel carga<%= doc.tipo === 'factura' ? ' captura-lado' : '' %>">
+<section class="panel carga captura-lado">
   <button type="button" class="captura-abrir" id="abrir-foto" aria-label="Ver la foto más grande">
     <img class="captura-foto" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
   </button>
-<% if (doc.tipo === 'factura') { %>
   <div class="captura-datos">
   <h2>Datos leídos</h2>
   <div class="ficha">
+    <% if (doc.tipo === 'factura') { %>
     <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/clase">
       <label>Clasificación
         <select name="clase">
@@ -26,20 +26,27 @@
           <option value="servicios" <%= doc.clase === 'servicios' ? 'selected' : '' %>>Servicios</option>
           <option value="proveedores" <%= doc.clase === 'proveedores' ? 'selected' : '' %>>Proveedores</option>
           <option value="gastos" <%= doc.clase === 'gastos' ? 'selected' : '' %>>Gastos</option>
-          <option value="viaticos" <%= doc.clase === 'viaticos' ? 'selected' : '' %>>Gastos - Viáticos</option>
-          <option value="recuperoiva" <%= doc.clase === 'recuperoiva' ? 'selected' : '' %>>Gastos - Recupero IVA</option>
-          <option value="reciboadelanto" <%= doc.clase === 'reciboadelanto' ? 'selected' : '' %>>Gastos - Recibo adelanto</option>
+          <option value="viaticos" <%= doc.clase === 'viaticos' ? 'selected' : '' %>>Viáticos</option>
+          <option value="recuperoiva" <%= doc.clase === 'recuperoiva' ? 'selected' : '' %>>Recupero IVA</option>
+          <option value="reciboadelanto" <%= doc.clase === 'reciboadelanto' ? 'selected' : '' %>>Recibo adelanto</option>
         </select>
       </label>
       <button class="boton" type="submit">Guardar</button>
     </form>
-    <label>Razón social<input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
+    <% } else if (doc.clase) { %>
+      <label>Categoría<input type="text" value="<%= etiquetaClase(doc.clase) || doc.clase %>" readonly></label>
+    <% } %>
+    <label><%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %><input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
     <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
     <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>
-    <% if (doc.clase === 'proveedores') { %>
+    <% if (doc.clase === 'proveedores' || doc.clase === 'proveedor') { %>
       <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
     <% } %>
-    <label>Total<input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <% if (doc.tipo === 'factura') { %>
+    <label>IVA<input type="text" value="<%= doc.iva == null ? '—' : (formatPrecio(doc.iva) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <label>Otros impuestos<input type="text" value="<%= doc.otrosImpuestos == null ? '—' : (formatPrecio(doc.otrosImpuestos) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <% } %>
     <% if (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto') { %>
       <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/adelanto">
         <label>Persona
@@ -95,7 +102,6 @@
     </p>
   <% } %>
   </div>
-<% } %>
 </section>
 <dialog class="panel popup-foto" id="popup-foto" hidden>
   <div class="actividad-cabeza">

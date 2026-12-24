@@ -30,9 +30,9 @@
   · <a href="<%= arma({ clase: 'servicios' }) %>">Servicios</a>
   · <a href="<%= arma({ clase: 'proveedores' }) %>">Proveedores</a>
   · <a href="<%= arma({ clase: 'gastos' }) %>">Gastos</a>
-  · <a href="<%= arma({ clase: 'viaticos' }) %>">Gastos - Viáticos</a>
-  · <a href="<%= arma({ clase: 'recuperoiva' }) %>">Gastos - Recupero IVA</a>
-  · <a href="<%= arma({ clase: 'reciboadelanto' }) %>">Gastos - Recibo adelanto</a>
+  · <a href="<%= arma({ clase: 'viaticos' }) %>">Viáticos</a>
+  · <a href="<%= arma({ clase: 'recuperoiva' }) %>">Recupero IVA</a>
+  · <a href="<%= arma({ clase: 'reciboadelanto' }) %>">Recibo adelanto</a>
 </p>
 <div class="tabla-wrap">
   <table class="datos">
@@ -55,7 +55,7 @@
       <% filas.forEach(function (fila, i) { %>
         <tr class="<%= i % 2 ? 'banda' : '' %>">
           <td><% if (elegir) { %><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %><% } else { %><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a><% } %></td>
-          <td><%= etiquetaTipo(fila.tipo) %><% if (etiquetaClase(fila.clase)) { %> · <%= etiquetaClase(fila.clase) %><% } %></td>
+          <td><%= etiquetaClase(fila.clase) || etiquetaTipo(fila.tipo) %></td>
           <td><%= fila.razonSocial || '—' %></td>
           <td><%= fila.cuit || '—' %></td>
           <td><%= fila.numero || '—' %></td>

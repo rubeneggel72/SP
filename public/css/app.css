@@ -1280,6 +1280,8 @@ body.lista-fit .tabla-panel { overflow: hidden; padding-bottom: 16px; }
 body.lista-fit .tabla-wrap,
 body.lista-fit .tabla-wrap.alta { overflow: hidden; max-height: none; }
 body.lista-fit table.datos { width: 100%; table-layout: fixed; }
+body.lista-fit .tabla-wrap.tabla-gastos { overflow: auto; }
+body.lista-fit table.datos.tabla-gastos { table-layout: auto; min-width: 1180px; }
 body.lista-fit table.datos th { position: static; white-space: normal; line-height: 1.15; }
 body.lista-fit span.recorte,
 body.lista-fit a.recorte {

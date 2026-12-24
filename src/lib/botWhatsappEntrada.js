@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
 const BotWhatsappMensaje = require('../models/BotWhatsappMensaje');
-const { leerConfig, usuarioDeTelefono, guardarMensajeBot, guardarInstrucciones, pedidoNika } = require('./botWhatsapp');
+const { leerConfig, usuarioDeTelefono, guardarMensajeBot } = require('./botWhatsapp');
 const { bajarMedia, bajarDocumento, bajarImagen, enviarTexto, enviarAudio } = require('./botWhatsappApi');
 const {
   recibirAdelanto,
@@ -14,11 +14,10 @@ const {
   eligeAdelanto,
   listoParaGuardar,
   recibirArchivo,
+  empezarEscaneo,
   seguirDocumento,
 } = require('./botWhatsappDocumento');
-const { responder, transcribir, hablar, interpretarEnsenanza } = require('./botWhatsappGrok');
-const { confirmarCotizacion, cancelarPendiente, enviarPdfCotizacion, preguntasPasar } = require('./botWhatsappHerramientas');
-const Quote = require('../models/Quote');
+const { transcribir, hablar } = require('./botWhatsappGrok');
 
 function firmaValida(raw, encabezado, secret) {
   if (!secret) return true;
@@ -84,6 +83,44 @@ function pedidoAprende(texto) {
   const hallado = limpio.match(/^[¡!¿?\s]*aprend[eé]\s+esto\b\s*[:.,;-]?\s*([\s\S]*)$/i);
   if (!hallado) return null;
   return hallado[1].trim();
+}
+
+function pideEscanear(texto) {
+  const limpio = String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return /\b(escane\w*|scane\w*|scanneo|scanner|scan)\b/.test(limpio);
+}
+
+function nombreCorto(usuario) {
+  const nombre = String((usuario && (usuario.nombre || usuario.email)) || '').trim();
+  return nombre.split(/\s+/)[0] || '';
+}
+
+function saludoDe(usuario) {
+  const hora = Number(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    hour: '2-digit',
+    hour12: false,
+  }).format(new Date()));
+  let saludo = 'Hola';
+  if (hora < 12) saludo = 'Buen día';
+  else if (hora < 20) saludo = 'Buenas tardes';
+  else saludo = 'Buenas noches';
+  const nombre = nombreCorto(usuario);
+  return nombre ? `${saludo} ${nombre}.` : `${saludo}.`;
+}
+
+function preguntaEscanear(usuario) {
+  return `${saludoDe(usuario)} ¿Querés escanear algo?`;
+}
+
+function ultimoPreguntoEscanear(charla) {
+  const mensajes = (charla && charla.mensajes) || [];
+  for (let i = mensajes.length - 1; i >= 0; i -= 1) {
+    if (mensajes[i] && mensajes[i].rol === 'assistant') {
+      return /quer[eé]s escanear algo/i.test(String(mensajes[i].texto || ''));
+    }
+  }
+  return false;
 }
 
 function numeroCotizacion(texto) {
@@ -226,7 +263,23 @@ async function atenderMensaje(mensaje) {
         if (!media.mime && mensaje.document && mensaje.document.mime) media.mime = mensaje.document.mime;
       }
       const recibido = await recibirArchivo(registrado.telefonoCanon, media);
-      respuestaDoc = recibido.error || preguntaTipo(registrado.usuario);
+      if (recibido.error) {
+        respuestaDoc = recibido.error;
+      } else if (recibido.pendiente && recibido.pendiente.paso === 'listo' && recibido.pendiente.tipoDoc && recibido.pendiente.archivo) {
+        await enviarTexto(de, 'Leyendo...');
+        await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
+        const seguido = await seguirDocumento(
+          registrado.telefonoCanon,
+          recibido.pendiente,
+          '',
+          registrado.usuario
+        );
+        respuestaDoc = seguido.texto;
+      } else if (recibido.pendiente && recibido.pendiente.paso === 'clase' && recibido.pendiente.tipoDoc) {
+        respuestaDoc = preguntaClase(recibido.pendiente.tipoDoc);
+      } else {
+        respuestaDoc = preguntaTipo(registrado.usuario);
+      }
     } catch (err) {
       respuestaDoc = contenido.imagen ? 'No pude bajar la imagen. Mandala de nuevo.' : 'No pude bajar el archivo. Mandalo de nuevo.';
     }
@@ -321,128 +374,26 @@ async function atenderMensaje(mensaje) {
     return;
   }
 
-  const restoNika = pedidoNika(contenido.texto);
-  const textoPedido = restoNika !== null ? (restoNika || 'Hola') : contenido.texto;
-  const configPedido = restoNika !== null ? await leerConfig() : null;
-  const modeloPedido = configPedido ? configPedido.modeloNika : '';
-
-  const charla = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).lean();
-  const pendiente = charla && charla.pendiente && (charla.pendiente.tipo === 'cotizacion' || charla.pendiente.tipo === 'precotizacion' || charla.pendiente.tipo === 'pasar_precotizacion');
-  const afirma = esSi(textoPedido);
-  const pidioConfirmar = ultimoBotPidioConfirmar(charla);
-  let respuesta;
-  let tokens = 0;
-  let viaGrok = false;
-  let textoGrok = '';
-  try {
-    const ensenanza = pedidoAprende(textoPedido);
-    if (ensenanza !== null) {
-      if (!ensenanza) {
-        respuesta = 'Escribí qué tengo que aprender después de Aprende esto.';
-      } else {
-        try {
-          const interpretada = await interpretarEnsenanza(ensenanza, modeloPedido || undefined);
-          const lineas = await guardarInstrucciones({
-            usuario: registrado.usuario,
-            origen: 'whatsapp',
-            original: ensenanza,
-            lineas: interpretada.lineas,
-          });
-          tokens = interpretada.tokens || 0;
-          respuesta = `Aprendí esto:\n${lineas.map((linea) => `- ${linea}`).join('\n')}`;
-        } catch (err) {
-          try {
-            const lineas = await guardarInstrucciones({
-              usuario: registrado.usuario,
-              origen: 'whatsapp',
-              original: ensenanza,
-              lineas: [ensenanza],
-            });
-            respuesta = `Aprendí esto:\n${lineas.map((linea) => `- ${linea}`).join('\n')}`;
-          } catch (guardar) {
-            respuesta = 'No pude guardar eso para aprenderlo. Probá de nuevo.';
-          }
-        }
-      }
-    } else if (pendiente && afirma && !(pendiente.tipo === 'pasar_precotizacion' && preguntasPasar(pendiente).length)) {
-      const creada = await confirmarCotizacion(registrado.usuario, registrado.telefonoCanon);
-      respuesta = creada.error
-        ? creada.error
-        : (creada.aviso || `Listo. Creé la cotización ${creada.numero}.`);
-    } else if (pendiente && esNo(textoPedido) && !(pendiente.tipo === 'pasar_precotizacion' && preguntasPasar(pendiente).length)) {
-      await cancelarPendiente(registrado.telefonoCanon);
-      respuesta = pendiente.tipo === 'precotizacion'
-        ? 'Listo, no creé la pre-edición.'
-        : 'Listo, no creé la cotización.';
-    } else if (!pendiente && afirma && pidioConfirmar) {
-      respuesta = 'No quedó nada pendiente para crear. Pedime de nuevo la precotización con el cliente y los equipos.';
-    } else if (pidePdf(textoPedido)) {
-      const numero = await cotizacionPedida(textoPedido, registrado.telefonoCanon, charla && charla.mensajes);
-      if (!numero) {
-        respuesta = 'Decime el número de cotización, por ejemplo enviarme pdf S00856.';
-      } else {
-        const enviado = await enviarPdfCotizacion(numero, registrado.usuario, registrado.telefonoCanon);
-        respuesta = enviado.error ? enviado.error : `Te mandé el PDF de ${enviado.numero}.`;
-      }
-    } else {
-      const salida = await responder({
-        usuario: registrado.usuario,
-        telefonoCanon: registrado.telefonoCanon,
-        texto: textoPedido,
-        vinoAudio: contenido.audio,
-        modelo: modeloPedido || undefined,
-      });
-      viaGrok = true;
-      textoGrok = salida.texto;
-      respuesta = salida.texto;
-      tokens = salida.tokens || 0;
-      if (pideRespuestaConfirmar(respuesta)) {
-        const ahora = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
-        if (!(ahora && ahora.pendiente)) {
-          respuesta = 'No pude dejarla lista para crear. Pedime de nuevo el cliente y los equipos.';
-        }
-      }
-      if (diceQueCreo(respuesta)) {
-        const ahora = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('pendiente').lean();
-        if (ahora && ahora.pendiente) {
-          respuesta = 'Todavía no la creé. Respondé CONFIRMAR para guardarla.';
-        } else {
-          const usuarioId = registrado.usuario._id || registrado.usuario.id;
-          const reciente = usuarioId
-            ? await Quote.findOne({
-              usuario: usuarioId,
-              createdAt: { $gte: new Date(Date.now() - 2 * 60 * 1000) },
-            }).select('_id cliente').lean()
-            : null;
-          if (!reciente) {
-            respuesta = 'No llegué a guardarla. Pedime de nuevo la precotización y confirmá cuando te lo pida.';
-          }
-        }
-      }
-      if (salida.audio) {
-        if (respuesta !== textoGrok) await corregirUltimaRespuesta(registrado.telefonoCanon, respuesta);
-        await mandarRespuesta(de, registrado, mensaje, respuesta, tokens, true);
-        return;
-      }
-    }
-
-    if (viaGrok) {
-      if (respuesta !== textoGrok) await corregirUltimaRespuesta(registrado.telefonoCanon, respuesta);
-    } else {
-      await recordarCharla(registrado.telefonoCanon, contenido.texto, respuesta);
-    }
-
-    const config = await leerConfig();
-    const mandarAudio = config.respuesta === 'audio' || (config.respuesta === 'auto' && contenido.audio);
-    await mandarRespuesta(de, registrado, mensaje, respuesta, tokens, mandarAudio);
-  } catch (err) {
-    console.error('No se pudo atender un mensaje de WhatsApp.', err && err.message ? err.message : err);
-    const aviso = 'No pude completar eso. Probá de nuevo en un rato.';
-    try {
-      await enviarTexto(de, aviso);
-      await registrar(registrado, mensaje, 'enviado', aviso, tokens);
-    } catch (envio) { /* el aviso no puede frenar el mensaje */ }
+  if (pideEscanear(contenido.texto)) {
+    await empezarEscaneo(registrado.telefonoCanon);
+    const respuestaScan = preguntaTipo(registrado.usuario);
+    await recordarCharla(registrado.telefonoCanon, contenido.texto, respuestaScan);
+    await enviarTexto(de, respuestaScan);
+    await registrar(registrado, mensaje, 'enviado', respuestaScan, 0);
+    return;
   }
+
+  const charla = await BotWhatsappCharla.findOne({ telefonoCanon: registrado.telefonoCanon }).select('mensajes').lean();
+  let respuesta = preguntaEscanear(registrado.usuario);
+  if (ultimoPreguntoEscanear(charla) && esSi(contenido.texto)) {
+    await empezarEscaneo(registrado.telefonoCanon);
+    respuesta = preguntaTipo(registrado.usuario);
+  } else if (ultimoPreguntoEscanear(charla) && esNo(contenido.texto)) {
+    respuesta = 'Cuando quieras escanear algo, escribime hola.';
+  }
+  await recordarCharla(registrado.telefonoCanon, contenido.texto, respuesta);
+  await enviarTexto(de, respuesta);
+  await registrar(registrado, mensaje, 'enviado', respuesta, 0);
 }
 
 async function atenderWebhook(body) {

@@ -25,6 +25,8 @@ const capturaSchema = new mongoose.Schema(
       default: [],
     },
     precio: { type: Number, default: null },
+    iva: { type: Number, default: null },
+    otrosImpuestos: { type: Number, default: null },
     moneda: { type: String, default: '' },
     lectura: { type: String, default: '' },
     lecturaError: { type: String, default: '' },

@@ -18,7 +18,7 @@
         <tr>
           <th>Usuario</th>
           <th class="num"><%= columna %></th>
-          <th class="num">Total</th>
+          <th class="num"><%= typeof columnaTotal !== 'undefined' && columnaTotal ? columnaTotal : 'Total' %></th>
         </tr>
       </thead>
       <tbody>

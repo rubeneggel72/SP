@@ -23,9 +23,9 @@ const CLASES = {
   servicios: 'Servicios',
   proveedores: 'Proveedores',
   gastos: 'Gastos',
-  viaticos: 'Gastos - Viáticos',
-  recuperoiva: 'Gastos - Recupero IVA',
-  reciboadelanto: 'Gastos - Recibo adelanto',
+  viaticos: 'Viáticos',
+  recuperoiva: 'Recupero IVA',
+  reciboadelanto: 'Recibo adelanto',
   proveedor: 'De proveedor',
   comun: 'Común',
 };
@@ -104,7 +104,7 @@ function bordeBlanco(data, width, height, channels) {
       suma += valor;
       if (valor < 228) oscuros += 1;
     }
-    return suma / width >= 246 && oscuros <= Math.max(40, Math.round(width * 0.04));
+    return suma / width >= 246 && oscuros <= Math.max(6, Math.round(width * 0.003));
   };
   const columnaClara = (x) => {
     let suma = 0;
@@ -114,7 +114,7 @@ function bordeBlanco(data, width, height, channels) {
       suma += valor;
       if (valor < 228) oscuros += 1;
     }
-    return suma / height >= 246 && oscuros <= Math.max(40, Math.round(height * 0.04));
+    return suma / height >= 246 && oscuros <= Math.max(6, Math.round(height * 0.003));
   };
   let arriba = 0;
   let abajo = height - 1;
@@ -124,6 +124,11 @@ function bordeBlanco(data, width, height, channels) {
   while (abajo > arriba && filaClara(abajo)) abajo -= 1;
   while (izquierda < derecha && columnaClara(izquierda)) izquierda += 1;
   while (derecha > izquierda && columnaClara(derecha)) derecha -= 1;
+  const margen = Math.max(18, Math.round(Math.min(width, height) * 0.02));
+  arriba = Math.max(0, arriba - margen);
+  abajo = Math.min(height - 1, abajo + margen);
+  izquierda = Math.max(0, izquierda - margen);
+  derecha = Math.min(width - 1, derecha + margen);
   if (arriba === 0 && abajo === height - 1 && izquierda === 0 && derecha === width - 1) return null;
   if (derecha - izquierda < 40 || abajo - arriba < 40) return null;
   return { left: izquierda, top: arriba, width: derecha - izquierda + 1, height: abajo - arriba + 1 };
@@ -209,9 +214,84 @@ function itemsDe(valor) {
 }
 
 function codigoOrden(valor) {
-  const texto = String(valor || '').toUpperCase().replace(/\s+/g, '');
-  const hallado = texto.match(/P\d{3,6}/);
-  return hallado ? hallado[0] : '';
+  const texto = String(valor || '').toUpperCase();
+  const compacto = texto.replace(/\s+/g, '');
+  const conP = compacto.match(/P\d{3,6}/);
+  if (conP) return `P${conP[0].slice(1).padStart(5, '0')}`;
+  const conOc = texto.match(/(?:ORDEN\s*DE\s*COMPRA|O\.?\s*C\.?)\s*[:#-]?\s*(\d{3,6})\b/);
+  if (conOc) return `P${conOc[1].padStart(5, '0')}`;
+  const solo = compacto.match(/^\d{3,6}$/);
+  if (solo) return `P${solo[0].padStart(5, '0')}`;
+  return '';
+}
+
+function numerosOrden(codigo) {
+  const digitos = String(codigo || '').replace(/\D/g, '');
+  if (!digitos) return [];
+  return [...new Set([`P${digitos.padStart(5, '0')}`, `P${digitos}`, String(codigo || '').toUpperCase()])];
+}
+
+function casiIgualImporte(a, b) {
+  return a != null && b != null && Math.abs(a - b) < 0.021;
+}
+
+function unicosImportes(valores) {
+  const salida = [];
+  (valores || []).forEach((valor) => {
+    if (valor == null) return;
+    if (!salida.some((visto) => casiIgualImporte(visto, valor))) salida.push(valor);
+  });
+  return salida;
+}
+
+function subconjuntosImportes(lista) {
+  const salida = [];
+  const total = 1 << lista.length;
+  for (let mascara = 1; mascara < total; mascara += 1) {
+    const sub = [];
+    for (let i = 0; i < lista.length; i += 1) {
+      if (mascara & (1 << i)) sub.push(lista[i]);
+    }
+    salida.push(sub);
+  }
+  return salida;
+}
+
+function otrosImpuestosDe(leido) {
+  const unicos = unicosImportes([
+    precioDe(leido && (leido.impuestosInternos != null ? leido.impuestosInternos : leido.impuestos_internos)),
+    precioDe(leido && (leido.otrosImpuestos != null ? leido.otrosImpuestos : leido.otros_impuestos)),
+    precioDe(leido && leido.percepciones),
+    precioDe(leido && (
+      leido.otrosImpuestosNacionales != null ? leido.otrosImpuestosNacionales
+        : (leido.otrosTributos != null ? leido.otrosTributos : leido.importeTotalOtrosTributos)
+    )),
+  ]);
+  if (!unicos.length) return null;
+  if (unicos.length === 1) return unicos[0];
+
+  let totalDetectado = null;
+  let cubiertos = [];
+  unicos.forEach((candidato) => {
+    const resto = unicos.filter((valor) => !casiIgualImporte(valor, candidato));
+    subconjuntosImportes(resto).forEach((sub) => {
+      if (sub.length < 2) return;
+      const suma = Math.round(sub.reduce((acc, valor) => acc + valor, 0) * 100) / 100;
+      if (!casiIgualImporte(candidato, suma)) return;
+      if (totalDetectado == null || candidato > totalDetectado) {
+        totalDetectado = candidato;
+        cubiertos = sub;
+      }
+    });
+  });
+  if (totalDetectado != null) {
+    const extras = unicos.filter((valor) => (
+      !casiIgualImporte(valor, totalDetectado)
+      && !cubiertos.some((parte) => casiIgualImporte(parte, valor))
+    ));
+    return Math.round((totalDetectado + extras.reduce((acc, valor) => acc + valor, 0)) * 100) / 100;
+  }
+  return Math.round(unicos.reduce((acc, valor) => acc + valor, 0) * 100) / 100;
 }
 
 function precioDe(valor) {
@@ -328,27 +408,81 @@ async function leerReciboAdelanto(buffer) {
   }
 }
 
-async function leerFactura(buffer) {
-  const clave = String(process.env.XAI_API_KEY || '').trim();
-  if (!clave) {
-    return {
-      lectura: 'sin-clave',
-      lecturaError: 'Falta la clave de Grok. Se carga en API SPmovil.',
-      razonSocial: '',
-      cuit: '',
-      numero: '',
-      ordenCompra: '',
-      items: [],
-      precio: null,
-      moneda: '',
-    };
+function promptLectura(tipo) {
+  if (tipo === 'remito') {
+    return [
+      'Leé este remito argentino.',
+      'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio y moneda.',
+      'razonSocial es quien emite el remito, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
+      'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
+      'numero es el número de remito completo, con punto de venta y ceros si figuran.',
+      'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número, devolvé ese número. Si no está, vacío.',
+      'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario si figura. Si no se leen, una lista vacía.',
+      'precio es el total si está impreso, número con punto decimal y sin separador de miles. Si el remito no trae total, null.',
+      'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
+      'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
+    ].join(' ');
   }
+  if (tipo === 'cheque') {
+    return [
+      'Leé este cheque argentino.',
+      'Respondé solo un JSON con las claves razonSocial, cuit, numero, precio y moneda.',
+      'razonSocial es el banco o quien libra el cheque, el nombre que figure arriba.',
+      'cuit es el CUIT del librador si está impreso, con guiones. Si no está, vacío.',
+      'numero es el número del cheque.',
+      'precio es el importe, número con punto decimal y sin separador de miles.',
+      'En tickets argentinos el punto separa miles y la coma los decimales: 189005,11 es 189005.11. No omitas dígitos.',
+      'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
+      'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
+    ].join(' ');
+  }
+  return [
+    'Leé esta factura o tique argentino.',
+    'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio, iva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso.',
+    'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
+    'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
+    'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número, devolvé ese número. Si no está, vacío. No uses el número de la factura ni el del remito.',
+    'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario. No pongas subtotales, IVA ni impuestos como renglones. Si no se leen, una lista vacía.',
+    'precio es el TOTAL a pagar, número con punto decimal y sin separador de miles.',
+    'iva es el importe de IVA del comprobante, número con punto decimal y sin separador de miles. Si hay varios IVA, sumalos. Si figura ALICUOTA con un importe, ese importe es el IVA. Si el pie dice IVA contenido, usá ese importe. Si no figura, null.',
+    'impuestosInternos es el renglón impuestos internos o impuesto interno a nivel item. Número con punto decimal y sin separador de miles. Si no figura, null.',
+    'otrosImpuestos es solo el renglón otros impuestos. No pongas ahí el IVA, los impuestos internos, el pie ni el importe total de otros tributos. Si no figura, null.',
+    'otrosImpuestosNacionales es el total impreso de otros impuestos nacionales indirectos o el importe total otros tributos. Si no figura, null.',
+    'percepciones es solo percepciones. No copies ahí impuestos internos, otros impuestos ni el total de otros tributos. Si no figuran, null.',
+    'No omitas dígitos en IVA ni en impuestos.',
+    'En tickets argentinos el punto separa miles y la coma los decimales: 189005,11 es 189005.11. No omitas dígitos.',
+    'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
+    'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
+  ].join(' ');
+}
+
+function lecturaErrorVacia(mensaje) {
+  return {
+    lectura: mensaje === 'sin-clave' ? 'sin-clave' : 'error',
+    lecturaError: mensaje === 'sin-clave' ? 'Falta la clave de Grok. Se carga en API SPmovil.' : mensaje,
+    razonSocial: '',
+    cuit: '',
+    numero: '',
+    ordenCompra: '',
+    items: [],
+    precio: null,
+    iva: null,
+    otrosImpuestos: null,
+    moneda: '',
+  };
+}
+
+async function leerFactura(buffer, tipo) {
+  const clase = tipo === 'remito' || tipo === 'cheque' ? tipo : 'factura';
+  const clave = String(process.env.XAI_API_KEY || '').trim();
+  if (!clave) return lecturaErrorVacia('sin-clave');
   const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
   const paraLeer = await imagenParaLectura(buffer);
   const pedido = {
     model: modelo,
     reasoning: { effort: /^grok-4\.3(?:-|$)/i.test(modelo) ? 'none' : 'low' },
-    max_output_tokens: 800,
+    max_output_tokens: 1000,
     input: [{
       role: 'user',
       content: [
@@ -359,19 +493,7 @@ async function leerFactura(buffer) {
         },
         {
           type: 'input_text',
-          text: [
-            'Leé esta factura o tique argentino.',
-            'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio y moneda.',
-            'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba.',
-            'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente.',
-            'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
-            'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234. Si no está, vacío. No uses el número de la factura.',
-            'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario. No pongas subtotales, IVA ni impuestos como renglones. Si no se leen, una lista vacía.',
-            'precio es el TOTAL a pagar, número con punto decimal y sin separador de miles.',
-            'En tickets argentinos el punto separa miles y la coma los decimales: 189005,11 es 189005.11. No omitas dígitos.',
-            'moneda es ARS, USD u otra que figure. Si no se lee, usá ARS.',
-            'Si un dato no está en la imagen, dejalo vacío o null. No inventes.',
-          ].join(' '),
+          text: promptLectura(clase),
         },
       ],
     }],
@@ -398,44 +520,26 @@ async function leerFactura(buffer) {
         || (typeof error === 'string' && error)
         || (data && data.message)
         || crudo;
-      return {
-        lectura: 'error',
-        lecturaError: String(detalle || `No se pudo leer la factura (${res.status}).`).replace(/\s+/g, ' ').trim().slice(0, 240),
-        razonSocial: '',
-        cuit: '',
-        numero: '',
-        ordenCompra: '',
-        items: [],
-        precio: null,
-        moneda: '',
-      };
+      return lecturaErrorVacia(String(detalle || `No se pudo leer el documento (${res.status}).`).replace(/\s+/g, ' ').trim().slice(0, 240));
     }
     const leido = jsonDe(textoRespuesta(data)) || {};
     return {
       lectura: 'leida',
       lecturaError: '',
-      razonSocial: String(leido.razonSocial || leido.razon_social || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+      razonSocial: String(leido.razonSocial || leido.razon_social || leido.banco || '').replace(/\s+/g, ' ').trim().slice(0, 160),
       cuit: cuitDe(leido.cuit),
-      numero: String(leido.numero || leido.numeroFactura || '').replace(/\s+/g, ' ').trim().slice(0, 40),
-      ordenCompra: codigoOrden(leido.ordenCompra || leido.orden_compra),
-      items: itemsDe(leido.items),
-      precio: precioDe(leido.precio),
+      numero: String(leido.numero || leido.numeroFactura || leido.numeroCheque || leido.numeroRemito || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+      ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
+      items: clase === 'cheque' ? [] : itemsDe(leido.items),
+      precio: precioDe(leido.precio != null ? leido.precio : leido.importe),
+      iva: clase === 'factura' ? precioDe(leido.iva) : null,
+      otrosImpuestos: clase === 'factura' ? otrosImpuestosDe(leido) : null,
       moneda: String(leido.moneda || '').replace(/\s+/g, '').trim().slice(0, 8).toUpperCase(),
     };
   } catch (err) {
-    return {
-      lectura: 'error',
-      lecturaError: err && err.name === 'AbortError'
-        ? 'La lectura de la factura tardó demasiado.'
-        : String(`No se pudo conectar con Grok. ${err && err.message || ''}`).replace(/\s+/g, ' ').trim().slice(0, 240),
-      razonSocial: '',
-      cuit: '',
-      numero: '',
-      ordenCompra: '',
-      items: [],
-      precio: null,
-      moneda: '',
-    };
+    return lecturaErrorVacia(err && err.name === 'AbortError'
+      ? 'La lectura del documento tardó demasiado.'
+      : String(`No se pudo conectar con Grok. ${err && err.message || ''}`).replace(/\s+/g, ' ').trim().slice(0, 240));
   } finally {
     clearTimeout(timer);
   }
@@ -456,7 +560,7 @@ function textoBusqueda(doc) {
 }
 
 function lecturaVacia() {
-  return { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, moneda: '' };
+  return { lectura: '', lecturaError: '', razonSocial: '', cuit: '', numero: '', ordenCompra: '', items: [], precio: null, iva: null, otrosImpuestos: null, moneda: '' };
 }
 
 function juntarLecturas(lecturas) {
@@ -472,6 +576,8 @@ function juntarLecturas(lecturas) {
       if (!salida.numero && leida.numero) salida.numero = leida.numero;
       if (!salida.ordenCompra && leida.ordenCompra) salida.ordenCompra = leida.ordenCompra;
       if (leida.precio != null) salida.precio = leida.precio;
+      if (leida.iva != null) salida.iva = leida.iva;
+      if (leida.otrosImpuestos != null) salida.otrosImpuestos = leida.otrosImpuestos;
       if (leida.moneda) salida.moneda = leida.moneda;
       (leida.items || []).forEach((item) => {
         if (items.length < 8) items.push(item);
@@ -531,9 +637,9 @@ async function leerPaginasCaptura(tipo, paginas) {
     throw error;
   }
   let lectura = lecturaVacia();
-  if (tipo === 'factura') {
+  if (tipo === 'factura' || tipo === 'remito' || tipo === 'cheque') {
     const lecturas = [];
-    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer, tipo));
     lectura = juntarLecturas(lecturas);
   }
   return lectura;
@@ -560,9 +666,9 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     throw error;
   }
   let lectura = extra && extra.lectura ? extra.lectura : lecturaVacia();
-  if (!(extra && extra.lectura) && tipo === 'factura') {
+  if (!(extra && extra.lectura) && (tipo === 'factura' || tipo === 'remito' || tipo === 'cheque')) {
     const lecturas = [];
-    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer));
+    for (const pagina of normalizadas) lecturas.push(await leerFactura(pagina.buffer, tipo));
     lectura = juntarLecturas(lecturas);
   }
   const junta = await apilarPaginas(normalizadas);
@@ -603,7 +709,7 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
   const lectura = juntarLecturas(lecturas);
   const doc = {
     tipo: 'factura',
-    clase: 'viaticos',
+    clase: 'reciboadelanto',
     archivo: imagen.archivo,
     ancho: imagen.ancho,
     alto: imagen.alto,
@@ -620,6 +726,8 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
     ordenCompra: lectura.ordenCompra || '',
     items: lectura.items || [],
     precio: monto,
+    iva: lectura.iva == null ? null : lectura.iva,
+    otrosImpuestos: lectura.otrosImpuestos == null ? null : lectura.otrosImpuestos,
     moneda: lectura.moneda || 'ARS',
   };
   doc.texto = textoBusqueda(doc);
@@ -680,13 +788,73 @@ function mismoTotal(orden, precio, moneda) {
   return precioCerca(orden.total, precio);
 }
 
-function mismoProveedor(orden, contacto) {
-  if (!contacto) return true;
-  if (orden.proveedorId && contacto.odooId && Number(orden.proveedorId) === Number(contacto.odooId)) return true;
-  const nombre = fold(contacto.nombre);
-  const proveedor = fold(orden.proveedor);
-  if (nombre.length < 4 || proveedor.length < 4) return false;
-  return proveedor.includes(nombre) || nombre.includes(proveedor);
+const PALABRAS_VACIAS = /^(srl|sas|sa|del|los|las|cia|the)$/;
+const ABREVIATURAS = {
+  serv: 'servicios',
+  servicio: 'servicios',
+  servicios: 'servicios',
+  ind: 'industriales',
+  industrial: 'industriales',
+  industriales: 'industriales',
+  hnos: 'hermanos',
+  hermanos: 'hermanos',
+  dist: 'distribuidora',
+  distribuidora: 'distribuidora',
+  com: 'comercial',
+  comercial: 'comercial',
+  rep: 'repuestos',
+  cia: 'compania',
+  compania: 'compania',
+};
+
+function palabrasProveedor(valor) {
+  return fold(valor)
+    .replace(/\./g, ' ')
+    .split(/[^a-z0-9]+/)
+    .map((parte) => ABREVIATURAS[parte] || parte)
+    .filter((parte) => parte.length >= 3 && !PALABRAS_VACIAS.test(parte));
+}
+
+function palabraParecida(a, b) {
+  if (a === b) return true;
+  const corta = a.length <= b.length ? a : b;
+  const larga = a.length <= b.length ? b : a;
+  if (corta.length < 4) return false;
+  return larga.startsWith(corta);
+}
+
+function nombresParecidos(a, b) {
+  const na = fold(a).replace(/[^a-z0-9]+/g, '');
+  const nb = fold(b).replace(/[^a-z0-9]+/g, '');
+  if (na.length >= 4 && nb.length >= 4 && (na.includes(nb) || nb.includes(na))) return true;
+  const pa = palabrasProveedor(a);
+  const pb = palabrasProveedor(b);
+  if (!pa.length || !pb.length) return false;
+  const comunes = pa.filter((parte) => pb.some((otra) => palabraParecida(parte, otra)));
+  return comunes.length >= 2 || (comunes.length === 1 && (pa.length === 1 || pb.length === 1));
+}
+
+function mismoProveedor(orden, contacto, razonSocial) {
+  if (!contacto && !razonSocial) return true;
+  if (orden.proveedorId && contacto && contacto.odooId && Number(orden.proveedorId) === Number(contacto.odooId)) return true;
+  if (contacto && nombresParecidos(contacto.nombre, orden.proveedor)) return true;
+  if (razonSocial && nombresParecidos(razonSocial, orden.proveedor)) return true;
+  return false;
+}
+
+async function idsProveedor(contacto, razonSocial) {
+  const ids = new Set();
+  if (contacto && contacto.odooId) ids.add(Number(contacto.odooId));
+  const nombres = [contacto && contacto.nombre, razonSocial].filter((nombre) => fold(nombre).length >= 3);
+  if (!nombres.length) return [...ids];
+  const contactos = await Contacto.find({ proveedor: true }).select('odooId nombre').lean();
+  contactos.forEach((item) => {
+    if (!item.odooId) return;
+    if (nombres.some((nombre) => nombresParecidos(nombre, item.nombre) || fold(item.nombre) === fold(nombre))) {
+      ids.add(Number(item.odooId));
+    }
+  });
+  return [...ids];
 }
 
 async function contactoDe(captura) {
@@ -700,12 +868,13 @@ async function contactoDe(captura) {
 
 async function ubicarOrden(captura, contacto) {
   const codigo = codigoOrden(captura.ordenCompra);
+  const razonSocial = captura && captura.razonSocial;
   if (codigo) {
     const exactas = await OrdenCompra.find({
-      numero: new RegExp(`^${codigo}$`, 'i'),
+      numero: { $in: numerosOrden(codigo) },
       estado: { $ne: 'cancel' },
     }).select(CAMPOS_ORDEN).limit(5).lean();
-    if (exactas.length === 1 && (!contacto || mismoProveedor(exactas[0], contacto))) {
+    if (exactas.length === 1 && mismoProveedor(exactas[0], contacto, razonSocial)) {
       return {
         elegida: exactas[0],
         candidatas: exactas,
@@ -721,18 +890,24 @@ async function ubicarOrden(captura, contacto) {
     }
   }
 
-  if (!contacto) return { elegida: null, candidatas: [], motivo: '' };
+  const ids = await idsProveedor(contacto, razonSocial);
+  if (!ids.length && fold(razonSocial).length < 4 && !(contacto && fold(contacto.nombre).length >= 4)) {
+    return { elegida: null, candidatas: [], motivo: '' };
+  }
   const filtro = { estado: 'purchase' };
-  if (contacto.odooId) filtro.proveedorId = contacto.odooId;
-  else if (fold(contacto.nombre).length >= 4) filtro.proveedor = termRegex(contacto.nombre);
-  else return { elegida: null, candidatas: [], motivo: '' };
+  const alternativas = [];
+  if (ids.length) alternativas.push({ proveedorId: { $in: ids } });
+  const claveNombre = palabrasProveedor(razonSocial || (contacto && contacto.nombre) || '')[0];
+  if (claveNombre) alternativas.push({ proveedor: termRegex(claveNombre) });
+  if (!alternativas.length) return { elegida: null, candidatas: [], motivo: '' };
+  filtro.$or = alternativas;
 
   let candidatas = await OrdenCompra.find(filtro)
     .sort({ confirmacion: -1, numero: -1 })
-    .limit(20)
+    .limit(40)
     .select(CAMPOS_ORDEN)
     .lean();
-  if (!contacto.odooId) candidatas = candidatas.filter((orden) => mismoProveedor(orden, contacto));
+  candidatas = candidatas.filter((orden) => mismoProveedor(orden, contacto, razonSocial));
   candidatas = candidatas
     .map((orden) => ({ ...orden, ...puntajeOrden(orden, captura) }))
     .sort((a, b) => b.puntos - a.puntos || String(b.numero).localeCompare(String(a.numero)));

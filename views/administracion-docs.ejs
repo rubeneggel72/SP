@@ -4,7 +4,7 @@
     <h1><%= titulo %></h1>
     <p class="ayuda"><%= ayuda %></p>
     <% if (typeof totalTodo !== 'undefined' && totalTodo) { %>
-      <p class="ayuda">Total de todo: <%= totalTodo %></p>
+      <p class="ayuda"><%= typeof totalEtiqueta !== 'undefined' && totalEtiqueta ? totalEtiqueta : 'Total de todo' %>: <%= totalTodo %></p>
     <% } %>
   </div>
   <% if (volver) { %>
@@ -18,8 +18,14 @@
     <% if (q) { %><a class="boton" href="<%= ruta %>">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
-  <div class="tabla-wrap">
-    <table class="datos">
+  <% const gastos = typeof columnasGastos !== 'undefined' && columnasGastos; %>
+  <% const columnas = gastos ? 11 : (typeof libro !== 'undefined' && libro ? 8 : 7); %>
+  <% function textoImporte(valor, moneda) {
+    if (valor == null) return '—';
+    return formatPrecio(valor) + (moneda ? ' ' + moneda : '');
+  } %>
+  <div class="tabla-wrap<%= gastos ? ' tabla-gastos' : '' %>">
+    <table class="datos<%= gastos ? ' tabla-gastos' : '' %>">
       <thead>
         <tr>
           <th>Fecha</th>
@@ -27,22 +33,42 @@
           <th>Razón social</th>
           <th>CUIT</th>
           <th>Número</th>
-          <th class="num">Total</th>
+          <% if (gastos) { %>
+            <th class="num">Precio neto</th>
+            <th class="num">IVA</th>
+            <th class="num">Otro imp</th>
+            <th class="num">Total</th>
+            <th class="num">Neto (real)</th>
+          <% } else { %>
+            <th class="num"><%= typeof libro !== 'undefined' && libro ? 'Importe' : 'Total' %></th>
+            <% if (typeof libro !== 'undefined' && libro) { %><th class="num">Saldo</th><% } %>
+          <% } %>
           <th>Quién</th>
         </tr>
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="7" class="vacio"><%= q ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos en este apartado.' %></td></tr>
+          <tr><td colspan="<%= columnas %>" class="vacio"><%= q ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos en este apartado.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/capturas/<%= fila._id %>">
             <td><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a></td>
-            <td><%= etiquetaTipo(fila.tipo) %><% if (etiquetaClase(fila.clase)) { %> · <%= etiquetaClase(fila.clase) %><% } %></td>
+            <td><%= etiquetaClase(fila.clase) || etiquetaTipo(fila.tipo) %></td>
             <td><%= fila.razonSocial || '—' %></td>
             <td><%= fila.cuit || '—' %></td>
             <td><%= fila.numero || '—' %></td>
-            <td class="num"><%= fila.precio == null ? '—' : (formatPrecio(fila.precio) + (fila.moneda ? ' ' + fila.moneda : '')) %></td>
+            <% if (gastos) { %>
+              <td class="num"><%= textoImporte(fila.precioNeto, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.otrosImpuestos, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.precio, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.netoReal, fila.moneda) %></td>
+            <% } else if (typeof libro !== 'undefined' && libro) { %>
+              <td class="num"><%= fila.importe == null ? '—' : (formatPrecio(fila.importe) + ' ARS') %></td>
+              <td class="num"><%= fila.saldo == null ? '—' : (formatPrecio(fila.saldo) + ' ARS') %></td>
+            <% } else { %>
+              <td class="num"><%= fila.precio == null ? '—' : (formatPrecio(fila.precio) + (fila.moneda ? ' ' + fila.moneda : '')) %></td>
+            <% } %>
             <td><%= fila.usuario || '—' %></td>
           </tr>
         <% }) %>

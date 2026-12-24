@@ -20,6 +20,28 @@ function filtroDe(clase, q, usuarioId) {
   return { $and: partes };
 }
 
+function esAdelanto(doc) {
+  return doc && (doc.clase === 'reciboadelanto' || (doc.clase === 'viaticos' && !doc.numero && !doc.cuit));
+}
+
+function plata(valor) {
+  return Math.round((Number(valor) || 0) * 100) / 100;
+}
+
+function importeDe(doc) {
+  const monto = plata(doc && doc.precio);
+  return esAdelanto(doc) ? monto : -monto;
+}
+
+function conSaldos(filas) {
+  let saldo = 0;
+  return (filas || []).map((fila) => {
+    const importe = importeDe(fila);
+    saldo = plata(saldo + importe);
+    return { ...fila, importe, saldo };
+  });
+}
+
 function idUsuario(valor) {
   return mongoose.isValidObjectId(valor) ? String(valor) : '';
 }
@@ -35,6 +57,23 @@ async function totalesPorUsuario(clase) {
   }]));
 }
 
+async function saldosViaticos() {
+  const docs = await Captura.find({
+    tipo: 'factura',
+    usuarioId: { $gt: '' },
+    clase: { $in: ['reciboadelanto', 'viaticos'] },
+  }).select('usuarioId clase precio numero cuit').lean();
+  const mapa = new Map();
+  docs.forEach((doc) => {
+    const id = String(doc.usuarioId);
+    const actual = mapa.get(id) || { cantidad: 0, total: 0 };
+    actual.cantidad += 1;
+    actual.total = Math.round((actual.total + importeDe(doc)) * 100) / 100;
+    mapa.set(id, actual);
+  });
+  return mapa;
+}
+
 async function totalDeUsuario(clase, usuarioId) {
   const filas = await Captura.aggregate([
     { $match: { tipo: 'factura', clase, usuarioId: String(usuarioId) } },
@@ -47,17 +86,37 @@ function textoTotal(valor) {
   return `${formatPrecio(valor || 0)} ARS`;
 }
 
+function plataONull(valor) {
+  if (valor == null || valor === '') return null;
+  const n = Number(valor);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function importesGasto(doc) {
+  const total = plataONull(doc && doc.precio);
+  const iva = plataONull(doc && doc.iva);
+  const otrosImpuestos = plataONull(doc && doc.otrosImpuestos);
+  const precioNeto = total != null && iva != null && otrosImpuestos != null
+    ? Math.round((total - iva - otrosImpuestos) * 100) / 100
+    : null;
+  const netoReal = total != null && iva != null
+    ? Math.round((total - iva) * 100) / 100
+    : null;
+  return { ...doc, precioNeto, iva, otrosImpuestos, netoReal };
+}
+
 router.get('/administracion/gastos', requireSeccion('administracion'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const filtro = filtroDe('gastos', q);
   const total = await Captura.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const filas = await Captura.find(filtro).select('-imagen')
+  const filas = (await Captura.find(filtro).select('-imagen')
     .sort({ createdAt: -1 })
     .skip((pagina - 1) * PAGE)
     .limit(PAGE)
-    .lean();
+    .lean()).map(importesGasto);
   res.render('administracion-docs', {
     title: 'Gastos',
     seccion: 'gastos',
@@ -65,6 +124,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}.`,
     ruta: '/administracion/gastos',
     volver: '',
+    columnasGastos: true,
     filas,
     q,
     total,
@@ -80,7 +140,7 @@ router.get('/administracion/viaticos', requireSeccion('administracion'), asyncRo
   const q = String(req.query.q || '');
   const terminos = terminosBusqueda(q);
   const usuarios = await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean();
-  const porUsuario = await totalesPorUsuario('viaticos');
+  const porUsuario = await saldosViaticos();
   let lista = usuarios.map((usuario) => {
     const dato = porUsuario.get(String(usuario._id)) || { cantidad: 0, total: 0 };
     return {
@@ -102,7 +162,8 @@ router.get('/administracion/viaticos', requireSeccion('administracion'), asyncRo
     seccion: 'viaticos',
     titulo: 'Viáticos',
     ruta: '/administracion/viaticos',
-    columna: 'Viáticos',
+    columna: 'Movimientos',
+    columnaTotal: 'Saldo',
     filas,
     q,
     total,
@@ -117,23 +178,28 @@ router.get('/administracion/viaticos/:id', requireSeccion('administracion'), asy
   const usuario = id ? await User.findById(id).select('nombre email').lean() : null;
   if (!usuario) return res.redirect('/administracion/viaticos');
   const q = String(req.query.q || '');
-  const filtro = filtroDe('viaticos', q, id);
-  const total = await Captura.countDocuments(filtro);
+  const libro = conSaldos(await Captura.find({
+    tipo: 'factura',
+    usuarioId: id,
+    clase: { $in: ['reciboadelanto', 'viaticos'] },
+  }).select('-imagen').sort({ createdAt: 1, _id: 1 }).lean());
+  const saldoActual = libro.length ? libro[libro.length - 1].saldo : 0;
+  const visibles = q
+    ? libro.filter((fila) => coincideBusqueda(fila.texto, terminosBusqueda(q)))
+    : libro;
+  const total = visibles.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const filas = await Captura.find(filtro).select('-imagen')
-    .sort({ createdAt: -1 })
-    .skip((pagina - 1) * PAGE)
-    .limit(PAGE)
-    .lean();
+  const filas = visibles.slice().reverse().slice((pagina - 1) * PAGE, pagina * PAGE);
   const nombre = usuario.nombre || usuario.email || 'Usuario';
-  const suma = await totalDeUsuario('viaticos', id);
   res.render('administracion-docs', {
     title: `Viáticos · ${nombre}`,
     seccion: 'viaticos',
     titulo: nombre,
-    ayuda: `${total} ${total === 1 ? 'viático' : 'viáticos'}${q ? ` para «${q}»` : ''}.`,
-    totalTodo: textoTotal(suma),
+    ayuda: `${total} ${total === 1 ? 'movimiento' : 'movimientos'}${q ? ` para «${q}»` : ''}.`,
+    totalTodo: textoTotal(saldoActual),
+    totalEtiqueta: 'Saldo',
+    libro: true,
     ruta: `/administracion/viaticos/${id}`,
     volver: '/administracion/viaticos',
     filas,

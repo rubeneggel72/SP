@@ -205,6 +205,8 @@ async function responder({ usuario, telefonoCanon, texto, vinoAudio, modelo }) {
     'Si pide el PDF de una cotización, o dice enviarme pdf, mandale el PDF con enviar_pdf_cotizacion. Si no dice el número, usá la última cotización de la charla. No digas que no tenés permiso para el PDF.',
     'No apruebes, canceles, borres ni despaches nada.',
     'Si no encontrás un dato, decilo.',
+    'Si piden escanear, scanear o subir una factura, un remito, un cheque o un documento, no digas que no tenés herramienta. Pediles la foto o el PDF. El menú de escaneo lo abre el sistema.',
+    'No digas que aprendiste algo. Solo se guarda una enseñanza cuando el mensaje empieza con aprende esto.',
     'El conocimiento aprendido vale para todos los usuarios. Usalo aunque lo haya enseñado otra persona.',
     educacion,
   ].filter(Boolean).join('\n');

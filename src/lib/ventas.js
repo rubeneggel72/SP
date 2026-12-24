@@ -12,6 +12,7 @@ const ActividadCotizacion = require('../models/ActividadCotizacion');
 const ChatterOdoo = require('../models/ChatterOdoo');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const { volcarPendientes, retirarCanceladas } = require('./comprasKm');
+const { registrarExpedicion } = require('./expedicion');
 const { notificarRequiereIngenieria } = require('./notificar');
 const { planPagosDe } = require('./planPagos');
 const Comprador = require('../models/Comprador');
@@ -452,6 +453,7 @@ async function sincronizarVentas() {
   let nuevas = 0;
   let actualizadas = 0;
   const ids = [];
+  const recienAprobadas = [];
   for (const venta of ventas) {
     ids.push(venta.id);
     venta.tieneAvatar = Boolean(venta.vendedorId && avatares.get(venta.vendedorId));
@@ -460,12 +462,21 @@ async function sincronizarVentas() {
     if (!actual) {
       nuevas += 1;
       ops.push({ updateOne: { filter: { odooId: doc.odooId }, update: { $set: doc }, upsert: true } });
+      if (doc.estado === 'sale') recienAprobadas.push(doc.odooId);
     } else if (firmaVenta(actual) !== firmaVenta(doc)) {
       actualizadas += 1;
       ops.push({ updateOne: { filter: { odooId: doc.odooId }, update: { $set: doc } } });
+      if (actual.estado !== 'sale' && doc.estado === 'sale') recienAprobadas.push(doc.odooId);
     }
   }
   await guardarLote(ops);
+  for (const ventaId of recienAprobadas) {
+    try {
+      await registrarExpedicion(ventaId);
+    } catch (error) {
+      console.error('No se pudo guardar la expedición.');
+    }
+  }
   const canceladas = await OrdenVenta.updateMany(
     { odooId: { $nin: ids }, estado: { $ne: 'cancel' } },
     { $set: { estado: 'cancel', esCotizacion: false, estadoEtiqueta: 'Cancelada' } }
