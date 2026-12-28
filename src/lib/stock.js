@@ -908,6 +908,30 @@ async function ubicacionStock(uid) {
   return filas[0].id;
 }
 
+async function ajustarExistenciaOdoo(productoId, delta) {
+  const id = Number(productoId);
+  const cambio = redondearStock(delta);
+  if (!id) throw new Error('Hay un producto inválido.');
+  if (Math.abs(cambio) <= 0.0001) return null;
+  const uid = await sesion();
+  const quants = await ejecutar(uid, 'stock.quant', 'search_read', [[
+    ['product_id', '=', id],
+    ['location_id.usage', '=', 'internal'],
+  ]], {
+    fields: ['quantity'],
+    limit: 80,
+    context: IDIOMA,
+  });
+  const actual = redondearStock((quants || []).reduce((suma, quant) => suma + (Number(quant.quantity) || 0), 0));
+  const objetivo = redondearStock(actual + cambio);
+  if (objetivo < -0.0001) {
+    const producto = await ProductoStock.findOne({ odooId: id }).select('nombre').lean();
+    throw new Error(`No hay existencia suficiente de ${producto && producto.nombre ? producto.nombre : 'ese producto'}.`);
+  }
+  await fijarExistencia(id, Math.max(0, objetivo));
+  return { antes: actual, despues: Math.max(0, objetivo) };
+}
+
 async function fijarExistencia(productoId, objetivo) {
   const id = Number(productoId);
   if (!id) throw new Error('Hay un producto inválido.');
@@ -1797,6 +1821,7 @@ module.exports = {
   aplicarEntregasProduccionPendientes,
   descontarExistencia,
   ingresarExistencia,
+  ajustarExistenciaOdoo,
   asegurarStock,
   almacenes,
   buscarProductos,

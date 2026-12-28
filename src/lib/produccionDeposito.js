@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const OrdenProduccionDeposito = require('../models/OrdenProduccionDeposito');
 const ProductoStock = require('../models/ProductoStock');
 const { ingresarExistencia, descontarExistencia } = require('./stock');
+const { devolverStockRetrabajo, revertirDevolucionRetrabajo } = require('./retrabajos');
 const { notificarTraslado } = require('./notificar');
 
 function redondear(valor) {
@@ -90,21 +91,32 @@ async function aprobarOrdenDeposito(id, usuario) {
   if (!productoId || cantidad <= 0) throw fallo('La orden no tiene una cantidad para ingresar.');
   const actual = await ProductoStock.findOne({ odooId: productoId }).select('existencia').lean();
   const antes = Number(actual && actual.existencia) || 0;
-  const despues = redondear(antes + cantidad);
+  let devolucion = null;
   try {
-    await ingresarExistencia(new Map([[productoId, cantidad]]));
+    devolucion = await devolverStockRetrabajo(doc.ordenId, cantidad);
   } catch (err) {
     throw err;
   }
+  const despues = redondear(antes + cantidad);
+  try {
+    if (!devolucion) await ingresarExistencia(new Map([[productoId, cantidad]]));
+  } catch (err) {
+    if (devolucion) await revertirDevolucionRetrabajo(doc.ordenId, devolucion.cantidad).catch(() => {});
+    throw err;
+  }
+  const actualizado = devolucion
+    ? await ProductoStock.findOne({ odooId: productoId }).select('existencia').lean()
+    : null;
   doc.existenciaAntes = antes;
-  doc.existenciaDespues = despues;
+  doc.existenciaDespues = actualizado ? redondear(Number(actualizado.existencia) || 0) : despues;
   doc.estado = 'aprobado';
   doc.aprobadoNombre = (usuario && (usuario.nombre || usuario.email)) || '';
   doc.aprobadoEn = new Date();
   try {
     await doc.save();
   } catch (err) {
-    await descontarExistencia(new Map([[productoId, cantidad]])).catch(() => {});
+    if (devolucion) await revertirDevolucionRetrabajo(doc.ordenId, devolucion.cantidad).catch(() => {});
+    else await descontarExistencia(new Map([[productoId, cantidad]])).catch(() => {});
     throw err;
   }
 }

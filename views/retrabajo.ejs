@@ -1,0 +1,162 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1><%= orden.numero %></h1>
+    <p class="ayuda"><%= orden.estado === 'aprobada' ? 'Orden de retrabajo aprobada.' : 'Orden de retrabajo en confección.' %><% orden.manufacturas.forEach(function (item) { %> <%= item.referencia || 'Manufactura' %><% if (item.nombre) { %> · <%= item.nombre %><% } %>.<% }) %></p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/ingenieria/retrabajos">Volver</a>
+    <% orden.manufacturas.forEach(function (item) { %>
+      <% if (item.id) { %>
+        <a class="boton" href="/produccion/ordenes/<%= item.id %>?desde=ingenieria">Ver <%= item.referencia || 'manufactura' %></a>
+      <% } %>
+    <% }) %>
+  </div>
+</div>
+
+<div class="barra-compra">
+  <div class="acciones">
+    <% if (orden.editable) { %>
+      <button class="primario" type="submit" form="form-retrabajo">Guardar</button>
+      <button class="primario" type="submit" form="form-retrabajo" formaction="/ingenieria/retrabajos/<%= orden.id %>/aprobar" onclick="return confirm('¿Aprobar esta orden, descontar el stock y crear las órdenes de manufactura?')">Aprobar</button>
+    <% } %>
+    <form method="post" action="/ingenieria/retrabajos/<%= orden.id %>/borrar" onsubmit="return confirm('¿Borrar esta orden de retrabajo?<%= orden.manufacturas.length ? ' También se borran las órdenes de manufactura.' : '' %>')">
+      <button class="boton peligro" type="submit">Borrar</button>
+    </form>
+  </div>
+</div>
+
+<form class="panel carga ficha-plana" id="form-retrabajo" method="post" action="/ingenieria/retrabajos/<%= orden.id %>/guardar">
+  <% if (orden.editable) { %>
+    <label class="busca agregar-parte" data-elegir="producto" data-elegir-accion="agregar">
+      <span class="etiqueta-lupa">Agregar producto
+        <a class="lupa-lista" href="/ingenieria/retrabajos/elegir-productos?volver=<%= encodeURIComponent('/ingenieria/retrabajos/' + orden.id + '?destino=producto') %>" title="Ver productos" aria-label="Ver productos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>
+      </span>
+      <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" aria-autocomplete="list" data-sugerencias="/ingenieria/retrabajos/productos" data-extra="codigo">
+      <input type="hidden" id="producto-elegido" value="">
+    </label>
+  <% } %>
+
+  <div class="tabla-wrap">
+    <table class="datos" id="tabla-retrabajo">
+      <thead>
+        <tr>
+          <th>Producto</th>
+          <th class="num">Cantidad</th>
+          <% if (orden.editable) { %><th></th><% } %>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!orden.lineas.length) { %>
+          <tr class="fila-vacia"><td colspan="<%= orden.editable ? 3 : 2 %>" class="vacio">Todavía no hay productos.</td></tr>
+        <% } %>
+        <% orden.lineas.forEach(function (linea) { %>
+          <tr>
+            <td>
+              <input type="hidden" name="productoId" value="<%= linea.productoId %>">
+              <strong><%= linea.nombre || '—' %></strong>
+              <% if (linea.codigo) { %><small><%= linea.codigo %></small><% } %>
+            </td>
+            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidad %>" <%= orden.editable ? '' : 'readonly' %>></td>
+            <% if (orden.editable) { %>
+              <td><button type="button" class="boton quitar-producto">Quitar</button></td>
+            <% } %>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="condiciones-venta descripcion-retrabajo">
+    <label class="condiciones-titulo" for="descripcion-retrabajo">Descripción de retrabajo</label>
+    <div class="condiciones-caja">
+      <textarea id="descripcion-retrabajo" name="descripcion" rows="5" <%= orden.editable ? '' : 'readonly' %>><%= orden.descripcion %></textarea>
+    </div>
+  </div>
+</form>
+
+<% if (orden.editable) { %>
+<script src="/js/stock.js?v=3"></script>
+<script src="/js/elegir-lista.js?v=3"></script>
+<script>
+(function () {
+  const tabla = document.getElementById('tabla-retrabajo');
+  const cuerpo = tabla && tabla.querySelector('tbody');
+  const busca = document.querySelector('[data-sugerencias="/ingenieria/retrabajos/productos"]');
+  const elegido = document.getElementById('producto-elegido');
+  if (!cuerpo || !busca) return;
+
+  function vaciarSiHaceFalta() {
+    const vacia = cuerpo.querySelector('.fila-vacia');
+    if (vacia && cuerpo.querySelector('input[name="productoId"]')) vacia.remove();
+    if (!cuerpo.querySelector('input[name="productoId"]') && !cuerpo.querySelector('.fila-vacia')) {
+      const tr = document.createElement('tr');
+      tr.className = 'fila-vacia';
+      tr.innerHTML = '<td colspan="3" class="vacio">Todavía no hay productos.</td>';
+      cuerpo.appendChild(tr);
+    }
+  }
+
+  function agregar(producto) {
+    const id = String(producto.id || '');
+    if (!id) return;
+    const existente = Array.from(cuerpo.querySelectorAll('input[name="productoId"]')).find((campo) => campo.value === id);
+    if (existente) {
+      const cantidad = existente.closest('tr').querySelector('input[name="cantidad"]');
+      if (cantidad) cantidad.focus();
+    } else {
+      const vacia = cuerpo.querySelector('.fila-vacia');
+      if (vacia) vacia.remove();
+      const tr = document.createElement('tr');
+      const nombre = document.createElement('strong');
+      nombre.textContent = producto.nombre || '—';
+      const celda = document.createElement('td');
+      const oculto = document.createElement('input');
+      oculto.type = 'hidden';
+      oculto.name = 'productoId';
+      oculto.value = id;
+      celda.appendChild(oculto);
+      celda.appendChild(nombre);
+      if (producto.codigo) {
+        const codigo = document.createElement('small');
+        codigo.textContent = producto.codigo;
+        celda.appendChild(codigo);
+      }
+      const celdaCant = document.createElement('td');
+      celdaCant.className = 'num';
+      const cantidad = document.createElement('input');
+      cantidad.className = 'linea-num';
+      cantidad.type = 'text';
+      cantidad.inputMode = 'decimal';
+      cantidad.name = 'cantidad';
+      cantidad.value = '1';
+      celdaCant.appendChild(cantidad);
+      const celdaQuitar = document.createElement('td');
+      const quitar = document.createElement('button');
+      quitar.type = 'button';
+      quitar.className = 'boton quitar-producto';
+      quitar.textContent = 'Quitar';
+      celdaQuitar.appendChild(quitar);
+      tr.appendChild(celda);
+      tr.appendChild(celdaCant);
+      tr.appendChild(celdaQuitar);
+      cuerpo.appendChild(tr);
+    }
+    busca.value = '';
+    if (elegido) elegido.value = '';
+  }
+
+  busca.addEventListener('sugerencia', (event) => agregar(event.detail || {}));
+  cuerpo.addEventListener('click', (event) => {
+    const boton = event.target.closest('.quitar-producto');
+    if (!boton) return;
+    const fila = boton.closest('tr');
+    if (fila) fila.remove();
+    vaciarSiHaceFalta();
+  });
+})();
+</script>
+<% } %>
+<%- include('partials/footer') %>

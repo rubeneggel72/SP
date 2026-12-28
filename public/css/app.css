@@ -1196,6 +1196,7 @@ fieldset.niveles { border: 1px solid var(--line); border-radius: 10px; margin: 0
 }
 .venta-marcas .check { margin: 0; }
 .condiciones-venta { margin: 4px 0 12px; }
+.descripcion-retrabajo { margin-top: 16px; }
 .condiciones-venta .check { margin: 0 0 8px; }
 .condiciones-titulo {
   display: block;
@@ -1570,7 +1571,7 @@ table.materiales-compra .luz-stock {
 }
 table.materiales-compra .luz-stock.hay { background: #00b140; }
 table.materiales-compra .luz-stock.no { background: #d64545; }
-body.lista-fit table.compras { width: 1484px; min-width: 1484px; font-size: 13px; }
+body.lista-fit table.compras { width: 100%; min-width: 1484px; font-size: 13px; }
 table.compras .avatar-col { width: 44px; text-align: center; }
 table.compras .avatar { width: 28px; height: 28px; vertical-align: middle; }
 table.compras tr.es-pedido td,

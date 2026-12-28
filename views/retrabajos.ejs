@@ -1,0 +1,72 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1>Órdenes de retrabajo</h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.</p>
+  </div>
+  <div class="acciones-top">
+    <form method="post" action="/ingenieria/retrabajos">
+      <button class="primario" type="submit">Nueva orden</button>
+    </form>
+  </div>
+</div>
+
+<section class="panel tabla-panel">
+  <form class="buscador" method="get" action="/ingenieria/retrabajos">
+    <input type="search" name="q" value="<%= q %>" placeholder="número, producto o descripción" aria-label="Filtrar órdenes de retrabajo">
+    <button class="boton" type="submit">Buscar</button>
+    <% if (q) { %><a class="boton" href="/ingenieria/retrabajos">Limpiar</a><% } %>
+  </form>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <colgroup>
+        <col style="width:11%">
+        <col style="width:11%">
+        <col style="width:26%">
+        <col style="width:20%">
+        <col style="width:11%">
+        <col style="width:13%">
+        <col style="width:8%">
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Nº</th>
+          <th>Fecha</th>
+          <th>Productos</th>
+          <th>Descripción</th>
+          <th>Estado</th>
+          <th>Manufactura</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length) { %>
+          <tr>
+            <td colspan="7" class="vacio"><%= q ? 'Ninguna orden coincide con la búsqueda.' : 'Todavía no hay órdenes de retrabajo.' %></td>
+          </tr>
+        <% } %>
+        <% filas.forEach(function (fila, i) { %>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ingenieria/retrabajos/<%= fila.id %>" title="Doble clic para abrir la orden">
+            <td><%= fila.numero %></td>
+            <td><%= fila.fecha || '—' %></td>
+            <td><span class="recorte"<% if (fila.productos) { %> title="<%= fila.productos %>"<% } %>><%= fila.productos || '—' %></span></td>
+            <td><span class="recorte"<% if (fila.descripcion) { %> title="<%= fila.descripcion %>"<% } %>><%= fila.descripcion || '—' %></span></td>
+            <td><%= fila.estado %></td>
+            <td><%= fila.manufactura || '—' %></td>
+            <td>
+              <form method="post" action="/ingenieria/retrabajos/<%= fila.id %>/borrar" onsubmit="return confirm('¿Borrar <%= fila.numero %>?<%= fila.manufactura ? ' También se borran las órdenes de manufactura.' : '' %>')">
+                <button class="boton peligro" type="submit">Borrar</button>
+              </form>
+            </td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script src="/js/lista.js"></script>
+<%- include('partials/footer') %>
