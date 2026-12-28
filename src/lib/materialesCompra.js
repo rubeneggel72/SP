@@ -36,6 +36,16 @@ function totalCompras(lista) {
   return redondearCantidad((lista || []).reduce((suma, item) => suma + item.cantidad, 0));
 }
 
+function estadoActualOrden(orden) {
+  const lista = (orden.estadosProduccion || []).slice().sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0));
+  return (lista[0] && lista[0].estado) || '';
+}
+
+function ordenCerradaMateriales(orden) {
+  const estado = estadoActualOrden(orden);
+  return estado === 'completado' || estado === 'anulado';
+}
+
 function sumarParaProduccion(mapa, orden, componentes) {
   const numero = String(orden.referencia || orden.origen || '').trim() || 'Sin número';
   componentes.forEach((linea) => {
@@ -45,6 +55,19 @@ function sumarParaProduccion(mapa, orden, componentes) {
     if (!mapa.has(id)) mapa.set(id, []);
     mapa.get(id).push({ numero, cantidad: redondearCantidad(cantidad) });
   });
+}
+
+async function idsOrdenesReparacion() {
+  const retrabajos = await OrdenRetrabajo.find({ estado: 'aprobada' }).select('manufacturas manufacturaOdooId').lean();
+  const odooIds = [...new Set(retrabajos.flatMap((orden) => {
+    const ids = (orden.manufacturas || []).map((item) => Number(item.odooId)).filter(Boolean);
+    if (orden.manufacturaOdooId) ids.push(Number(orden.manufacturaOdooId));
+    return ids;
+  }))];
+  const filtro = [{ origen: /^RT-\d+/i }];
+  if (odooIds.length) filtro.push({ odooId: { $in: odooIds } });
+  const ordenes = await OrdenManufactura.find({ $or: filtro }).select('_id').lean();
+  return new Set(ordenes.map((orden) => String(orden._id)));
 }
 
 async function entregadoEnProduccion() {
@@ -65,10 +88,22 @@ async function entregadoEnProduccion() {
       sumar(ordenId, Number(linea.productoId), Number(linea.entregada) || 0);
     });
   });
+  const reparacion = await idsOrdenesReparacion();
   const depositos = await OrdenProduccionDeposito.find().select('ordenId productoId cantidad lineas estado').lean();
   depositos.filter((doc) => doc.estado !== 'no-aprobado').forEach((doc) => {
     const ordenId = String(doc.ordenId || '');
-    sumar(ordenId, Number(doc.productoId), Number(doc.cantidad) || 0);
+    const productoId = Number(doc.productoId);
+    const cantidad = Number(doc.cantidad) || 0;
+    if (reparacion.has(ordenId)) {
+      sumar(ordenId, productoId, -cantidad);
+      (doc.lineas || []).forEach((linea) => {
+        const id = Number(linea.productoId);
+        if (!id || id === productoId) return;
+        sumar(ordenId, id, -(Number(linea.descontada) || 0));
+      });
+      return;
+    }
+    sumar(ordenId, productoId, cantidad);
     (doc.lineas || []).forEach((linea) => {
       sumar(ordenId, Number(linea.productoId), -(Number(linea.descontada) || 0));
     });
@@ -321,9 +356,9 @@ async function recibidoDeAlmacen(ordenId) {
 async function listarMaterialesCompra() {
   await aplicarEntregasReparacionPendientes();
   await aplicarEntregasProduccionPendientes();
-  const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
-    .select('odooId origen cliente titulo fechaVenta fechaEntrega fechaEstimadaInicio fechaEstimada producto cantidad referencia')
-    .lean();
+  const ordenes = (await OrdenManufactura.find({ oculto: { $ne: true } })
+    .select('odooId origen cliente titulo fechaVenta fechaEntrega fechaEstimadaInicio fechaEstimada producto cantidad referencia estadosProduccion')
+    .lean()).filter((orden) => !ordenCerradaMateriales(orden));
   const porOdoo = await materialesPorOrdenes(ordenes.map((orden) => orden.odooId));
   const filas = [];
   const paraProduccion = new Map();
@@ -621,6 +656,8 @@ async function listarEntregasAlmacen() {
   const stock = new Map(existencias.map((producto) => [producto.odooId, Number(producto.existencia) || 0]));
   return docs.map((doc) => ({
     id: String(doc._id),
+    sentido: 'almacen',
+    creadoEn: doc.creadoEn || null,
     origen: doc.origen || '',
     referencia: doc.referencia || '',
     cliente: doc.cliente || '',

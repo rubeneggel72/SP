@@ -316,51 +316,73 @@ router.post('/compras/materiales/devolucion', requireSeccion('compras'), asyncRo
   }
 }));
 
-router.get('/compras/produccion-deposito', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
-  let filas = [];
-  let aviso = '';
-  try {
-    filas = await listarOrdenesDeposito();
-  } catch (err) {
-    aviso = 'No se pudieron leer las órdenes de producción a depósito.';
-  }
-  res.render('compras-deposito', {
-    title: 'Ordenes Produccion a Deposito',
-    seccion: veSeccion(req.session.user, 'compras') ? 'compras' : 'produccion',
-    filas,
-    aviso,
-    puedeAprobar: puedeAprobarDeposito(req.session.user),
-  });
-}));
+function filaDeposito(doc) {
+  return {
+    id: doc.id,
+    sentido: 'deposito',
+    creadoEn: doc.creadoEn || null,
+    origen: doc.origen || '',
+    referencia: doc.referencia || '',
+    cliente: doc.cliente || '',
+    titulo: doc.titulo || '',
+    fechaVenta: doc.fechaVenta || null,
+    fechaEntrega: doc.fechaEntrega || null,
+    cantidad: doc.cantidad,
+    parcial: doc.parcial === true,
+    producto: doc.producto || '',
+    devolucion: false,
+    estado: doc.estado,
+    componentes: [{
+      nombre: doc.producto || '',
+      unidad: '',
+      porUsar: doc.cantidad,
+      entregada: doc.cantidad,
+      existenciaAntes: doc.existenciaAntes,
+      existenciaDespues: doc.existenciaDespues,
+      hayStock: true,
+      texto: doc.producto || '',
+    }],
+  };
+}
+
+router.get('/compras/produccion-deposito', requireAlgunaSeccion(['compras', 'manufactura']), (req, res) => {
+  res.redirect('/compras/almacen-produccion');
+});
 
 router.post('/compras/produccion-deposito/:id/aprobar', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
   if (!puedeAprobarDeposito(req.session.user)) {
-    avisar(req, 'error', 'Solo Compras puede aprobar una orden de producción a depósito.');
-    return res.redirect('/compras/produccion-deposito');
+    avisar(req, 'error', 'Solo Almacén puede aprobar una transferencia de producción a almacén.');
+    return res.redirect('/compras/almacen-produccion');
   }
   try {
     await aprobarOrdenDeposito(req.params.id, req.session.user);
-    avisar(req, 'ok', 'Se aprobó la orden y se ingresó el producto al depósito.');
+    avisar(req, 'ok', 'Se aprobó la transferencia y se ingresó el producto al almacén.');
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo aprobar la orden.'));
   }
-  return res.redirect('/compras/produccion-deposito');
+  return res.redirect('/compras/almacen-produccion');
 }));
 
 router.get('/compras/almacen-produccion', requireAlgunaSeccion(['compras', 'manufactura']), asyncRoute(async (req, res) => {
   let filas = [];
   let aviso = '';
   try {
-    filas = await listarEntregasAlmacen();
+    const [almacen, deposito] = await Promise.all([
+      listarEntregasAlmacen(),
+      listarOrdenesDeposito().catch(() => []),
+    ]);
+    filas = almacen.concat(deposito.map(filaDeposito));
+    filas.sort((a, b) => new Date(b.creadoEn || 0) - new Date(a.creadoEn || 0));
   } catch (err) {
-    aviso = 'No se pudieron leer las órdenes de almacén a producción.';
+    aviso = 'No se pudieron leer las órdenes de transferencia.';
   }
   res.render('compras-almacen', {
-    title: 'Ordenes Almacen a Produccion',
+    title: 'Ordenes transferencia almacen/produccion',
     seccion: veSeccion(req.session.user, 'compras') ? 'compras' : 'produccion',
     filas,
     aviso,
-    puedeAprobar: puedeAprobarAlmacen(req.session.user),
+    puedeAprobarProduccion: puedeAprobarAlmacen(req.session.user),
+    puedeAprobarAlmacen: puedeAprobarDeposito(req.session.user),
   });
 }));
 

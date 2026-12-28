@@ -89,8 +89,7 @@
         <a href="/produccion/ordenes?desde=compras">Ordenes de manufactura</a>
         <a href="/produccion/cortes?desde=compras">Listado de cortes</a>
         <a href="/compras/materiales">Lista de materiales</a>
-        <a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a>
-        <a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a>
+        <a href="/compras/almacen-produccion">Ordenes transferencia almacen/produccion</a>
       </div>
     </div>
     <% } %>
@@ -108,8 +107,7 @@
         <a href="/ventas?desde=produccion">Órdenes de venta</a>
         <a href="/produccion/stock-reponer">Stock a reponer</a>
         <% if (nav.manufactura) { %><a href="/produccion/ordenes">Ordenes de manufactura</a><% } %>
-        <% if (nav.manufactura) { %><a href="/compras/almacen-produccion">Ordenes Almacen a Produccion</a><% } %>
-        <% if (nav.manufactura) { %><a href="/compras/produccion-deposito">Ordenes Produccion a Deposito</a><% } %>
+        <% if (nav.manufactura) { %><a href="/compras/almacen-produccion">Ordenes transferencia almacen/produccion</a><% } %>
         <% if (nav.ventasProduccion) { %><a href="/produccion/ventas">Costo de mano de obra</a><% } %>
         <% if (nav.cortes) { %><a href="/produccion/cortes">Listado de cortes</a><% } %>
         <% if (nav.documentos) { %><a href="/produccion/documentos">Listado de Documentos</a><% } %>

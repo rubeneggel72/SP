@@ -89,8 +89,7 @@ router.get('/notificaciones/:id', requireUser, asyncRoute(async (req, res) => {
     aviso.leida = true;
     await aviso.save();
   }
-  if (aviso.tipo === 'almacenProduccion') return res.redirect('/compras/almacen-produccion');
-  if (aviso.tipo === 'produccionDeposito') return res.redirect('/compras/produccion-deposito');
+  if (aviso.tipo === 'almacenProduccion' || aviso.tipo === 'produccionDeposito') return res.redirect('/compras/almacen-produccion');
   if (aviso.tipo === 'comprasKm' && aviso.compraId) return res.redirect(`/compras/${aviso.compraId}`);
   if (aviso.tipo === 'requiereIngenieria' && aviso.ventaId) return res.redirect(`/ventas/${aviso.ventaId}?desde=ingenieria`);
   if (aviso.tipo === 'documento') {

@@ -146,6 +146,8 @@ async function listarOrdenesDeposito() {
   const docs = await OrdenProduccionDeposito.find().sort({ creadoEn: -1 }).lean();
   return docs.map((doc) => ({
     id: String(doc._id),
+    sentido: 'deposito',
+    creadoEn: doc.creadoEn || null,
     origen: doc.origen || '',
     referencia: doc.referencia || '',
     cliente: doc.cliente || '',

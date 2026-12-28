@@ -1444,7 +1444,8 @@ body.lista-fit .tabla-panel:has(table.materiales-compra) .buscador { margin-bott
 body.lista-fit .tabla-wrap:has(table.materiales-compra) { overflow: hidden; }
 body.lista-fit table.materiales-compra { width: 100%; min-width: 1968px; }
 body.lista-fit table.materiales-compra.entrega-activa { width: 100%; min-width: 1480px; }
-body.lista-fit table.materiales-compra.entregas-almacen { width: 1778px; min-width: 1778px; }
+body.lista-fit table.materiales-compra.entregas-almacen { width: 100%; min-width: 1828px; }
+table.entregas-almacen td.celda-aprobar .primario { white-space: normal; line-height: 1.2; }
 body.lista-fit table.materiales-compra.entregas-deposito { width: 1600px; min-width: 1600px; }
 table.entregas-almacen td.celda-aprobar,
 table.entregas-deposito td.celda-aprobar { text-align: center; vertical-align: middle; }
