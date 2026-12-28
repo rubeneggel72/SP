@@ -28,6 +28,8 @@
     <% } %>
     <% if (!orden.consulta) { %>
     <a class="boton" href="/ventas/<%= orden.id %>/clonar">Clonar</a>
+    <% } %>
+    <% if (!orden.consulta || puedePdfVenta) { %>
     <a class="boton" href="/ventas/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
     <form method="post" action="/ventas/<%= orden.id %>/whatsapp">
       <button class="boton" type="submit">Enviarme por Whatsapp</button>
@@ -465,7 +467,12 @@
               <tr class="fila-despiece" hidden>
                 <td colspan="<%= colsOcultas %>" data-colspan-linea>
                   <% if (editarDespiece) { %>
-                    <label class="busca agregar-parte">Agregar producto
+                    <label class="busca agregar-parte" data-elegir="parte-<%= linea.id %>" data-elegir-accion="agregar">
+                      <span class="etiqueta-lupa">Agregar producto
+                        <a class="lupa-lista" href="/stock/elegir-productos?volver=<%= encodeURIComponent('/ventas/' + orden.id + '?destino=parte-' + linea.id) %>" title="Ver productos" aria-label="Ver productos">
+                          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                        </a>
+                      </span>
                       <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
                       <input type="hidden" value="">
                     </label>
@@ -1424,7 +1431,7 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
 })();
 </script>
 <% if (verPrecios && orden.estado === 'sale') { %><script src="/js/ojo.js"></script><% } %>
-<script src="/js/elegir-lista.js?v=2"></script>
+<script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/proveedores.js?v=3"></script>
 <script src="/js/empresa.js?v=1"></script>
 <script src="/js/actividad.js?v=9"></script>

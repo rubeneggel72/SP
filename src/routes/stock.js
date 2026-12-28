@@ -39,6 +39,7 @@ const {
   etiquetaEstado,
 } = require('../lib/stock');
 const { formatPrecio } = require('../lib/format');
+const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const { etiquetaProducto } = require('../lib/etiquetaProducto');
 const { generarPdfStockLista } = require('../lib/pdfStockLista');
 const { comprasPorProducto } = require('../lib/materialesCompra');
@@ -252,6 +253,20 @@ router.get('/stock/productos/ids', verProducto, asyncRoute(async (req, res) => {
 
 router.get('/stock/productos/pdf', verProducto, asyncRoute(enviarPdfStock));
 router.post('/stock/productos/pdf', verProducto, asyncRoute(enviarPdfStock));
+
+router.get('/stock/elegir-productos', verProducto, asyncRoute(async (req, res) => {
+  const volver = volverConDestino(
+    req.query.volver,
+    (ruta) => ruta === '/stock/recepciones/nueva' || ruta === '/stock/entregas/nueva' || /^\/ventas\/\d+$/.test(ruta),
+    '/stock/productos',
+  );
+  return renderElegirProductos(req, res, {
+    seccion: /^\/ventas\//.test(volver) ? 'ventas' : 'stock',
+    accion: '/stock/elegir-productos',
+    volver,
+    filtro: { activo: { $ne: false } },
+  });
+}));
 
 router.get('/stock/productos/buscar', verProducto, asyncRoute(async (req, res) => {
   const productos = await buscarProductos(req.query.q);

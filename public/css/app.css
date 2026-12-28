@@ -589,6 +589,7 @@ ul.km-ordenes li { margin: 6px 0; }
 .pie-auth { margin-top: 8px; }
 
 label { display: flex; flex-direction: column; gap: 6px; font-size: 0.92rem; margin-bottom: 12px; }
+.ficha label[hidden] { display: none; }
 input, select, textarea {
   border: 1px solid var(--campo-borde);
   border-radius: 8px;
@@ -981,8 +982,13 @@ dialog.panel.popup-facturas .paginacion { padding-left: 0; padding-right: 0; }
   display: none;
 }
 .compra-lineas table.lineas-venta:not(.mostrar-iva) col.col-iva,
-.compra-lineas table.lineas-venta:not(.mostrar-iva) .col-iva {
+.compra-lineas table.lineas-venta:not(.mostrar-iva) .col-iva,
+.compra-lineas table.lineas-compra:not(.mostrar-iva) .col-iva {
   display: none;
+}
+.lineas-compra select.linea-iva-valor {
+  width: 78px;
+  min-width: 78px;
 }
 .compra-lineas table.lineas-venta tr.fila-mostrar-cantidades th {
   text-align: left;
@@ -2320,6 +2326,8 @@ table.datos td.col-ojo { width: 46px; text-align: center; padding-left: 6px; pad
 .buscador-arca { flex-wrap: wrap; }
 .buscador-arca label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .buscador-arca label input { flex: none; width: 118px; }
+.arca-atajos { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 8px 0; }
+.arca-atajos .boton.activo { background: var(--logo); color: #fff; border-color: var(--logo); }
 .top nav .submenu button.arca-abrir.activo { background: var(--header); color: var(--ink); }
 dialog.panel.popup-arca {
   width: min(760px, calc(100% - 32px));

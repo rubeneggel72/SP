@@ -3,6 +3,7 @@ const http = require('http');
 const tls = require('tls');
 const { URL } = require('url');
 const Ajuste = require('../models/Ajuste');
+const ComprobanteArca = require('../models/ComprobanteArca');
 
 const EMPRESAS = {
   ec: {
@@ -214,6 +215,31 @@ function rangoPorDefecto() {
   const hasta = ayerLocal();
   const desde = new Date(hasta.getFullYear(), hasta.getMonth(), 1);
   return { desde: formatFechaAr(desde), hasta: formatFechaAr(hasta) };
+}
+
+function aniosConsulta() {
+  const hasta = ayerLocal().getFullYear();
+  const anios = [];
+  for (let anio = 2024; anio <= hasta; anio += 1) anios.push(anio);
+  return anios;
+}
+
+function partirRango(desde, hasta, maxDias = 365) {
+  const tramos = [];
+  let inicio = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate());
+  const finTotal = new Date(hasta.getFullYear(), hasta.getMonth(), hasta.getDate());
+  while (inicio <= finTotal) {
+    const fin = new Date(inicio);
+    fin.setDate(fin.getDate() + maxDias);
+    if (fin > finTotal) fin.setTime(finTotal.getTime());
+    tramos.push({
+      desde: new Date(inicio),
+      hasta: new Date(fin),
+    });
+    inicio = new Date(fin);
+    inicio.setDate(inicio.getDate() + 1);
+  }
+  return tramos;
 }
 
 function parseMonto(valor) {
@@ -552,6 +578,25 @@ function filaDeLista(raw, tipoLista) {
   return null;
 }
 
+async function consultarRango(sesion, cred, tipoLista, desde, hasta) {
+  const todas = [];
+  let sesionActual = sesion;
+  for (const tramo of partirRango(desde, hasta)) {
+    try {
+      const data = await consultarMcmp(sesionActual, cred, tipoLista, tramo.desde, tramo.hasta);
+      todas.push(...data);
+    } catch (err) {
+      if (!err.sesionVencida) throw err;
+      sesiones.delete(cred.empresa.id);
+      sesionActual = await abrirMisComprobantes(cred);
+      sesiones.set(cred.empresa.id, sesionActual);
+      const data = await consultarMcmp(sesionActual, cred, tipoLista, tramo.desde, tramo.hasta);
+      todas.push(...data);
+    }
+  }
+  return todas;
+}
+
 async function consultarMcmp(sesion, cred, tipoLista, desde, hasta) {
   const referer = `${MCMP}${tipoLista === 'E' ? 'comprobantesEmitidos.do' : 'comprobantesRecibidos.do'}`;
   const gen = await ajaxMcmp(sesion, {
@@ -597,64 +642,147 @@ async function conCandado(empresaId, fn) {
   }
 }
 
-async function listarComprobantes(empresaId, tipo, desdeTexto, hastaTexto, opciones = {}) {
+function claveSync(empresaId, tipo) {
+  return `arca_sync_${empresaId}_${tipo}`;
+}
+
+function filasDeCrudas(crudas, tipoLista) {
+  const vistos = new Set();
+  const filas = [];
+  for (const raw of crudas) {
+    const fila = filaDeLista(raw, tipoLista);
+    if (!fila) continue;
+    const clave = `${fila.fecha}|${fila.tipo}|${fila.comprobante}|${fila.cuit}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    filas.push(fila);
+  }
+  return filas;
+}
+
+async function guardarComprobantes(empresaId, tipo, filas) {
+  const ops = [];
+  for (const fila of filas) {
+    const fechaOrden = parseFechaAr(fila.fecha);
+    if (!fechaOrden) continue;
+    const clave = [empresaId, tipo, fila.fecha, fila.tipo, fila.puntoVenta, fila.numero, fila.cuit].join('|');
+    ops.push({
+      updateOne: {
+        filter: { clave },
+        update: {
+          $set: {
+            empresa: empresaId,
+            tipo,
+            fecha: fila.fecha,
+            fechaOrden,
+            tipoComprobante: fila.tipo,
+            puntoVenta: fila.puntoVenta,
+            numero: fila.numero,
+            comprobante: fila.comprobante,
+            cuit: fila.cuit,
+            razonSocial: fila.razonSocial,
+            total: fila.total,
+            clave,
+          },
+        },
+        upsert: true,
+      },
+    });
+  }
+  for (let i = 0; i < ops.length; i += 400) {
+    await ComprobanteArca.bulkWrite(ops.slice(i, i + 400), { ordered: false });
+  }
+  return ops.length;
+}
+
+async function leerComprobantes(empresaId, tipo, desde, hasta) {
+  const fin = new Date(hasta.getFullYear(), hasta.getMonth(), hasta.getDate(), 23, 59, 59, 999);
+  const docs = await ComprobanteArca.find({
+    empresa: empresaId,
+    tipo,
+    fechaOrden: { $gte: desde, $lte: fin },
+  }).sort({ fechaOrden: -1, numero: -1 }).lean();
+  return docs.map((doc) => ({
+    fecha: doc.fecha,
+    tipo: doc.tipoComprobante,
+    puntoVenta: doc.puntoVenta,
+    numero: doc.numero,
+    comprobante: doc.comprobante,
+    cuit: doc.cuit,
+    razonSocial: doc.razonSocial,
+    total: doc.total,
+  }));
+}
+
+async function hayQueTraerNovedades(empresaId, tipo) {
+  const hay = await ComprobanteArca.exists({ empresa: empresaId, tipo });
+  if (!hay) return true;
+  const marca = await leerAjuste(claveSync(empresaId, tipo));
+  const hace = marca ? Date.now() - Date.parse(marca) : Infinity;
+  return !Number.isFinite(hace) || hace >= 30 * 60 * 1000;
+}
+
+async function inicioNovedades(empresaId, tipo) {
+  const piso = parseFechaAr('01/01/2024');
+  const ultimo = await ComprobanteArca.findOne({ empresa: empresaId, tipo }).sort({ fechaOrden: -1 }).select('fechaOrden').lean();
+  if (!ultimo || !ultimo.fechaOrden) return piso;
+  const desde = new Date(ultimo.fechaOrden);
+  desde.setDate(desde.getDate() - 7);
+  return desde < piso ? piso : desde;
+}
+
+async function traerYGuardar(cred, tipo, desde, hasta) {
   const tipoLista = tipo === 'emitidas' ? 'E' : 'R';
+  let crudas;
+  try {
+    crudas = await consultarRango(await sesionDe(cred), cred, tipoLista, desde, hasta);
+  } catch (err) {
+    if (!err.sesionVencida) throw err;
+    sesiones.delete(cred.empresa.id);
+    crudas = await consultarRango(await sesionDe(cred), cred, tipoLista, desde, hasta);
+  }
+  const filas = filasDeCrudas(crudas, tipoLista);
+  await guardarComprobantes(cred.empresa.id, tipo, filas);
+  await guardarAjuste(claveSync(cred.empresa.id, tipo), new Date().toISOString());
+  return filas.length;
+}
+
+async function listarComprobantes(empresaId, tipo, desdeTexto, hastaTexto, opciones = {}) {
   const porDefecto = rangoPorDefecto();
   let desde = parseFechaAr(desdeTexto) || parseFechaAr(porDefecto.desde);
   let hasta = parseFechaAr(hastaTexto) || parseFechaAr(porDefecto.hasta);
   const ayer = ayerLocal();
   if (hasta > ayer) hasta = ayer;
   if (desde > hasta) desde = hasta;
-  const dias = Math.round((hasta - desde) / 86400000);
-  if (dias > 366) throw new Error('El rango no puede superar un año.');
-
   const cred = await credencialesDe(empresaId);
   if (!cred || !cred.cuit || !cred.clave) {
     throw new Error(`Falta el CUIT o la clave de ${cred && cred.empresa ? cred.empresa.nombre : 'EC'}. Cargalos en Administrador, ARCA.`);
   }
 
-  const cacheKey = `${empresaId}|${tipoLista}|${formatFechaAr(desde)}|${formatFechaAr(hasta)}`;
   const forzar = Boolean(opciones && opciones.forzar);
-  if (forzar) cacheConsultas.delete(cacheKey);
-  const cache = cacheConsultas.get(cacheKey);
-  if (!forzar && cache && Date.now() - cache.cuando < 5 * 60 * 1000) return cache.datos;
-
   return conCandado(empresaId, async () => {
-    if (forzar) cacheConsultas.delete(cacheKey);
-    const cacheOtra = cacheConsultas.get(cacheKey);
-    if (!forzar && cacheOtra && Date.now() - cacheOtra.cuando < 5 * 60 * 1000) return cacheOtra.datos;
-
-    let crudas;
-    try {
-      crudas = await consultarMcmp(await sesionDe(cred), cred, tipoLista, desde, hasta);
-    } catch (err) {
-      if (!err.sesionVencida) throw err;
-      sesiones.delete(empresaId);
-      crudas = await consultarMcmp(await sesionDe(cred), cred, tipoLista, desde, hasta);
+    let aviso = '';
+    const traer = async (desdeSync, hastaSync) => {
+      try {
+        await traerYGuardar(cred, tipo, desdeSync, hastaSync);
+      } catch (err) {
+        const hay = await ComprobanteArca.exists({ empresa: empresaId, tipo });
+        if (!hay) throw err;
+        aviso = err.message || 'No se pudieron actualizar los comprobantes.';
+      }
+    };
+    if (forzar) {
+      await traer(desde, hasta);
+    } else if (await hayQueTraerNovedades(empresaId, tipo)) {
+      const desdeSync = await inicioNovedades(empresaId, tipo);
+      if (desdeSync <= ayer) await traer(desdeSync, ayer);
     }
-
-    const vistos = new Set();
-    const filas = [];
-    for (const raw of crudas) {
-      const fila = filaDeLista(raw, tipoLista);
-      if (!fila) continue;
-      const clave = `${fila.fecha}|${fila.tipo}|${fila.comprobante}|${fila.cuit}|${fila.total}`;
-      if (vistos.has(clave)) continue;
-      vistos.add(clave);
-      filas.push(fila);
-    }
-    filas.sort((a, b) => {
-      const fa = parseFechaAr(a.fecha);
-      const fb = parseFechaAr(b.fecha);
-      return (fb ? fb.getTime() : 0) - (fa ? fa.getTime() : 0);
-    });
-    const datos = {
+    return {
       desde: formatFechaAr(desde),
       hasta: formatFechaAr(hasta),
-      filas,
+      filas: await leerComprobantes(empresaId, tipo, desde, hasta),
+      aviso,
     };
-    cacheConsultas.set(cacheKey, { cuando: Date.now(), datos });
-    return datos;
   });
 }
 
@@ -666,5 +794,8 @@ module.exports = {
   credencialesDe,
   listarComprobantes,
   rangoPorDefecto,
+  aniosConsulta,
+  formatFechaAr,
+  ayerLocal,
   cuitValido,
 };

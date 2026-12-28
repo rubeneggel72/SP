@@ -1,6 +1,6 @@
 const { sesion, ejecutar, texto, fallo, urlCompra, urlFactura, urlReporteCompra } = require('./odoo');
 const { fold, terminosSugerencia, coincideBusqueda, coincideProducto } = require('./texto');
-const { formatDia, parsePrecio, codigoMoneda } = require('./format');
+const { formatDia, parsePrecio, codigoMoneda, ivaDe } = require('./format');
 const { planPagosDe } = require('./planPagos');
 const OrdenCompra = require('../models/OrdenCompra');
 const Comprador = require('../models/Comprador');
@@ -745,17 +745,23 @@ async function leerOrden(id) {
   const orden = armarOrden(pedido, lineas, usuarios);
   await reflejarCompra(orden, uid);
   orden.facturasEnlace = await facturasDeOdoo(uid, pedido);
-  const local = await OrdenCompra.findOne({ odooId: id }).select('empresa planPagos via2 lineasUno').lean();
+  const local = await OrdenCompra.findOne({ odooId: id }).select('empresa planPagos via2 sinIva lineasUno').lean();
   orden.empresa = local && local.empresa === 'ec2' ? 'ec2' : 'ec';
   orden.planPagos = Array.isArray(local && local.planPagos) ? local.planPagos : [];
+  orden.sinIva = Boolean(local && local.sinIva);
   const unos = new Map(((local && local.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila]));
   orden.lineas.forEach((linea) => {
     if (!linea || linea.tipo) return;
     const guardado = unos.get(Number(linea.id));
     const uno = guardado && Number.isFinite(Number(guardado.unoPorc)) ? Number(guardado.unoPorc) : 100;
     linea.unoPorc = Math.round(Math.min(100, Math.max(0, uno)) * 100) / 100;
-    linea.precio1 = Math.round((Number(linea.subtotal) || 0) * linea.unoPorc) / 100;
-    linea.precio2 = Math.round((Number(linea.subtotal) || 0) * (100 - linea.unoPorc)) / 100;
+    linea.iva = ivaDe(guardado && guardado.iva != null ? guardado.iva : 21);
+    const base = Math.round((Number(linea.cantidad) || 0) * (Number(linea.precio) || 0) * 100) / 100;
+    linea.subtotal = base;
+    linea.imp = orden.sinIva ? 0 : Math.round(base * linea.iva) / 100;
+    linea.totalLinea = Math.round((base + linea.imp) * 100) / 100;
+    linea.precio1 = Math.round(base * linea.unoPorc) / 100;
+    linea.precio2 = Math.round(base * (100 - linea.unoPorc)) / 100;
   });
   const hayPrecio2 = orden.lineas.some((linea) => linea && !linea.tipo && Math.abs(Number(linea.precio2) || 0) > 0.0001);
   orden.via2 = Boolean(local && local.via2) || hayPrecio2;
@@ -895,22 +901,33 @@ async function guardarOrden(id, body) {
   await guardarCopia(id);
   const local = { empresa: String(body.empresa || '').toLowerCase() === 'ec2' ? 'ec2' : 'ec' };
   if (body.planPagosPresente === '1') local.planPagos = planPagosDe(body);
+  if (body.sinIvaPresente === '1') local.sinIva = body.sinIva === '1';
+  const idsLinea = lista(body.lineaId);
+  const unos = lista(body.unoPorc);
+  const lineasUno = [];
+  for (let i = 0; i < idsLinea.length; i += 1) {
+    const lineaId = Number(idsLinea[i]);
+    if (!Number.isInteger(lineaId) || lineaId <= 0) continue;
+    const uno = unoPorcDe(unos[i]);
+    if (body.via2 != null && uno == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    const actual = propias.get(lineaId);
+    lineasUno.push({
+      lineaId,
+      unoPorc: uno == null ? 100 : uno,
+      iva: actual && !actual.tipo ? ivaDe(body[`iva-${lineaId}`]) : 21,
+    });
+  }
+  if (nuevaLineaId) {
+    const unoNuevo = unoPorcDe(body.nuevoUnoPorc);
+    if (body.via2 != null && unoNuevo == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
+    lineasUno.push({
+      lineaId: Number(nuevaLineaId),
+      unoPorc: unoNuevo == null ? 100 : unoNuevo,
+      iva: ivaDe(body.nuevoIva),
+    });
+  }
+  local.lineasUno = lineasUno;
   if (body.via2 != null) {
-    const ids = lista(body.lineaId);
-    const unos = lista(body.unoPorc);
-    const lineasUno = [];
-    for (let i = 0; i < ids.length; i += 1) {
-      const lineaId = Number(ids[i]);
-      if (!Number.isInteger(lineaId) || lineaId <= 0) continue;
-      const uno = unoPorcDe(unos[i]);
-      if (uno == null) throw fallo('UNO % tiene que ser un porcentaje entre 0 y 100.', 400);
-      lineasUno.push({ lineaId, unoPorc: uno });
-    }
-    if (nuevaLineaId) {
-      const unoNuevo = unoPorcDe(body.nuevoUnoPorc);
-      lineasUno.push({ lineaId: Number(nuevaLineaId), unoPorc: unoNuevo == null ? 100 : unoNuevo });
-    }
-    local.lineasUno = lineasUno;
     local.via2 = body.via2 === '1' || body.via2 === 'on' || lineasUno.some((fila) => fila.unoPorc < 99.999);
   }
   await OrdenCompra.updateOne(

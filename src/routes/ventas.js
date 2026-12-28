@@ -320,10 +320,14 @@ router.get('/ventas/producto-iva', requireAlgunaSeccion(['ventas', 'ordenesVenta
 }));
 
 function volverEleccion(valor) {
-  const volver = String(valor || '');
-  if (volver === '/ventas/nueva') return volver;
-  if (/^\/ventas\/\d+$/.test(volver)) return volver;
-  return '/ventas';
+  const texto = String(valor || '').split('#')[0];
+  const corte = texto.indexOf('?');
+  const ruta = corte === -1 ? texto : texto.slice(0, corte);
+  const consulta = corte === -1 ? '' : texto.slice(corte + 1);
+  if (ruta !== '/ventas/nueva' && !/^\/ventas\/\d+$/.test(ruta)) return '/ventas';
+  const destino = new URLSearchParams(consulta).get('destino');
+  if (destino && /^[a-z0-9-]+$/.test(destino)) return `${ruta}?destino=${destino}`;
+  return ruta;
 }
 
 function compararTexto(dir) {
@@ -496,7 +500,7 @@ router.get('/ventas/elegir-productos', requireAlgunaSeccion(['ventas', 'ordenesV
         categoria: producto.categoria || '—',
         unidad: producto.unidad || '—',
         precio: producto.precio == null ? '—' : formatPrecio(producto.precio),
-        href: `${volver}?elegirProducto=${producto.odooId}&productoNombre=${encodeURIComponent(nombre)}`,
+        href: `${volver}${volver.includes('?') ? '&' : '?'}elegirProducto=${producto.odooId}&productoNombre=${encodeURIComponent(nombre)}`,
       };
     }),
     total: lista.length,
@@ -1331,6 +1335,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     idsGenericos: [...idsGenericos],
     editarDespiece: sector === 'ingenieria',
     despachar: sector === 'expedicion',
+    puedePdfVenta: veSeccion(req.session.user, 'ventas') || veSeccion(req.session.user, 'ordenesVenta'),
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
     desde: sector || '',
     claseCuerpo: orden.consulta ? 'detalle-venta' : 'con-actividad detalle-venta',

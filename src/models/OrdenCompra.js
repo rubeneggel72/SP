@@ -26,6 +26,7 @@ const ordenCompraSchema = new mongoose.Schema(
     links: { type: Boolean, default: false },
     ingles: { type: Boolean, default: false },
     via2: { type: Boolean, default: false },
+    sinIva: { type: Boolean, default: false },
     recepcionEtiqueta: { type: String, default: '' },
     recepcionClase: { type: String, default: '' },
     facturacionEtiqueta: { type: String, default: '' },
@@ -53,6 +54,7 @@ const ordenCompraSchema = new mongoose.Schema(
       type: [new mongoose.Schema({
         lineaId: { type: Number, required: true },
         unoPorc: { type: Number, default: 100 },
+        iva: { type: Number, default: 21 },
       }, { _id: false })],
       default: [],
     },

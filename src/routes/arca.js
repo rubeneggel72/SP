@@ -12,6 +12,9 @@ const {
   credencialesDe,
   listarComprobantes,
   rangoPorDefecto,
+  aniosConsulta,
+  formatFechaAr,
+  ayerLocal,
 } = require('../lib/arca');
 
 const router = express.Router();
@@ -95,6 +98,7 @@ router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion
   const q = String(req.query.q || '').trim().slice(0, 80);
   const cred = await credencialesDe(empresa.id);
   let error = '';
+  let aviso = '';
   let filas = [];
   let rango = { desde, hasta };
 
@@ -105,6 +109,7 @@ router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion
       const consulta = await listarComprobantes(empresa.id, tipo, desde, hasta);
       rango = { desde: consulta.desde, hasta: consulta.hasta };
       filas = consulta.filas.filter((fila) => coincide(fila, q));
+      aviso = consulta.aviso || '';
     } catch (err) {
       error = err.message || 'No se pudieron leer los comprobantes de ARCA.';
     }
@@ -125,8 +130,11 @@ router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion
     tituloTipo,
     desde: rango.desde,
     hasta: rango.hasta,
+    ayer: formatFechaAr(ayerLocal()),
+    anios: aniosConsulta(),
     q,
     error,
+    aviso,
     filas: visibles,
     total,
     totalTodo: formatPrecio(suma),

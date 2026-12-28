@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
 const { sesion, ejecutar, texto, fallo } = require('./odoo');
-const { formatCantidad, formatPrecio } = require('./format');
+const { formatCantidad, formatPrecio, formatIva, ivaDe } = require('./format');
 const OrdenCompra = require('../models/OrdenCompra');
 const PlantillaPdf = require('../models/PlantillaPdf');
 
@@ -128,7 +128,7 @@ async function leerImpresion(id) {
     leerUno(uid, 'res.company', companyId, ['name', 'street', 'street2', 'city', 'state_id', 'zip', 'country_id', 'email', 'website', 'phone']),
     leerUno(uid, 'res.currency', currencyId, ['name', 'symbol']),
     leerUno(uid, 'res.partner', destinoId, ['name', 'street', 'street2', 'city', 'state_id', 'zip', 'country_id', 'phone', 'mobile']),
-    OrdenCompra.findOne({ odooId: id }).select('empresa').lean(),
+    OrdenCompra.findOne({ odooId: id }).select('empresa sinIva lineasUno').lean(),
   ]);
 
   const infoLinea = await ejecutar(uid, 'purchase.order.line', 'fields_get', [[
@@ -153,6 +153,7 @@ async function leerImpresion(id) {
     filas.forEach((fila) => impuestos.set(fila.id, texto(fila.tax_label) || texto(fila.name)));
   }
 
+  const ivas = new Map(((local && local.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila.iva]));
   const lineas = crudas
     .filter((linea) => linea.display_type || Number(linea.product_qty) !== 0)
     .map((linea) => {
@@ -169,6 +170,7 @@ async function leerImpresion(id) {
       }
       const ids = Array.isArray(linea.tax_ids) ? linea.tax_ids : [];
       return {
+        id: linea.id,
         tipo,
         nombre: tipo ? descripcion : nombre,
         nombreEs: tipo ? descripcion : nombreEs,
@@ -180,6 +182,7 @@ async function leerImpresion(id) {
         precio: Number(linea.price_unit) || 0,
         descuento: Number(linea.discount) || 0,
         importe: Number(linea.price_subtotal) || 0,
+        iva: ivaDe(ivas.has(linea.id) && ivas.get(linea.id) != null ? ivas.get(linea.id) : 21),
         impuestos: ids.map((item) => impuestos.get(item)).filter(Boolean).join(', '),
       };
     });
@@ -194,6 +197,7 @@ async function leerImpresion(id) {
     ingles: Boolean(pedido.x_studio_ingles),
     links: Boolean(pedido.x_studio_links),
     sinPrecios: Boolean(pedido.x_studio_con_precios_1),
+    sinIva: Boolean(local && local.sinIva),
     referencia: texto(pedido.partner_ref),
     comprador: texto(pedido.user_id),
     fechaOrden: diaOdoo(estado === 'purchase' ? pedido.date_approve : pedido.date_order),
@@ -209,6 +213,28 @@ async function leerImpresion(id) {
     empresa: empresaParte,
     lineas,
   };
+}
+
+function aplicarTotalesIva(datos) {
+  const sinIva = Boolean(datos.sinIva);
+  let neto = 0;
+  let impuesto = 0;
+  (datos.lineas || []).forEach((linea) => {
+    if (!linea || linea.tipo) return;
+    const base = Math.round((Number(linea.cantidad) || 0) * (Number(linea.precio) || 0) * 100) / 100;
+    const iva = sinIva ? 0 : ivaDe(linea.iva == null ? 21 : linea.iva);
+    const imp = sinIva ? 0 : Math.round(base * iva) / 100;
+    linea.neto = base;
+    linea.iva = iva;
+    linea.impuesto = imp;
+    linea.total = Math.round((base + imp) * 100) / 100;
+    linea.importe = base;
+    neto += base;
+    impuesto += imp;
+  });
+  datos.neto = Math.round(neto * 100) / 100;
+  datos.impuesto = Math.round(impuesto * 100) / 100;
+  datos.total = Math.round((neto + impuesto) * 100) / 100;
 }
 
 async function logoActual() {
@@ -235,8 +261,11 @@ function rotulos(ingles) {
       precio: 'UNIT PRICE',
       descuento: 'DISC.',
       impuestos: 'TAXES',
-      importe: 'AMOUNT',
-      subtotal: 'Subtotal',
+      iva: 'VAT',
+      importe: 'SUBTOTAL',
+      totalLinea: 'TOTAL',
+      subtotal: 'Net',
+      ivaTotal: 'VAT',
       total: 'Total',
       pago: 'Payment Terms:',
       titulo: 'Title',
@@ -254,11 +283,14 @@ function rotulos(ingles) {
     envio: 'Dirección de envío',
     descripcion: 'DESCRIPCIÓN',
     cantidad: 'CANT.',
-    precio: 'PRECIO UNITARIO',
+    precio: 'P. UNITARIO',
     descuento: 'DESC.',
     impuestos: 'IMPUESTOS',
-    importe: 'IMPORTE',
-    subtotal: 'Subtotal',
+    iva: 'IVA',
+    importe: 'SUBTOTAL',
+    totalLinea: 'TOTAL',
+    subtotal: 'Neto',
+    ivaTotal: 'IVA',
     total: 'Total',
     pago: 'Términos de pago:',
     titulo: 'Título',
@@ -298,13 +330,16 @@ function generar(datos, logo) {
     const pie = doc.page.height - 32;
     const PAD = 7;
     const verPrecio = !datos.sinPrecios;
+    const verIva = verPrecio && !datos.sinIva;
     const columnas = [
       { id: 'desc', titulo: t.descripcion, flexible: true, align: 'left' },
       { id: 'link', titulo: '', ancho: 36, align: 'center' },
       { id: 'cant', titulo: t.cantidad, ancho: verPrecio ? 42 : 64, align: 'right' },
     ];
-    if (verPrecio) columnas.push({ id: 'precio', titulo: t.precio, ancho: 78, align: 'right' });
-    if (verPrecio) columnas.push({ id: 'importe', titulo: t.importe, ancho: 82, align: 'right' });
+    if (verPrecio) columnas.push({ id: 'precio', titulo: t.precio, ancho: verIva ? 62 : 78, align: 'right' });
+    if (verIva) columnas.push({ id: 'iva', titulo: t.iva, ancho: 40, align: 'right' });
+    if (verPrecio) columnas.push({ id: 'importe', titulo: t.importe, ancho: verIva ? 68 : 82, align: 'right' });
+    if (verIva) columnas.push({ id: 'total', titulo: t.totalLinea, ancho: 72, align: 'right' });
     const fijo = columnas.reduce((suma, col) => suma + (col.ancho || 0), 0);
     const descAncho = Math.max(150, ancho - fijo - PAD * 2);
     let x = MARGEN + PAD;
@@ -487,10 +522,20 @@ function generar(datos, logo) {
         doc.font(FUENTE).fontSize(8).fillColor(TINTA);
         doc.text(formatPrecio(linea.precio), precio.x, inicio, { width: precio.w, align: 'right' });
       }
+      const iva = col('iva');
+      if (iva) {
+        doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+        doc.text(`${formatIva(linea.iva)}%`, iva.x, inicio, { width: iva.w, align: 'right' });
+      }
       const importe = col('importe');
       if (importe) {
         doc.font(FUENTE).fontSize(8).fillColor(TINTA);
-        doc.text(`${datos.simbolo} ${formatPrecio(linea.importe)}`, importe.x, inicio, { width: importe.w, align: 'right' });
+        doc.text(`${datos.simbolo} ${formatPrecio(linea.neto == null ? linea.importe : linea.neto)}`, importe.x, inicio, { width: importe.w, align: 'right' });
+      }
+      const totalLinea = col('total');
+      if (totalLinea) {
+        doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+        doc.text(`${datos.simbolo} ${formatPrecio(linea.total)}`, totalLinea.x, inicio, { width: totalLinea.w, align: 'right' });
       }
       y = inicio + Math.max(alto, 18);
     });
@@ -500,10 +545,10 @@ function generar(datos, logo) {
 
     if (verPrecio) {
       const filasTotal = [];
-      if (datos.ingles) filasTotal.push({ etiqueta: t.subtotal, valor: datos.neto, fuerte: true });
+      if (datos.sinIva) filasTotal.push({ etiqueta: t.total, valor: datos.neto, fuerte: true });
       else {
         filasTotal.push({ etiqueta: t.subtotal, valor: datos.neto, fuerte: false });
-        if (datos.impuesto > 0.009) filasTotal.push({ etiqueta: 'Impuestos', valor: datos.impuesto, fuerte: false });
+        filasTotal.push({ etiqueta: t.ivaTotal, valor: datos.impuesto, fuerte: false });
         filasTotal.push({ etiqueta: t.total, valor: datos.total, fuerte: true });
       }
       const cajaAncho = 250;
@@ -563,11 +608,13 @@ async function generarPdfCompra(id, opciones) {
     datos.ingles = flagImpresion(opciones.ingles, datos.ingles);
     datos.links = flagImpresion(opciones.links, datos.links);
     datos.sinPrecios = flagImpresion(opciones.sinPrecios, datos.sinPrecios);
+    datos.sinIva = flagImpresion(opciones.sinIva, datos.sinIva);
   }
+  aplicarTotalesIva(datos);
   const logo = await logoActual();
   const buffer = await generar(datos, logo);
   const prefijo = datos.estado === 'purchase' ? 'orden-compra' : 'solicitud-compra';
   return { buffer, nombre: `${prefijo}-${datos.numero || id}.pdf`, links: datos.lineas.filter((linea) => linea.link).length };
 }
 
-module.exports = { generarPdfCompra, leerImpresion, flagImpresion };
+module.exports = { generarPdfCompra, leerImpresion, flagImpresion, aplicarTotalesIva };

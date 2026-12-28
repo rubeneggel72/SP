@@ -43,6 +43,14 @@
       </form>
     <% } %>
     <a class="boton" id="btn-imprimir-compra" href="/compras/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <form method="post" action="/compras/<%= orden.id %>/whatsapp" id="form-whatsapp-compra">
+      <% if (desde === 'tercerizacion') { %><input type="hidden" name="desde" value="tercerizacion"><% } %>
+      <input type="hidden" name="ingles" value="">
+      <input type="hidden" name="links" value="">
+      <input type="hidden" name="sinPrecios" value="">
+      <input type="hidden" name="sinIva" value="">
+      <button class="boton" type="submit">Enviarme por Whatsapp</button>
+    </form>
     <a class="boton" id="btn-excel-compra" href="/compras/<%= orden.id %>/excel">Excel</a>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/compras/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar esta orden de compra?')">
@@ -135,28 +143,41 @@
       <input type="date" name="llegada" value="<%= orden.llegadaDia %>" <%= orden.editable ? '' : 'readonly' %>>
     </label>
     <label>Moneda
-      <input type="text" value="<%= codigoMoneda(orden.moneda) || '—' %>" readonly>
-    </label>
-    <label>Total
-      <input type="text" value="<%= orden.total == null ? '—' : formatPrecio(orden.total) %>" readonly>
+      <input type="text" id="campo-moneda-vista" value="<%= codigoMoneda(orden.moneda) || '—' %>" readonly>
     </label>
     <%
       let sumaUno = 0;
       let sumaDos = 0;
+      let sumaNeto = 0;
+      let sumaIva = 0;
       (orden.lineas || []).forEach(function (linea) {
         if (!linea || linea.tipo) return;
         sumaUno += Number(linea.precio1) || 0;
         sumaDos += Number(linea.precio2) || 0;
+        sumaNeto += Number(linea.subtotal) || 0;
+        sumaIva += Number(linea.imp) || 0;
       });
       sumaUno = Math.round(sumaUno * 100) / 100;
       sumaDos = Math.round(sumaDos * 100) / 100;
+      sumaNeto = Math.round(sumaNeto * 100) / 100;
+      sumaIva = Math.round(sumaIva * 100) / 100;
+      const totalCompra = Math.round((sumaNeto + sumaIva) * 100) / 100;
       const monedaCompra = codigoMoneda(orden.moneda) || 'USD';
       const cambioCompra = typeof dolarVenta !== 'undefined' && dolarVenta != null ? Number(dolarVenta) : null;
       const divisorCompra = monedaCompra === 'ARS' && cambioCompra > 0 ? cambioCompra : 1;
       const unoCompra = Math.round((sumaUno / divisorCompra) * 100) / 100;
       const dosCompra = orden.via2 ? Math.round((sumaDos / divisorCompra) * 100) / 100 : 0;
-      const colsCompra = orden.via2 ? 12 : 9;
+      const colsCompra = 10 + (orden.sinIva ? 0 : 1) + (orden.via2 ? 3 : 0);
     %>
+    <label>Neto
+      <input type="text" id="campo-neto" value="<%= formatPrecio(sumaNeto) %>" readonly>
+    </label>
+    <label id="campo-iva-caja" <%= orden.sinIva ? 'hidden' : '' %>>IVA
+      <input type="text" id="campo-iva" value="<%= formatPrecio(sumaIva) %>" readonly>
+    </label>
+    <label>Total
+      <input type="text" id="campo-total" value="<%= formatPrecio(totalCompra) %>" readonly>
+    </label>
     <label>Precio 1
       <input type="text" id="campo-uno" value="<%= formatPrecio(unoCompra) %>" readonly>
     </label>
@@ -175,10 +196,18 @@
   }) %>
 
   <div class="tabla-wrap compra-lineas">
-    <table class="datos lineas-compra<%= orden.via2 ? ' mostrar-via2' : '' %>">
+    <table class="datos lineas-compra<%= orden.via2 ? ' mostrar-via2' : '' %><%= orden.sinIva ? '' : ' mostrar-iva' %>">
       <thead>
         <tr>
-          <th>Producto</th>
+          <th>
+            <span class="etiqueta-lupa">Producto
+              <% if (orden.puedeAgregar) { %>
+                <a class="lupa-lista" href="/compras/elegir-productos?volver=<%= encodeURIComponent('/compras/' + orden.id) %>" title="Ver productos" aria-label="Ver productos">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+                </a>
+              <% } %>
+            </span>
+          </th>
           <th class="col-espec" title="Especificaciones" aria-label="Especificaciones">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <path fill="currentColor" d="M16.5 6.5v10.25a4.25 4.25 0 1 1-8.5 0V6a2.75 2.75 0 1 1 5.5 0v9.75a1.25 1.25 0 1 1-2.5 0V7.5h-1.5v8.25a2.75 2.75 0 1 0 5.5 0V6a4.25 4.25 0 1 0-8.5 0v10.75a5.75 5.75 0 1 0 11.5 0V6.5h-1.5z"/>
@@ -189,8 +218,10 @@
           <th class="num">Cantidad</th>
           <th class="num">Recibida</th>
           <th class="num">Facturada</th>
-          <th class="num">Precio</th>
+          <th class="num">P.Unitario</th>
+          <th class="num col-iva">IVA</th>
           <th class="num">Subtotal</th>
+          <th class="num">Total</th>
           <th class="num col-via2">Precio 1</th>
           <th class="num col-via2">UNO %</th>
           <th class="num col-via2">Precio 2</th>
@@ -242,7 +273,20 @@
               <td class="num"><%= formatCantidad(linea.recibida) %></td>
               <td class="num"><%= formatCantidad(linea.facturada) %></td>
               <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
+              <td class="num col-iva">
+                <% if (orden.editable && !linea.precioBloqueado) { %>
+                  <select class="linea-iva-valor" name="iva-<%= linea.id %>" aria-label="IVA">
+                    <% IVA_OPCIONES.forEach(function (opcion) { %>
+                      <option value="<%= opcion %>" <%= Number(linea.iva == null ? 21 : linea.iva) === opcion ? 'selected' : '' %>><%= formatIva(opcion) %>%</option>
+                    <% }) %>
+                  </select>
+                <% } else { %>
+                  <input type="hidden" name="iva-<%= linea.id %>" value="<%= linea.iva == null ? 21 : linea.iva %>">
+                  <span class="linea-iva-valor" data-iva="<%= linea.iva == null ? 21 : linea.iva %>"><%= formatIva(linea.iva) %>%</span>
+                <% } %>
+              </td>
               <td class="num linea-subtotal"><%= formatPrecio(linea.subtotal) %></td>
+              <td class="num linea-total"><%= formatPrecio(linea.totalLinea) %></td>
               <td class="num col-via2 linea-precio1"><%= formatPrecio(linea.precio1) %></td>
               <td class="num col-via2"><input class="linea-num linea-uno" type="text" inputmode="decimal" name="unoPorc" value="<%= String(linea.unoPorc == null ? 100 : linea.unoPorc).replace('.', ',') %>" aria-label="UNO %" <%= orden.editable ? '' : 'readonly' %>></td>
               <td class="num col-via2 linea-precio2"><%= formatPrecio(linea.precio2) %></td>
@@ -262,8 +306,16 @@
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
             <td></td>
             <td></td>
-            <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
-            <td></td>
+            <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
+            <td class="num col-iva">
+              <select class="linea-iva-valor" name="nuevoIva" aria-label="IVA del producto nuevo">
+                <% IVA_OPCIONES.forEach(function (opcion) { %>
+                  <option value="<%= opcion %>" <%= opcion === 21 ? 'selected' : '' %>><%= formatIva(opcion) %>%</option>
+                <% }) %>
+              </select>
+            </td>
+            <td class="num linea-subtotal"></td>
+            <td class="num linea-total"></td>
             <td class="col-via2"></td>
             <td class="num col-via2"><input class="linea-num" type="text" inputmode="decimal" name="nuevoUnoPorc" value="100" aria-label="UNO % del producto nuevo"></td>
             <td class="col-via2"></td>
@@ -287,6 +339,10 @@
     <label class="check">Sin precios
       <input type="checkbox" name="sinPrecios" value="1" <%= orden.sinPrecios ? 'checked' : '' %> <%= orden.editable ? '' : 'disabled' %>>
     </label>
+    <label class="check">Sin IVA
+      <input type="hidden" name="sinIvaPresente" value="1">
+      <input type="checkbox" name="sinIva" id="sin-iva" value="1" <%= orden.sinIva ? 'checked' : '' %> <%= orden.editable ? '' : 'disabled' %>>
+    </label>
   </aside>
 
   <% if (orden.editable) { %>
@@ -304,6 +360,7 @@
 <% if (typeof llevaRemito !== 'undefined' && llevaRemito) { %>
 <%- include('partials/remitos-orden', { remitosOrden, remitosLibres, puedeAsignarRemito, asignarAction, quitarBase }) %>
 <% } %>
+<script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
 <aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos">
@@ -474,19 +531,37 @@
   }
   const dos = document.getElementById('campo-dos');
   const dosCaja = document.getElementById('campo-dos-caja');
+  const neto = document.getElementById('campo-neto');
+  const ivaTotal = document.getElementById('campo-iva');
+  const ivaCaja = document.getElementById('campo-iva-caja');
+  const total = document.getElementById('campo-total');
   const via2 = document.getElementById('via2');
   const via2Valor = document.getElementById('via2-valor');
+  const sinIva = document.getElementById('sin-iva');
   const tablaVia = document.querySelector('table.lineas-compra');
   function hayPrecio2() {
     return Array.from(tabla.querySelectorAll('.linea-precio2')).some((celda) => Math.abs(leer(celda.textContent)) > 0.0001);
   }
-  function aplicarVia2() {
-    if (!via2 || !tablaVia) return;
-    if (!via2.disabled && hayPrecio2()) via2.checked = true;
-    tablaVia.classList.toggle('mostrar-via2', via2.checked);
-    if (via2Valor) via2Valor.value = via2.checked ? '1' : '0';
-    if (dosCaja) dosCaja.hidden = !via2.checked;
-    const columnas = via2.checked ? 12 : 9;
+  function ivaFila(fila) {
+    if (sinIva && sinIva.checked) return 0;
+    const campo = fila.querySelector('.linea-iva-valor');
+    if (!campo) return 21;
+    const valor = campo.tagName === 'SELECT' || campo.tagName === 'INPUT' ? campo.value : campo.dataset.iva;
+    const n = leer(valor);
+    return n;
+  }
+  function aplicarColumnas() {
+    if (!tablaVia) return;
+    if (via2) {
+      if (!via2.disabled && hayPrecio2()) via2.checked = true;
+      tablaVia.classList.toggle('mostrar-via2', via2.checked);
+      if (via2Valor) via2Valor.value = via2.checked ? '1' : '0';
+      if (dosCaja) dosCaja.hidden = !via2.checked;
+    }
+    const conIva = !(sinIva && sinIva.checked);
+    tablaVia.classList.toggle('mostrar-iva', conIva);
+    if (ivaCaja) ivaCaja.hidden = !conIva;
+    let columnas = 10 + (conIva ? 1 : 0) + (via2 && via2.checked ? 3 : 0);
     tablaVia.querySelectorAll('[data-colspan-compra]').forEach((celda) => {
       celda.colSpan = columnas;
     });
@@ -494,34 +569,56 @@
   function actualizar() {
     let sumaUno = 0;
     let sumaDos = 0;
+    let sumaNeto = 0;
+    let sumaIva = 0;
     tabla.querySelectorAll('tr').forEach((fila) => {
-      const cant = fila.querySelector('[name="cantidad"]');
-      const precio = fila.querySelector('[name="precio"]');
+      const cant = fila.querySelector('[name="cantidad"], [name="nuevaCantidad"]');
+      const precio = fila.querySelector('[name="precio"], [name="nuevoPrecio"]');
       if (!cant || !precio || cant.type === 'hidden') return;
+      const esNueva = cant.name === 'nuevaCantidad';
       const subtotal = Math.round(leer(cant.value) * leer(precio.value) * 100) / 100;
+      if (esNueva && !leer(precio.value)) {
+        const celdaSubVacia = fila.querySelector('.linea-subtotal');
+        const celdaTotalVacia = fila.querySelector('.linea-total');
+        if (celdaSubVacia) celdaSubVacia.textContent = '';
+        if (celdaTotalVacia) celdaTotalVacia.textContent = '';
+        return;
+      }
+      const imp = Math.round(subtotal * ivaFila(fila)) / 100;
+      const totalLinea = Math.round((subtotal + imp) * 100) / 100;
       const unoPorc = leer((fila.querySelector('.linea-uno') || {}).value || '100');
       const porc = Math.min(100, Math.max(0, unoPorc));
       const precio1 = Math.round(subtotal * porc) / 100;
       const precio2 = Math.round(subtotal * (100 - porc)) / 100;
       const celdaSub = fila.querySelector('.linea-subtotal');
+      const celdaTotal = fila.querySelector('.linea-total');
       const celda1 = fila.querySelector('.linea-precio1');
       const celda2 = fila.querySelector('.linea-precio2');
       if (celdaSub) celdaSub.textContent = plata(subtotal);
+      if (celdaTotal) celdaTotal.textContent = plata(totalLinea);
       if (celda1) celda1.textContent = plata(precio1);
       if (celda2) celda2.textContent = plata(precio2);
       sumaUno += precio1;
       sumaDos += precio2;
+      sumaNeto += subtotal;
+      sumaIva += imp;
     });
     sumaUno = Math.round(sumaUno * 100) / 100;
     sumaDos = Math.round(sumaDos * 100) / 100;
+    sumaNeto = Math.round(sumaNeto * 100) / 100;
+    sumaIva = Math.round(sumaIva * 100) / 100;
     const tasa = leer(cambio && cambio.value);
     const divisor = moneda && moneda.value === 'ARS' && tasa > 0 ? tasa : 1;
     uno.value = plata(Math.round((sumaUno / divisor) * 100) / 100);
     if (dos) dos.value = plata(via2 && via2.checked ? Math.round((sumaDos / divisor) * 100) / 100 : 0);
-    aplicarVia2();
+    if (neto) neto.value = plata(sumaNeto);
+    if (ivaTotal) ivaTotal.value = plata(sumaIva);
+    if (total) total.value = plata(Math.round((sumaNeto + sumaIva) * 100) / 100);
+    aplicarColumnas();
     document.dispatchEvent(new CustomEvent('sputnik-total'));
   }
   tabla.addEventListener('input', actualizar);
+  tabla.addEventListener('change', actualizar);
   if (via2) {
     via2.addEventListener('change', () => {
       if (via2.disabled) {
@@ -532,7 +629,28 @@
       actualizar();
     });
   }
-  aplicarVia2();
+  if (sinIva) {
+    sinIva.addEventListener('change', () => {
+      if (sinIva.disabled) sinIva.checked = sinIva.defaultChecked;
+      actualizar();
+    });
+  }
+  const idNuevo = document.querySelector('input[name="nuevoProductoId"]');
+  if (idNuevo) {
+    idNuevo.addEventListener('change', () => {
+      const iva = document.querySelector('select[name="nuevoIva"]');
+      if (!iva || !idNuevo.value) return;
+      fetch('/compras/producto-iva?id=' + encodeURIComponent(idNuevo.value), { headers: { Accept: 'application/json' } })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((datos) => {
+          if (!datos || datos.iva == null) return;
+          iva.value = String(datos.iva);
+          actualizar();
+        })
+        .catch(() => {});
+    });
+  }
+  actualizar();
 })();
 </script>
 <script>
@@ -540,8 +658,8 @@
   const boton = document.getElementById('btn-imprimir-compra');
   const excel = document.getElementById('btn-excel-compra');
   const consulta = () => {
-    const marca = (nombre) => (document.querySelector(`input[name="${nombre}"]`)?.checked ? '1' : '0');
-    return `ingles=${marca('ingles')}&links=${marca('links')}&sinPrecios=${marca('sinPrecios')}`;
+    const marca = (nombre) => (document.querySelector(`input[type="checkbox"][name="${nombre}"]`)?.checked ? '1' : '0');
+    return `ingles=${marca('ingles')}&links=${marca('links')}&sinPrecios=${marca('sinPrecios')}&sinIva=${marca('sinIva')}`;
   };
   if (boton) {
     boton.addEventListener('click', () => {
@@ -551,6 +669,16 @@
   if (excel) {
     excel.addEventListener('click', () => {
       excel.href = `/compras/<%= orden.id %>/excel?${consulta()}`;
+    });
+  }
+  const whatsapp = document.getElementById('form-whatsapp-compra');
+  if (whatsapp) {
+    whatsapp.addEventListener('submit', () => {
+      const marca = (nombre) => (document.querySelector(`input[type="checkbox"][name="${nombre}"]`)?.checked ? '1' : '0');
+      whatsapp.ingles.value = marca('ingles');
+      whatsapp.links.value = marca('links');
+      whatsapp.sinPrecios.value = marca('sinPrecios');
+      whatsapp.sinIva.value = marca('sinIva');
     });
   }
 })();

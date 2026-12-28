@@ -96,7 +96,12 @@
   <% if (permisos.editarMateriales) { %>
   <form class="agregar-material-odoo" method="post" action="/produccion/ordenes/<%= orden._id %>/materiales">
     <% if (desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
-    <label class="busca">Agregar producto
+    <label class="busca" data-elegir="odoo">
+      <span class="etiqueta-lupa">Agregar producto
+        <a class="lupa-lista" href="/produccion/ordenes/elegir-productos?volver=<%= encodeURIComponent('/produccion/ordenes/' + orden._id + '?destino=odoo') %>" title="Ver productos" aria-label="Ver productos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>
+      </span>
       <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/produccion/ordenes/productos" data-extra="codigo">
       <input type="hidden" name="productoId" value="">
     </label>
@@ -217,8 +222,11 @@
       <% if (permisos.editarMateriales) { %>
       <div class="acciones-top lista-orden-acciones">
         <button type="button" class="primario" id="agregar-material-orden">Agregar materiales</button>
+        <a class="lupa-lista" href="/produccion/ordenes/elegir-productos?volver=<%= encodeURIComponent('/produccion/ordenes/' + orden._id + '?destino=lista') %>" title="Ver productos" aria-label="Ver productos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>
       </div>
-      <label class="busca agregar-material-busca" id="busca-material-orden" hidden>
+      <label class="busca agregar-material-busca" id="busca-material-orden" data-elegir="lista" data-elegir-accion="agregar" hidden>
         <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Buscar material" aria-autocomplete="list" data-sugerencias="/produccion/ordenes/productos" data-extra="codigo">
         <input type="hidden">
       </label>
@@ -1022,6 +1030,7 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
   <%- include('partials/actividad-adjuntos') %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
+<script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/actividad.js?v=9"></script>
 <script src="/js/adjuntos.js?v=8"></script>
 <%- include('partials/footer') %>

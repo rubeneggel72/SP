@@ -7,10 +7,13 @@ const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold, termRegex, coincideBusqueda } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, asegurarComprasAlDia, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
+const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
 const Captura = require('../models/Captura');
 const OrdenCompra = require('../models/OrdenCompra');
+const ProductoStock = require('../models/ProductoStock');
+const { ivaDe } = require('../lib/format');
 const { asegurarImagen, etiquetaTipo, etiquetaClase, etiquetaCategoria, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, listarRemitosParaAsignar, asignarRemitoAOrden, quitarRemitoDeOrden, remitosDeOrden, juntarVisibles } = require('../lib/capturas');
 const { leerChatter, publicarChatter, marcarPropias, borrarNota } = require('../lib/chatter');
 const { leerAdjuntosOdoo, bajarAdjuntoOdoo, subirAdjuntoOdoo, borrarAdjuntoOdoo, enviarAdjunto } = require('../lib/adjuntos');
@@ -18,6 +21,10 @@ const { recibirAdjunto } = require('../lib/subirAdjunto');
 const { cotizacionOficial } = require('../lib/dolar');
 const { generarPdfCompra } = require('../lib/pdfCompra');
 const { generarExcelCompra } = require('../lib/excelCompra');
+const User = require('../models/User');
+const { estadoSesion } = require('../lib/botWhatsappSesion');
+const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
+const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 
 function idCompra(valor) {
   const id = Number(valor);
@@ -185,6 +192,23 @@ router.get('/compras/productos', requireSeccion('compras'), asyncRoute(async (re
   } catch (err) {
     res.status(err.status || 502).json([]);
   }
+}));
+
+router.get('/compras/elegir-productos', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const volver = volverConDestino(req.query.volver, (ruta) => ruta === '/compras/nueva' || /^\/compras\/\d+$/.test(ruta), '/compras/nueva');
+  return renderElegirProductos(req, res, {
+    seccion: 'compras',
+    accion: '/compras/elegir-productos',
+    volver,
+    filtro: { activo: { $ne: false }, compra: { $ne: false } },
+  });
+}));
+
+router.get('/compras/producto-iva', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = Number(req.query.id);
+  if (!Number.isInteger(id) || id <= 0) return res.json({ iva: 21 });
+  const producto = await ProductoStock.findOne({ odooId: id }).select('iva').lean();
+  return res.json({ iva: producto && producto.iva != null ? ivaDe(producto.iva) : 21 });
 }));
 
 router.get('/compras/proveedores', requireSeccion('compras'), asyncRoute(async (req, res) => {
@@ -378,6 +402,44 @@ router.get('/compras/:id/pdf', requireAlgunaSeccion(['compras', 'tercerizacion']
     avisar(req, 'error', mensajeError(err, 'No se pudo imprimir la orden de compra.'));
     return res.redirect(`/compras/${id}`);
   }
+}));
+
+router.post('/compras/:id/whatsapp', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  const volver = id
+    ? `/compras/${id}${req.body && req.body.desde === 'tercerizacion' ? '?desde=tercerizacion' : ''}`
+    : '/compras';
+  if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  try {
+    const usuario = await User.findById(req.session.user.id).select('nombre email nivel whatsapp whatsappCanon').lean();
+    const telefono = telefonoDeUsuario(usuario);
+    if (!telefono) {
+      avisar(req, 'error', 'Tu usuario no tiene un WhatsApp cargado.');
+      return res.redirect(volver);
+    }
+    if (estadoSesion().estado !== 'conectado') {
+      avisar(req, 'error', 'El bot de WhatsApp no está conectado.');
+      return res.redirect(volver);
+    }
+    const { buffer, nombre } = await generarPdfCompra(id, req.body);
+    await enviarDocumento(telefono, buffer, nombre);
+    const numero = String(nombre || '').replace(/\.pdf$/i, '') || String(id);
+    const orden = await OrdenCompra.findOne({ odooId: id }).select('numero').lean();
+    const etiqueta = (orden && orden.numero) || numero;
+    await enviarTexto(telefono, `Te mando el PDF de ${etiqueta}.`);
+    await guardarMensajeBot({
+      clave: `web:compra:${id}:${Date.now()}:enviado`,
+      telefonoCanon: telefono,
+      usuario,
+      direccion: 'enviado',
+      texto: `PDF de ${etiqueta}`,
+      tokens: 0,
+    });
+    avisar(req, 'ok', 'Te mandé el PDF a tu WhatsApp.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo enviar el PDF por WhatsApp.'));
+  }
+  return res.redirect(volver);
 }));
 
 router.get('/compras/:id/excel', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {

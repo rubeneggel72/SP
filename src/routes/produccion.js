@@ -26,6 +26,7 @@ const { sincronizarCrm } = require('../lib/crm');
 const { sincronizarContabilidad } = require('../lib/contabilidad');
 const DespieceGenerico = require('../models/DespieceGenerico');
 const { buscarProductos, leerFichaProducto, leerListasMaterial } = require('../lib/stock');
+const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const ProductoStock = require('../models/ProductoStock');
 const ListaMaterial = require('../models/ListaMaterial');
 const { enlaceDrive, nombreDesdeDrive } = require('../lib/drive');
@@ -2123,6 +2124,20 @@ router.get('/produccion/documentos', requireProduccionNav, asyncRoute(async (req
     paginas,
     paginacion: paginar(pagina, paginas, q, col ? { col, dir } : null),
     documentoMarcado: mongoose.isValidObjectId(req.query.documento) ? String(req.query.documento) : '',
+  });
+}));
+
+router.get('/produccion/ordenes/elegir-productos', requireAlgunaSeccion(['manufactura', 'ingenieria']), asyncRoute(async (req, res) => {
+  const volver = volverConDestino(
+    req.query.volver,
+    (ruta) => /^\/produccion\/ordenes\/[a-f0-9]{24}$/i.test(ruta),
+    '/produccion/ordenes',
+  );
+  return renderElegirProductos(req, res, {
+    seccion: 'manufactura',
+    accion: '/produccion/ordenes/elegir-productos',
+    volver,
+    filtro: { activo: { $ne: false } },
   });
 }));
 

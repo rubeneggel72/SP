@@ -1,5 +1,5 @@
 (function () {
-  const form = document.querySelector('form.ficha-plana, form.ficha');
+  const form = document.querySelector('form.ficha-plana, form.ficha, form.agregar-material-odoo');
   const clave = 'sputnik-elegir:' + location.pathname;
 
   const claveVuelta = clave + ':vuelta';
@@ -47,6 +47,15 @@
     });
   }
 
+  function cajaDestino(destino) {
+    if (!destino || !/^[a-z0-9-]+$/.test(destino)) return null;
+    const cajas = Array.from(document.querySelectorAll('[data-elegir="' + destino + '"]'));
+    return cajas.find((caja) => {
+      const input = caja.querySelector('input[data-sugerencias], input[type="text"]');
+      return input && !String(input.value || '').trim();
+    }) || cajas[0] || null;
+  }
+
   function aplicarEleccion() {
     const params = new URLSearchParams(location.search);
     const clienteId = params.get('elegirCliente');
@@ -58,19 +67,44 @@
       if (nombre && !nombre.readOnly) nombre.value = params.get('clienteNombre') || nombre.value;
       if (id) id.value = clienteId;
     }
-    if (productoId && form) {
-      const nombre = form.querySelector('input[name="nuevoProducto"], input[name="producto"]');
-      const id = form.querySelector('input[name="nuevoProductoId"], input[name="productoId"]');
+    if (productoId) {
+      const caja = cajaDestino(params.get('destino'));
+      const raiz = caja || form;
+      const nombre = caja
+        ? caja.querySelector('input[data-sugerencias], input[type="text"]')
+        : (raiz && raiz.querySelector('input[name="nuevoProducto"], input[name="producto"], input[data-sugerencias]'));
+      const id = caja
+        ? caja.querySelector('input[type="hidden"]')
+        : (raiz && raiz.querySelector('input[name="nuevoProductoId"], input[name="productoId"]'));
       if (nombre && !nombre.readOnly) nombre.value = params.get('productoNombre') || nombre.value;
       if (id) {
         id.value = productoId;
         id.dispatchEvent(new Event('change'));
+      }
+      if (caja && caja.dataset.elegirAccion === 'agregar' && nombre) {
+        const filaDespiece = caja.closest('tr.fila-despiece');
+        if (filaDespiece) filaDespiece.hidden = false;
+        if (caja.hidden) caja.hidden = false;
+        nombre.dispatchEvent(new CustomEvent('sugerencia', {
+          detail: {
+            id: productoId,
+            nombre: params.get('productoNombre') || '',
+            unidad: params.get('unidad') || 'Cantidad',
+            codigo: params.get('codigo') || '',
+            existencia: 0,
+          },
+        }));
+      } else if (nombre) {
+        nombre.dispatchEvent(new Event('change'));
       }
     }
     params.delete('elegirCliente');
     params.delete('clienteNombre');
     params.delete('elegirProducto');
     params.delete('productoNombre');
+    params.delete('destino');
+    params.delete('unidad');
+    params.delete('codigo');
     const resto = params.toString();
     history.replaceState(null, '', location.pathname + (resto ? '?' + resto : ''));
     return true;

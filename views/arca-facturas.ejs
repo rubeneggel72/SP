@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= empresa.nombre %> · <%= tituloTipo %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><%= q ? ` para «${q}»` : '' %>. ARCA muestra hasta el día de ayer. La consulta puede tardar un momento.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><%= q ? ` para «${q}»` : '' %>. Quedan guardados en Sputnik. Actualizar suma los nuevos. ARCA publica hasta el día de ayer.</p>
     <p class="ayuda">Total: <%= totalTodo %></p>
   </div>
   <div class="acciones-top">
@@ -25,9 +25,17 @@
     <input type="search" name="q" value="<%= q %>" placeholder="CUIT, nombre o número" aria-label="Buscar comprobantes">
     <button class="boton" type="submit">Consultar</button>
   </form>
+  <div class="arca-atajos">
+    <% for (const anio of anios) { %>
+      <a class="boton<%= desde === '01/01/' + anio && (hasta === '31/12/' + anio || (anio === Number(ayer.slice(-4)) && hasta === ayer)) ? ' activo' : '' %>" href="/administracion/arca/<%= empresa.id %>/<%= tipo %>?desde=01/01/<%= anio %>&hasta=<%= anio === Number(ayer.slice(-4)) ? ayer : '31/12/' + anio %><%= q ? '&q=' + encodeURIComponent(q) : '' %>"><%= anio %></a>
+    <% } %>
+    <a class="boton<%= desde === '01/01/2024' && hasta === ayer ? ' activo' : '' %>" href="/administracion/arca/<%= empresa.id %>/<%= tipo %>?desde=01/01/2024&hasta=<%= ayer %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">Desde 2024</a>
+  </div>
   <% if (error) { %>
     <div class="flash error"><%= error %></div>
     <% if (esAdmin) { %><p class="ayuda"><a href="/administrador/arca">Cargar CUIT y clave</a></p><% } %>
+  <% } else if (aviso) { %>
+    <div class="flash error"><%= aviso %></div>
   <% } %>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
@@ -72,6 +80,9 @@
     if (consulta) consulta.addEventListener('submit', carga);
     var actualizar = document.getElementById('arca-actualizar');
     if (actualizar) actualizar.addEventListener('submit', carga);
+    document.querySelectorAll('.arca-atajos a').forEach(function (enlace) {
+      enlace.addEventListener('click', carga);
+    });
   })();
 </script>
 <%- include('partials/footer') %>

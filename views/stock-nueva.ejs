@@ -24,7 +24,12 @@
     </label>
     <div class="ancho" id="lineas-stock">
       <div class="linea-stock">
-        <label class="busca">Producto
+        <label class="busca" data-elegir="producto">
+          <span class="etiqueta-lupa">Producto
+            <a class="lupa-lista" href="/stock/elegir-productos?volver=<%= encodeURIComponent((tipo === 'outgoing' ? '/stock/entregas/nueva' : '/stock/recepciones/nueva') + '?destino=producto') %>" title="Ver productos" aria-label="Ver productos">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </a>
+          </span>
           <input type="text" autocomplete="off" placeholder="Código o nombre" aria-label="Producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
           <input type="hidden" name="productoId">
         </label>
@@ -40,4 +45,5 @@
   </form>
 </section>
 <script src="/js/stock.js?v=3"></script>
+<script src="/js/elegir-lista.js?v=3"></script>
 <%- include('partials/footer') %>
