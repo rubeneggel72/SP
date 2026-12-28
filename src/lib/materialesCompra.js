@@ -6,6 +6,7 @@ const ProductoGenerico = require('../models/ProductoGenerico');
 const OrdenCompra = require('../models/OrdenCompra');
 const OrdenAlmacenProduccion = require('../models/OrdenAlmacenProduccion');
 const OrdenProduccionDeposito = require('../models/OrdenProduccionDeposito');
+const OrdenRetrabajo = require('../models/OrdenRetrabajo');
 const ProductoStock = require('../models/ProductoStock');
 const { aplicarEntregasProduccionPendientes, asegurarStock, resumenMovimientos } = require('./stock');
 const { materialesPorOrdenes } = require('./manufactura');
@@ -303,6 +304,7 @@ async function completarFilasMateriales(filas, paraProduccion) {
 }
 
 async function listarMaterialesCompra() {
+  await aplicarEntregasReparacionPendientes();
   await aplicarEntregasProduccionPendientes();
   const ordenes = await OrdenManufactura.find({ oculto: { $ne: true } })
     .select('odooId origen cliente titulo fechaVenta fechaEntrega fechaEstimadaInicio fechaEstimada producto cantidad referencia')
@@ -435,6 +437,13 @@ async function crearEntregasAlmacen(grupos, devolver = false, autor = null) {
   const creadas = await OrdenAlmacenProduccion.insertMany(docs);
   try {
     for (const doc of creadas) {
+      if (await esOrdenReparacion(doc.ordenId)) await moverStockReparacion(doc, autor);
+    }
+  } catch (err) {
+    throw err;
+  }
+  try {
+    for (const doc of creadas) {
       await notificarTraslado({
         autor,
         nivel: 'produccion',
@@ -444,6 +453,57 @@ async function crearEntregasAlmacen(grupos, devolver = false, autor = null) {
     }
   } catch (err) { /* la orden quedó aunque el aviso no salga */ }
   return { cantidad: creadas.length };
+}
+
+async function esOrdenReparacion(ordenId) {
+  if (!ordenId) return false;
+  const orden = await OrdenManufactura.findById(ordenId).select('odooId origen').lean();
+  if (!orden) return false;
+  if (/^RT-\d+/i.test(String(orden.origen || ''))) return true;
+  return Boolean(await OrdenRetrabajo.exists({
+    $or: [
+      { 'manufacturas.odooId': orden.odooId },
+      { manufacturaOdooId: orden.odooId },
+    ],
+  }));
+}
+
+async function moverStockReparacion(doc, usuario) {
+  if (!doc || doc.estado === 'aprobado' || doc.descontado) return;
+  await anotarHistorialNuevo([doc]);
+  doc.estado = 'aprobado';
+  doc.aprobadoNombre = (usuario && (usuario.nombre || usuario.email)) || '';
+  doc.aprobadoEn = new Date();
+  doc.markModified('lineas');
+  await doc.save();
+  try {
+    await aplicarEntregasProduccionPendientes();
+  } catch (err) {
+    doc.estado = 'no-aprobado';
+    doc.descontado = false;
+    doc.aprobadoNombre = '';
+    doc.aprobadoEn = null;
+    await doc.save();
+    throw err;
+  }
+}
+
+async function aplicarEntregasReparacionPendientes() {
+  const retrabajos = await OrdenRetrabajo.find({ estado: 'aprobada' }).select('manufacturas manufacturaOdooId').lean();
+  const odooIds = [...new Set(retrabajos.flatMap((orden) => {
+    const ids = (orden.manufacturas || []).map((item) => Number(item.odooId)).filter(Boolean);
+    if (orden.manufacturaOdooId) ids.push(Number(orden.manufacturaOdooId));
+    return ids;
+  }))];
+  if (!odooIds.length) return;
+  const ordenes = await OrdenManufactura.find({ odooId: { $in: odooIds } }).select('_id').lean();
+  if (!ordenes.length) return;
+  const docs = await OrdenAlmacenProduccion.find({
+    ordenId: { $in: ordenes.map((orden) => orden._id) },
+    estado: 'no-aprobado',
+    descontado: { $ne: true },
+  }).sort({ creadoEn: 1 });
+  for (const doc of docs) await moverStockReparacion(doc, null);
 }
 
 async function anotarHistorialNuevo(docs) {

@@ -434,6 +434,7 @@
       tabla.querySelectorAll('.elige-entrega-item').forEach((input) => { input.checked = false; });
       aplicar();
       estado.textContent = datos.cantidad === 1 ? textos.uno : textos.varios(datos.cantidad);
+      window.location.reload();
     } catch (error) {
       estado.classList.add('error');
       estado.textContent = textos.error;
