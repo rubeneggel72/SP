@@ -40,6 +40,7 @@ const {
 } = require('../lib/stock');
 const { formatPrecio } = require('../lib/format');
 const { etiquetaProducto } = require('../lib/etiquetaProducto');
+const { generarPdfStockLista } = require('../lib/pdfStockLista');
 const { comprasPorProducto } = require('../lib/materialesCompra');
 const router = express.Router();
 const verStock = requireSeccion('stock');
@@ -197,6 +198,60 @@ router.get('/stock/reponer', verStock, asyncRoute(async (req, res) => {
     cantidad,
   });
 }));
+
+function idsPedidos(valor) {
+  return [...new Set([].concat(valor || []).map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))].slice(0, 4000);
+}
+
+function stockDe(producto, almacenId) {
+  if (!almacenId) return Number(producto.existencia) || 0;
+  const base = (producto.bases || []).find((item) => Number(item.almacenId) === Number(almacenId));
+  return base ? Number(base.cantidad) || 0 : 0;
+}
+
+async function productosParaPdf(req) {
+  await asegurarStock();
+  const q = String((req.body && req.body.q) || req.query.q || '').trim();
+  const almacenId = Number((req.body && req.body.almacen) || req.query.almacen) || '';
+  const ids = idsPedidos((req.body && req.body.id) || req.query.id);
+  const extra = {};
+  if (almacenId) extra['bases.almacenId'] = almacenId;
+  const filtro = ids.length ? { activo: { $ne: false }, odooId: { $in: ids } } : filtroProducto(q, extra);
+  const productos = await ProductoStock.find(filtro).select('odooId codigo nombre unidad existencia bases').sort({ nombre: 1, codigo: 1 }).lean();
+  const lista = await almacenes();
+  const almacen = almacenId ? lista.find((item) => Number(item.odooId) === Number(almacenId)) : null;
+  return {
+    q,
+    almacen: almacen ? (almacen.codigo || almacen.nombre || '') : '',
+    productos: productos.map((producto) => ({
+      codigo: producto.codigo,
+      nombre: producto.nombre,
+      unidad: producto.unidad,
+      stock: stockDe(producto, almacenId),
+    })),
+  };
+}
+
+async function enviarPdfStock(req, res) {
+  const datos = await productosParaPdf(req);
+  const pdf = await generarPdfStockLista(datos);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${pdf.nombre}"`);
+  res.send(pdf.buffer);
+}
+
+router.get('/stock/productos/ids', verProducto, asyncRoute(async (req, res) => {
+  await asegurarStock();
+  const q = String(req.query.q || '').trim();
+  const almacenId = Number(req.query.almacen) || '';
+  const extra = {};
+  if (almacenId) extra['bases.almacenId'] = almacenId;
+  const productos = await ProductoStock.find(filtroProducto(q, extra)).select('odooId').sort({ nombre: 1, codigo: 1 }).lean();
+  res.json({ ids: productos.map((producto) => producto.odooId) });
+}));
+
+router.get('/stock/productos/pdf', verProducto, asyncRoute(enviarPdfStock));
+router.post('/stock/productos/pdf', verProducto, asyncRoute(enviarPdfStock));
 
 router.get('/stock/productos/buscar', verProducto, asyncRoute(async (req, res) => {
   const productos = await buscarProductos(req.query.q);

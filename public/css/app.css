@@ -2981,6 +2981,10 @@ table.productos-stock td {
   overflow-wrap: break-word;
 }
 table.productos-stock th { letter-spacing: 0; }
+table.productos-stock th.col-elige,
+table.productos-stock td.col-elige { text-align: center; vertical-align: middle; }
+table.productos-stock td.col-elige input,
+table.productos-stock th.col-elige input { width: 16px; height: 16px; margin: 0; }
 table.productos-stock th.col-ojo,
 table.productos-stock td.col-ojo { text-align: center; vertical-align: middle; }
 table.productos-stock th.col-id,

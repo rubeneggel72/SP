@@ -4,11 +4,17 @@
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. El ojito muestra las cantidades.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. El ojito muestra las cantidades.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo. Descargar PDF arma el listado de la búsqueda, o solo de los productos tildados.</p>
   </div>
   <div class="acciones-top">
     <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>
     <span id="guardar-stock-estado" class="ayuda" role="status"></span>
+    <form method="post" action="/stock/productos/pdf" id="pdf-stock" target="_blank">
+      <input type="hidden" name="q" value="<%= q %>">
+      <input type="hidden" name="almacen" value="<%= almacenId || '' %>">
+      <span id="pdf-stock-ids"></span>
+      <button class="boton" type="submit">Descargar PDF</button>
+    </form>
     <a class="primario" href="/stock/productos/nuevo">Crear producto</a>
     <form method="post" action="/stock/actualizar">
       <input type="hidden" name="volver" value="/stock/productos">
@@ -28,11 +34,14 @@
     </select>
     <button class="boton" type="submit">Buscar</button>
     <% if (q || almacenId) { %><a class="boton" href="/stock/productos">Limpiar</a><% } %>
+    <button class="boton" type="button" id="elegir-busqueda">Elegir los <%= total %></button>
+    <span class="ayuda" id="elegidos-stock" role="status"></span>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
     <table class="datos productos-stock">
       <colgroup>
+        <col style="width:3.5%">
         <col style="width:4%">
         <col style="width:6%">
         <col style="width:5%">
@@ -41,13 +50,14 @@
         <col style="width:4.5%">
         <col style="width:7%">
         <col style="width:10%">
-        <col style="width:24%">
+        <col style="width:20.5%">
         <col style="width:14%">
         <col style="width:8%">
         <col style="width:8%">
       </colgroup>
       <thead>
         <tr>
+          <th class="col-elige"><input type="checkbox" id="elegir-pagina" aria-label="Elegir los de esta página"></th>
           <th class="col-ojo">Cant</th>
           <th class="col-id">ID</th>
           <th class="col-importacion" title="Importación">Imp.</th>
@@ -64,10 +74,13 @@
       </thead>
       <tbody>
         <% if (!productos.length) { %>
-          <tr><td colspan="12" class="vacio">No hay productos de stock para mostrar.</td></tr>
+          <tr><td colspan="13" class="vacio">No hay productos de stock para mostrar.</td></tr>
         <% } %>
         <% productos.forEach(function (producto, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-id="<%= producto.odooId %>" data-href="/stock/productos/<%= producto.odooId %><%= typeof colaLista !== 'undefined' ? colaLista : '' %>" title="Doble clic para editar">
+            <td class="col-elige">
+              <input type="checkbox" class="elige-stock" value="<%= producto.odooId %>" aria-label="Elegir <%= producto.nombre %>">
+            </td>
             <td class="col-ojo">
               <button type="button" class="ojo" aria-pressed="false" title="Ver cantidades" aria-label="Ver cantidades de <%= producto.nombre %>">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -95,7 +108,7 @@
             <td class="num"><%= formatIva(producto.iva) %></td>
           </tr>
           <tr class="cant-row" hidden data-id="<%= producto.odooId %>">
-            <td colspan="12">
+            <td colspan="13">
               <table class="datos subtabla-cant">
                 <thead>
                   <tr>
@@ -370,6 +383,84 @@
   dialogo.addEventListener('click', (event) => {
     if (event.target === dialogo) dialogo.close();
   });
+})();
+</script>
+<script>
+(function () {
+  const form = document.getElementById('pdf-stock');
+  const cajaIds = document.getElementById('pdf-stock-ids');
+  const estado = document.getElementById('elegidos-stock');
+  const pagina = document.getElementById('elegir-pagina');
+  const todos = document.getElementById('elegir-busqueda');
+  if (!form || !cajaIds) return;
+  const q = form.querySelector('input[name="q"]').value;
+  const almacen = form.querySelector('input[name="almacen"]').value;
+  const clave = 'stock-pdf:' + q + ':' + almacen;
+  function leidos() {
+    try { return new Set(JSON.parse(sessionStorage.getItem(clave) || '[]').map(Number).filter(Boolean)); }
+    catch (error) { return new Set(); }
+  }
+  function guardar(ids) {
+    sessionStorage.setItem(clave, JSON.stringify([...ids]));
+  }
+  function pintar() {
+    const ids = leidos();
+    document.querySelectorAll('.elige-stock').forEach((caja) => {
+      caja.checked = ids.has(Number(caja.value));
+    });
+    const visibles = [...document.querySelectorAll('.elige-stock')];
+    if (pagina) pagina.checked = visibles.length > 0 && visibles.every((caja) => caja.checked);
+    if (estado) estado.textContent = ids.size ? ids.size + (ids.size === 1 ? ' elegido' : ' elegidos') : '';
+  }
+  document.querySelectorAll('.elige-stock').forEach((caja) => {
+    caja.addEventListener('click', (event) => event.stopPropagation());
+    caja.addEventListener('dblclick', (event) => event.stopPropagation());
+    caja.addEventListener('change', () => {
+      const ids = leidos();
+      if (caja.checked) ids.add(Number(caja.value));
+      else ids.delete(Number(caja.value));
+      guardar(ids);
+      pintar();
+    });
+  });
+  if (pagina) {
+    pagina.addEventListener('click', (event) => event.stopPropagation());
+    pagina.addEventListener('change', () => {
+      const ids = leidos();
+      document.querySelectorAll('.elige-stock').forEach((caja) => {
+        if (pagina.checked) ids.add(Number(caja.value));
+        else ids.delete(Number(caja.value));
+      });
+      guardar(ids);
+      pintar();
+    });
+  }
+  if (todos) {
+    todos.addEventListener('click', async () => {
+      todos.disabled = true;
+      try {
+        const params = new URLSearchParams({ q, almacen });
+        const respuesta = await fetch('/stock/productos/ids?' + params.toString(), { headers: { Accept: 'application/json' } });
+        const datos = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok) return;
+        guardar(new Set((datos.ids || []).map(Number).filter(Boolean)));
+        pintar();
+      } finally {
+        todos.disabled = false;
+      }
+    });
+  }
+  form.addEventListener('submit', () => {
+    cajaIds.replaceChildren();
+    leidos().forEach((id) => {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'id';
+      input.value = String(id);
+      cajaIds.appendChild(input);
+    });
+  });
+  pintar();
 })();
 </script>
 <%- include('partials/footer') %>
