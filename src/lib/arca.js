@@ -879,6 +879,7 @@ module.exports = {
   listarComprobantes,
   rangoPorDefecto,
   aniosConsulta,
+  parseFechaAr,
   formatFechaAr,
   ayerLocal,
   cuitValido,

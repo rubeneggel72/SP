@@ -13,40 +13,40 @@
 </div>
 <section class="panel tabla-panel">
   <% const gastos = typeof columnasGastos !== 'undefined' && columnasGastos; %>
+  <% const empresasActuales = typeof empresas !== 'undefined' && empresas ? empresas : []; %>
+  <% const lucesActuales = typeof luces !== 'undefined' && luces ? luces : []; %>
   <form class="buscador<%= gastos ? ' buscador-gastos' : '' %>" method="get" action="<%= ruta %>">
     <% if (gastos) { %>
       <% (columnasFiltro || []).forEach(function (item) { %>
         <% if (filtros && filtros[item[0]]) { %><input type="hidden" name="f_<%= item[0] %>" value="<%= filtros[item[0]] %>"><% } %>
       <% }) %>
-      <% if (typeof col !== 'undefined' && col && !(col === 'fecha' && dir === 'desc')) { %>
-        <input type="hidden" name="col" value="<%= col %>">
-        <input type="hidden" name="dir" value="<%= dir %>">
-      <% } %>
-      <% if (typeof luces !== 'undefined' && luces.length) { %><input type="hidden" name="luz" value="<%= luces.join(',') %>"><% } %>
-      <% if (typeof empresa !== 'undefined' && empresa) { %><input type="hidden" name="empresa" value="<%= empresa %>"><% } %>
+      <input type="hidden" name="col" id="filtro-col" value="<%= typeof col !== 'undefined' && col && !(col === 'fecha' && dir === 'desc') ? col : '' %>">
+      <input type="hidden" name="dir" id="filtro-dir" value="<%= typeof col !== 'undefined' && col && !(col === 'fecha' && dir === 'desc') ? dir : '' %>">
+      <input type="hidden" name="luz" id="filtro-luz" value="<%= lucesActuales.join(',') %>">
+      <input type="hidden" name="empresa" id="filtro-empresa" value="<%= empresasActuales.join(',') %>">
       <label>Desde<input type="date" name="desde" value="<%= desde || '' %>" aria-label="Desde"></label>
       <label>Hasta<input type="date" name="hasta" value="<%= hasta || '' %>" aria-label="Hasta"></label>
     <% } %>
     <input type="search" name="q" value="<%= q %>" placeholder="<%= gastos ? 'razón social, CUIT, número. Usá + para sumar y ++ para el comienzo' : 'razón social, CUIT o número' %>" aria-label="Buscar documentos">
+    <% if (gastos) { %>
+      <span class="luces-gastos">
+        <button type="button" class="boton filtro-empresa<%= empresasActuales.indexOf('ec') >= 0 ? ' activo' : '' %>" data-empresa="ec" title="EC" aria-label="Filtrar EC" aria-pressed="<%= empresasActuales.indexOf('ec') >= 0 ? 'true' : 'false' %>">
+          <span class="logo-empresa ec"><img src="/logo-ec-oscuro.png" alt=""></span>
+          <span>EC</span>
+        </button>
+        <button type="button" class="boton filtro-empresa<%= empresasActuales.indexOf('ecu') >= 0 ? ' activo' : '' %>" data-empresa="ecu" title="ECU" aria-label="Filtrar ECU" aria-pressed="<%= empresasActuales.indexOf('ecu') >= 0 ? 'true' : 'false' %>">
+          <span class="logo-empresa ec2"><img src="/logo-ecu.png?v=2" alt=""><span class="logo-empresa-texto">ECU</span></span>
+          <span>ECU</span>
+        </button>
+        <button type="button" class="boton<%= lucesActuales.indexOf('arca') >= 0 ? ' activo' : '' %>" data-luz="arca" aria-pressed="<%= lucesActuales.indexOf('arca') >= 0 ? 'true' : 'false' %>">ARCA</button>
+        <button type="button" class="boton<%= lucesActuales.indexOf('spnk') >= 0 ? ' activo' : '' %>" data-luz="spnk" aria-pressed="<%= lucesActuales.indexOf('spnk') >= 0 ? 'true' : 'false' %>">SPUTNIK</button>
+        <button type="button" class="boton<%= lucesActuales.indexOf('cppy') >= 0 ? ' activo' : '' %>" data-luz="cppy" aria-pressed="<%= lucesActuales.indexOf('cppy') >= 0 ? 'true' : 'false' %>">COLPPY</button>
+      </span>
+    <% } %>
     <button class="boton" type="submit">Buscar</button>
     <% const empresaActual = typeof empresa !== 'undefined' ? empresa : ''; %>
     <% if (q || (gastos && (desde || hasta || empresaActual || (typeof luces !== 'undefined' && luces.length) || (filtros && Object.keys(filtros).length)))) { %><a class="boton" href="<%= ruta %>">Limpiar</a><% } %>
   </form>
-  <% if (gastos) { %>
-    <p class="meta luces-gastos">
-      <a class="boton filtro-empresa<%= empresaActual === 'ec' ? ' activo' : '' %>" href="<%= typeof empresaHref === 'function' ? empresaHref('ec') : ruta %>" title="EC" aria-label="Filtrar EC">
-        <span class="logo-empresa ec"><img src="/logo-ec-oscuro.png" alt=""></span>
-        <span>EC</span>
-      </a>
-      <a class="boton filtro-empresa<%= empresaActual === 'ecu' ? ' activo' : '' %>" href="<%= typeof empresaHref === 'function' ? empresaHref('ecu') : ruta %>" title="ECU" aria-label="Filtrar ECU">
-        <span class="logo-empresa ec2"><img src="/logo-ecu.png?v=2" alt=""><span class="logo-empresa-texto">ECU</span></span>
-        <span>ECU</span>
-      </a>
-      <a class="boton<%= luces.indexOf('arca') >= 0 ? ' activo' : '' %>" href="<%= luzHref('arca') %>">ARCA</a>
-      <a class="boton<%= luces.indexOf('spnk') >= 0 ? ' activo' : '' %>" href="<%= luzHref('spnk') %>">SPUTNIK</a>
-      <a class="boton<%= luces.indexOf('cppy') >= 0 ? ' activo' : '' %>" href="<%= luzHref('cppy') %>">COLPPY</a>
-    </p>
-  <% } %>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <% const importes = typeof columnasImportes !== 'undefined' && columnasImportes; %>
   <% const columnas = gastos ? 17 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
@@ -178,34 +178,83 @@
 }).replace(/</g, '\\u003c') %></script>
 <script>
 (() => {
+  const form = document.querySelector('form.buscador-gastos');
+  const luzCampo = document.getElementById('filtro-luz');
+  const empresaCampo = document.getElementById('filtro-empresa');
+  const listaDe = (campo) => String(campo && campo.value || '').split(',').map((item) => item.trim()).filter(Boolean);
+  const pintar = (boton, activo) => {
+    boton.classList.toggle('activo', activo);
+    boton.setAttribute('aria-pressed', activo ? 'true' : 'false');
+  };
+  const alternar = (campo, valor, boton) => {
+    const actual = listaDe(campo);
+    const siguiente = actual.includes(valor) ? actual.filter((item) => item !== valor) : actual.concat([valor]);
+    campo.value = siguiente.join(',');
+    pintar(boton, siguiente.includes(valor));
+  };
+  if (form && luzCampo && empresaCampo) {
+    form.querySelectorAll('[data-luz]').forEach((boton) => {
+      boton.addEventListener('click', () => alternar(luzCampo, boton.dataset.luz, boton));
+    });
+    form.querySelectorAll('[data-empresa]').forEach((boton) => {
+      boton.addEventListener('click', () => alternar(empresaCampo, boton.dataset.empresa, boton));
+    });
+  }
   const cajaDatos = document.getElementById('filtros-gastos-datos');
-  if (!cajaDatos) return;
+  if (!cajaDatos || !form) return;
   const datos = JSON.parse(cajaDatos.textContent);
   const menu = document.createElement('div');
   menu.className = 'menu-filtro-columna';
   menu.hidden = true;
   document.body.appendChild(menu);
   let abierto = null;
-  const hrefCon = (cambios) => {
-    const params = new URLSearchParams(window.location.search);
-    params.delete('page');
-    Object.entries(cambios || {}).forEach(([clave, valor]) => {
-      if (valor) params.set(clave, valor);
-      else params.delete(clave);
+  const ponerOrden = (clave, sentido) => {
+    const colCampo = document.getElementById('filtro-col');
+    const dirCampo = document.getElementById('filtro-dir');
+    if (colCampo) colCampo.value = clave === 'fecha' && sentido === 'desc' ? '' : clave;
+    if (dirCampo) dirCampo.value = clave === 'fecha' && sentido === 'desc' ? '' : sentido;
+    datos.col = clave;
+    datos.dir = sentido;
+    document.querySelectorAll('table.tabla-gastos th.ordenable').forEach((th) => {
+      const boton = th.querySelector('.abrir-filtro');
+      const activo = boton && boton.dataset.col === clave;
+      th.classList.toggle('activa', Boolean(activo));
+      const marca = boton && boton.querySelector('i');
+      if (marca) marca.textContent = activo ? (sentido === 'desc' ? '↓' : '↑') : '';
     });
-    const texto = params.toString();
-    return '/administracion/gastos' + (texto ? '?' + texto : '');
   };
   const cerrar = () => {
     menu.hidden = true;
     if (abierto) abierto.setAttribute('aria-expanded', 'false');
     abierto = null;
   };
-  const agregar = (texto, href, activo) => {
-    const item = document.createElement('a');
-    item.href = href;
+  const ponerFiltro = (clave, valor) => {
+    let campo = form.querySelector('input[name="f_' + clave + '"]');
+    if (!valor) {
+      if (campo) campo.remove();
+    } else {
+      if (!campo) {
+        campo = document.createElement('input');
+        campo.type = 'hidden';
+        campo.name = 'f_' + clave;
+        form.appendChild(campo);
+      }
+      campo.value = valor;
+    }
+    if (valor) datos.filtros[clave] = valor;
+    else delete datos.filtros[clave];
+    const th = form.closest('section').querySelector('.abrir-filtro[data-col="' + clave + '"]');
+    if (th) th.closest('th').classList.toggle('filtrada', Boolean(valor));
+  };
+  const elegir = (texto, clave, valor, activo) => {
+    const item = document.createElement('button');
+    item.type = 'button';
     item.textContent = texto;
     if (activo) item.className = 'activo';
+    item.addEventListener('click', () => {
+      ponerFiltro(clave, valor);
+      cerrar();
+    });
     menu.appendChild(item);
     return item;
   };
@@ -216,12 +265,21 @@
       if (abierto === boton) return cerrar();
       const clave = boton.dataset.col;
       menu.replaceChildren();
-      agregar('Orden ascendente', hrefCon({ col: clave, dir: 'asc' }), datos.col === clave && datos.dir === 'asc');
-      agregar('Orden descendente', hrefCon({ col: clave, dir: 'desc' }), datos.col === clave && datos.dir === 'desc');
+      [['Orden ascendente', 'asc'], ['Orden descendente', 'desc']].forEach(([texto, sentido]) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.textContent = texto;
+        if (datos.col === clave && datos.dir === sentido) item.className = 'activo';
+        item.addEventListener('click', () => {
+          ponerOrden(clave, sentido);
+          cerrar();
+        });
+        menu.appendChild(item);
+      });
       const sep = document.createElement('div');
       sep.className = 'menu-filtro-sep';
       menu.appendChild(sep);
-      agregar('Todos', hrefCon({ ['f_' + clave]: '' }), !datos.filtros[clave]);
+      elegir('Todos', clave, '', !datos.filtros[clave]);
       const busca = document.createElement('input');
       busca.type = 'search';
       busca.className = 'menu-filtro-busca';
@@ -230,7 +288,7 @@
       menu.appendChild(busca);
       const items = [];
       (datos.valores[clave] || []).forEach((valor) => {
-        items.push(agregar(valor, hrefCon({ ['f_' + clave]: valor }), datos.filtros[clave] === valor));
+        items.push(elegir(valor, clave, valor, datos.filtros[clave] === valor));
       });
       busca.addEventListener('input', () => {
         const texto = busca.value.trim().toLocaleLowerCase('es-AR');

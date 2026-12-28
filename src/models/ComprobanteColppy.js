@@ -3,9 +3,11 @@ const mongoose = require('mongoose');
 const comprobanteSchema = new mongoose.Schema(
   {
     empresa: { type: String, required: true },
+    tipo: { type: String, default: 'recibidas' },
     idEmpresa: { type: String, required: true },
     idFactura: { type: String, required: true },
     idProveedor: { type: String, default: '' },
+    idCliente: { type: String, default: '' },
     fecha: { type: String, required: true },
     fechaOrden: { type: Date, required: true },
     tipoComprobante: { type: String, default: '' },
@@ -22,7 +24,7 @@ const comprobanteSchema = new mongoose.Schema(
   { collection: 'ComprobantesColppy', timestamps: true }
 );
 
-comprobanteSchema.index({ empresa: 1, fechaOrden: -1 });
+comprobanteSchema.index({ empresa: 1, tipo: 1, fechaOrden: -1 });
 comprobanteSchema.index({ cuit: 1, comprobante: 1 });
 
 module.exports = mongoose.model('ComprobanteColppy', comprobanteSchema);

@@ -200,6 +200,11 @@ function valorGasto(fila, col) {
   return '—';
 }
 
+function empresasDe(query) {
+  const crudo = [].concat((query && query.empresa) || []).flatMap((item) => String(item).split(','));
+  return [...new Set(crudo.map((item) => item.trim()).filter((item) => item === 'ec' || item === 'ecu'))];
+}
+
 function leerFiltrosGastos(query) {
   const filtros = {};
   COLUMNAS_GASTOS.forEach(([col]) => {
@@ -334,7 +339,8 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   const desde = fechaIso(req.query.desde);
   const hasta = fechaIso(req.query.hasta);
   const luces = String(req.query.luz || '').split(',').map((item) => item.trim()).filter((item) => item === 'arca' || item === 'spnk' || item === 'cppy');
-  const empresa = req.query.empresa === 'ecu' || req.query.empresa === 'ec' ? req.query.empresa : '';
+  const empresas = empresasDe(req.query);
+  const empresa = empresas.join(',');
   const filtros = leerFiltrosGastos(req.query);
   const col = COLUMNAS_GASTOS.some(([clave]) => clave === req.query.col) ? req.query.col : 'fecha';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -348,7 +354,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   const [scans, arca, colppy, cuits] = await Promise.all([
     Captura.find(filtroGastos('')).select('-imagen').lean(),
     ComprobanteArca.find({ tipo: 'recibidas' }).lean(),
-    ComprobanteColppy.find().lean(),
+    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).lean(),
     cuitsEmpresas(),
   ]);
   const urls = await urlsArcaDe(arca.map((doc) => String(doc._id)));
@@ -413,7 +419,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     if (luces.includes('arca') && !(fila.arcaId || fila.arcaUrl)) return false;
     if (luces.includes('spnk') && !fila._id) return false;
     if (luces.includes('cppy') && !fila.colppyId) return false;
-    if (empresa && fila.empresa !== empresa) return false;
+    if (empresas.length && !empresas.includes(fila.empresa)) return false;
     if (!terminos.length) return true;
     const texto = fold([
       COLUMNAS_GASTOS.map(([clave]) => valorGasto(fila, clave)).join(' '),
@@ -457,38 +463,6 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   COLUMNAS_GASTOS.forEach(([clave]) => {
     if (filtros[clave]) extra[`f_${clave}`] = filtros[clave];
   });
-  const paramsBase = () => {
-    const params = new URLSearchParams();
-    if (q) params.set('q', q);
-    if (desde) params.set('desde', desde);
-    if (hasta) params.set('hasta', hasta);
-    if (luces.length) params.set('luz', luces.join(','));
-    if (empresa) params.set('empresa', empresa);
-    if (col !== 'fecha' || dir !== 'desc') {
-      params.set('col', col);
-      params.set('dir', dir);
-    }
-    COLUMNAS_GASTOS.forEach(([clave]) => {
-      if (filtros[clave]) params.set(`f_${clave}`, filtros[clave]);
-    });
-    return params;
-  };
-  const hrefCon = (cambios) => {
-    const params = paramsBase();
-    Object.entries(cambios || {}).forEach(([clave, valor]) => {
-      if (valor) params.set(clave, valor);
-      else params.delete(clave);
-    });
-    params.delete('page');
-    const texto = params.toString();
-    return `/administracion/gastos${texto ? `?${texto}` : ''}`;
-  };
-  const luzHref = (nombre) => {
-    const siguiente = luces.includes(nombre) ? luces.filter((item) => item !== nombre) : luces.concat([nombre]);
-    return hrefCon({ luz: siguiente.join(',') });
-  };
-  const empresaHref = (nombre) => hrefCon({ empresa: empresa === nombre ? '' : nombre });
-
   res.render('administracion-docs', {
     title: 'Gastos',
     seccion: 'gastos',
@@ -504,9 +478,8 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     desde,
     hasta,
     luces,
-    luzHref,
     empresa,
-    empresaHref,
+    empresas,
     filtros,
     col,
     dir,

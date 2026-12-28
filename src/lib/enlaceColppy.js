@@ -5,7 +5,7 @@ const { claveDe, elegir } = require('./enlaceArca');
 async function enlazarGastosColppy() {
   const [gastos, colppy] = await Promise.all([
     Captura.find({ tipo: 'factura', clase: { $ne: 'reciboadelanto' } }).select('cuit numero precio tipoFactura tipoComprobante colppyId').lean(),
-    ComprobanteColppy.find().select('cuit comprobante total tipoComprobante').lean(),
+    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).select('cuit comprobante total tipoComprobante').lean(),
   ]);
   const porClave = new Map();
   colppy.forEach((fila) => {

@@ -1822,19 +1822,27 @@ table.tabla-gastos th.filtrada .abrir-filtro::after {
   background: var(--card);
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.18);
 }
-.menu-filtro-columna a {
+.menu-filtro-columna a,
+.menu-filtro-columna button {
   display: block;
+  width: 100%;
   padding: 6px 8px;
+  border: 0;
   border-radius: 6px;
+  background: transparent;
   color: inherit;
+  text-align: left;
   text-decoration: none;
   font-size: 0.82rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  cursor: pointer;
 }
 .menu-filtro-columna a:hover,
-.menu-filtro-columna a.activo { background: var(--header); }
+.menu-filtro-columna a.activo,
+.menu-filtro-columna button:hover,
+.menu-filtro-columna button.activo { background: var(--header); }
 .menu-filtro-sep { height: 1px; margin: 4px 2px; background: var(--line); }
 .corte-autor {
   display: inline-flex;

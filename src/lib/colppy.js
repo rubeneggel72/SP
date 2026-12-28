@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const Ajuste = require('../models/Ajuste');
 const ComprobanteColppy = require('../models/ComprobanteColppy');
+const { rangoPorDefecto, parseFechaAr, formatFechaAr, ayerLocal } = require('./arca');
 
 const URL_COLPPY = 'https://login.colppy.com/lib/frontera2/service.php';
 const CLAVES = {
@@ -216,32 +217,36 @@ function tipoDe(fila) {
   return TIPOS[String(fila.idTipoComprobante || '')] || '';
 }
 
-async function guardarFacturas(empresa, idEmpresa, facturas, proveedores) {
-  const porProveedor = new Map(proveedores.map((fila) => [String(fila.idProveedor), fila]));
+async function guardarFacturas(empresa, idEmpresa, tipo, facturas, terceros, idTercero) {
+  const porTercero = new Map(terceros.map((fila) => [String(fila[idTercero]), fila]));
   const ops = [];
   facturas.forEach((fila) => {
     const fecha = fechaAr(fila.fechaFactura || fila.fechaFacturaDoc);
     const orden = fechaOrden(fecha);
     if (!fecha || !orden || !fila.idFactura) return;
-    const proveedor = porProveedor.get(String(fila.idProveedor || '')) || {};
-    const cuit = soloDigitos(proveedor.CUIT || fila.CUIT);
+    const tercero = porTercero.get(String(fila[idTercero] || '')) || {};
+    const cuit = soloDigitos(tercero.CUIT || fila.CUIT);
     const comprobante = String(fila.nroFactura || '').trim();
-    const clave = [empresa, idEmpresa, fila.idFactura].join('|');
+    const clave = tipo === 'emitidas'
+      ? [empresa, idEmpresa, 'emitidas', fila.idFactura].join('|')
+      : [empresa, idEmpresa, fila.idFactura].join('|');
     ops.push({
       updateOne: {
         filter: { clave },
         update: {
           $set: {
             empresa,
+            tipo,
             idEmpresa: String(idEmpresa),
             idFactura: String(fila.idFactura),
-            idProveedor: String(fila.idProveedor || ''),
+            idProveedor: tipo === 'recibidas' ? String(fila.idProveedor || '') : '',
+            idCliente: tipo === 'emitidas' ? String(fila.idCliente || '') : '',
             fecha,
             fechaOrden: orden,
             tipoComprobante: tipoDe(fila),
             comprobante,
             cuit,
-            razonSocial: fila.RazonSocial || proveedor.RazonSocial || '',
+            razonSocial: fila.RazonSocial || tercero.RazonSocial || '',
             neto: numero(fila.netoGravado),
             iva: numero(fila.totalIVA),
             percepcionIibb: numero(fila.percepcionIIBB),
@@ -269,17 +274,24 @@ async function sincronizarColppy({ forzar } = {}) {
   }
   if (sincronizando) return sincronizando;
   sincronizando = (async () => {
+    await ComprobanteColppy.updateMany(
+      { $or: [{ tipo: { $exists: false } }, { tipo: '' }, { tipo: null }] },
+      { $set: { tipo: 'recibidas' } },
+    );
     const empresas = (await listarEmpresas()).filter((fila) => !esDemo(fila));
     let facturas = 0;
     for (const empresaDoc of empresas) {
       const idEmpresa = String(empresaDoc.IdEmpresa || empresaDoc.idEmpresa || '');
       if (!idEmpresa) continue;
       const empresa = empresaDeCuit(empresaDoc.CUIT) || 'ec';
-      const [proveedores, lista] = await Promise.all([
+      const [proveedores, compras, clientes, ventas] = await Promise.all([
         listarTodo('Proveedor', 'listar_proveedor', idEmpresa, { order: [{ field: 'RazonSocial', dir: 'ASC' }] }),
         listarTodo('FacturaCompra', 'listar_facturasCompra', idEmpresa, { order: { field: ['idFactura'], order: 'desc' } }),
+        listarTodo('Cliente', 'listar_cliente', idEmpresa, { order: [{ field: 'RazonSocial', dir: 'ASC' }] }),
+        listarTodo('FacturaVenta', 'listar_facturasventa', idEmpresa, { order: { field: ['idFactura'], order: 'desc' } }),
       ]);
-      facturas += await guardarFacturas(empresa, idEmpresa, lista, proveedores);
+      facturas += await guardarFacturas(empresa, idEmpresa, 'recibidas', compras, proveedores, 'idProveedor');
+      facturas += await guardarFacturas(empresa, idEmpresa, 'emitidas', ventas, clientes, 'idCliente');
     }
     await guardarAjuste(CLAVES.sync, new Date().toISOString());
     return { ok: true, motivo: 'actualizado', facturas, empresas: empresas.length };
@@ -289,9 +301,56 @@ async function sincronizarColppy({ forzar } = {}) {
   return sincronizando;
 }
 
+async function leerComprobantesColppy(empresaId, tipo, desde, hasta) {
+  const fin = new Date(hasta.getFullYear(), hasta.getMonth(), hasta.getDate(), 23, 59, 59, 999);
+  const filtro = {
+    empresa: empresaId,
+    fechaOrden: { $gte: desde, $lte: fin },
+    tipo: tipo === 'emitidas' ? 'emitidas' : { $ne: 'emitidas' },
+  };
+  const docs = await ComprobanteColppy.find(filtro).sort({ fechaOrden: -1, comprobante: -1 }).lean();
+  return docs.map((doc) => ({
+    id: String(doc._id),
+    fecha: doc.fecha,
+    tipo: doc.tipoComprobante,
+    comprobante: doc.comprobante,
+    cuit: doc.cuit,
+    razonSocial: doc.razonSocial,
+    total: doc.total,
+  }));
+}
+
+async function listarComprobantesColppy(empresaId, tipo, desdeTexto, hastaTexto, opciones = {}) {
+  const porDefecto = rangoPorDefecto();
+  let desde = parseFechaAr(desdeTexto) || parseFechaAr(porDefecto.desde);
+  let hasta = parseFechaAr(hastaTexto) || parseFechaAr(porDefecto.hasta);
+  const ayer = ayerLocal();
+  if (hasta > ayer) hasta = ayer;
+  if (desde > hasta) desde = hasta;
+  const cred = await credenciales();
+  if (!cred.listas) {
+    throw new Error('Faltan las credenciales de Colppy. Cargalas en Administrador, API Colppy.');
+  }
+  let aviso = '';
+  try {
+    await sincronizarColppy({ forzar: Boolean(opciones && opciones.forzar) });
+  } catch (err) {
+    const hay = await ComprobanteColppy.exists({ empresa: empresaId });
+    if (!hay) throw err;
+    aviso = err.message || 'No se pudieron actualizar los comprobantes de Colppy.';
+  }
+  return {
+    desde: formatFechaAr(desde),
+    hasta: formatFechaAr(hasta),
+    filas: await leerComprobantesColppy(empresaId, tipo, desde, hasta),
+    aviso,
+  };
+}
+
 module.exports = {
   estadoColppy,
   guardarCredenciales,
   probarConexion,
   sincronizarColppy,
+  listarComprobantesColppy,
 };

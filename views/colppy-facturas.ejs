@@ -1,0 +1,88 @@
+<%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
+<div class="encabezado">
+  <div>
+    <h1><%= empresa.nombre %> · <%= tituloTipo %></h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><%= q ? ` para «${q}»` : '' %>. Quedan guardados en Sputnik. Actualizar suma los nuevos.</p>
+    <p class="ayuda">Total: <%= totalTodo %></p>
+  </div>
+  <div class="acciones-top">
+    <form method="post" action="/administracion/colppy/<%= empresa.id %>/<%= tipo %>/actualizar" id="colppy-actualizar">
+      <input type="hidden" name="desde" value="<%= desde %>">
+      <input type="hidden" name="hasta" value="<%= hasta %>">
+      <input type="hidden" name="q" value="<%= q %>">
+      <button class="boton" type="submit">Actualizar</button>
+    </form>
+  </div>
+</div>
+<section class="panel tabla-panel">
+  <form class="buscador buscador-arca" method="get" action="/administracion/colppy/<%= empresa.id %>/<%= tipo %>" id="colppy-consulta">
+    <label>Desde
+      <input name="desde" value="<%= desde %>" placeholder="DD/MM/AAAA" autocomplete="off">
+    </label>
+    <label>Hasta
+      <input name="hasta" value="<%= hasta %>" placeholder="DD/MM/AAAA" autocomplete="off">
+    </label>
+    <input type="search" name="q" value="<%= q %>" placeholder="CUIT, nombre o número" aria-label="Buscar comprobantes">
+    <button class="boton" type="submit">Consultar</button>
+  </form>
+  <div class="arca-atajos">
+    <% for (const anio of anios) { %>
+      <a class="boton<%= desde === '01/01/' + anio && (hasta === '31/12/' + anio || (anio === Number(ayer.slice(-4)) && hasta === ayer)) ? ' activo' : '' %>" href="/administracion/colppy/<%= empresa.id %>/<%= tipo %>?desde=01/01/<%= anio %>&hasta=<%= anio === Number(ayer.slice(-4)) ? ayer : '31/12/' + anio %><%= q ? '&q=' + encodeURIComponent(q) : '' %>"><%= anio %></a>
+    <% } %>
+    <a class="boton<%= desde === '01/01/2024' && hasta === ayer ? ' activo' : '' %>" href="/administracion/colppy/<%= empresa.id %>/<%= tipo %>?desde=01/01/2024&hasta=<%= ayer %><%= q ? '&q=' + encodeURIComponent(q) : '' %>">Desde 2024</a>
+  </div>
+  <% if (error) { %>
+    <div class="flash error"><%= error %></div>
+    <% if (esAdmin) { %><p class="ayuda"><a href="/administrador/colppy">Cargar las credenciales de Colppy</a></p><% } %>
+  <% } else if (aviso) { %>
+    <div class="flash error"><%= aviso %></div>
+  <% } %>
+  <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
+  <div class="tabla-wrap">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Tipo</th>
+          <th>Número</th>
+          <th>CUIT</th>
+          <th><%= tipo === 'emitidas' ? 'Receptor' : 'Emisor' %></th>
+          <th class="num">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!filas.length && !error) { %>
+          <tr><td colspan="6">No hay comprobantes en ese período.</td></tr>
+        <% } %>
+        <% filas.forEach((fila) => { %>
+          <tr class="<%= typeof ver !== 'undefined' && ver && fila.id === ver ? 'corte-marcado' : '' %>">
+            <td><%= fila.fecha %></td>
+            <td><%= fila.tipo %></td>
+            <td><%= fila.comprobante %></td>
+            <td><%= fila.cuit %></td>
+            <td><%= fila.razonSocial %></td>
+            <td class="num"><%= fila.total == null ? '—' : formatPrecio(fila.total) %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <% if (paginas > 1) { %>
+    <%- include('partials/paginacion', { paginacion: paginacion }) %>
+  <% } %>
+</section>
+<script>
+  (function () {
+    function carga() {
+      if (window.SputnikCarga) window.SputnikCarga.mostrar();
+    }
+    var consulta = document.getElementById('colppy-consulta');
+    if (consulta) consulta.addEventListener('submit', carga);
+    var actualizar = document.getElementById('colppy-actualizar');
+    if (actualizar) actualizar.addEventListener('submit', carga);
+    document.querySelectorAll('.arca-atajos a').forEach(function (enlace) {
+      enlace.addEventListener('click', carga);
+    });
+  })();
+</script>
+<%- include('partials/footer') %>
