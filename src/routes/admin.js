@@ -377,6 +377,55 @@ router.post('/administrador/spmovil', requireAdmin, asyncRoute(async (req, res) 
   return res.redirect('/administrador/spmovil');
 }));
 
+router.get('/administrador/colppy', requireAdmin, asyncRoute(async (req, res) => {
+  const { estadoColppy, probarConexion } = require('../lib/colppy');
+  const estado = await estadoColppy();
+  let empresas = [];
+  let error = '';
+  if (estado.listas) {
+    try {
+      empresas = await probarConexion();
+    } catch (err) {
+      error = err.message || 'No se pudo entrar a Colppy.';
+    }
+  }
+  res.render('api-colppy', {
+    title: 'API Colppy',
+    seccion: 'administrador',
+    ...estado,
+    empresas,
+    error,
+    ok: req.query.ok === '1' ? 'Datos de Colppy guardados.' : '',
+  });
+}));
+
+router.post('/administrador/colppy', requireAdmin, asyncRoute(async (req, res) => {
+  const { estadoColppy, guardarCredenciales, probarConexion, sincronizarColppy } = require('../lib/colppy');
+  const { enlazarGastosColppy } = require('../lib/enlaceColppy');
+  try {
+    await guardarCredenciales({
+      authUsuario: req.body.authUsuario,
+      authClave: req.body.authClave,
+      usuario: req.body.usuario,
+      clave: req.body.clave,
+    });
+    await probarConexion();
+    await sincronizarColppy({ forzar: true });
+    await enlazarGastosColppy();
+    return res.redirect('/administrador/colppy?ok=1');
+  } catch (err) {
+    const estado = await estadoColppy();
+    return res.status(400).render('api-colppy', {
+      title: 'API Colppy',
+      seccion: 'administrador',
+      ...estado,
+      empresas: [],
+      error: err.message || 'No se pudieron guardar los datos.',
+      ok: '',
+    });
+  }
+}));
+
 router.get('/administrador/odoo', requireAdmin, (req, res) => {
   res.render('api-odoo', { title: 'Api Odoo', seccion: 'administrador' });
 });

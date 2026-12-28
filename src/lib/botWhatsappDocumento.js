@@ -205,14 +205,21 @@ async function preguntaConfirmarDoc(pendiente) {
     lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
     if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
     lineas.push(`Número: ${lectura.numero || '—'}`);
-    if (pendiente.tipoDoc === 'factura') lineas.push(`Tipo de factura: ${lectura.tipoFactura || '—'}`);
+    if (pendiente.tipoDoc === 'factura') {
+      lineas.push(`Fecha Factura: ${lectura.fechaFactura || '—'}`);
+      lineas.push(`Tipo: ${lectura.tipoComprobante || lectura.tipoFactura || '—'}`);
+      lineas.push(`Condición IVA: ${lectura.condicionIva || '—'}`);
+    }
     if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
     if (pendiente.tipoDoc === 'remito') lineas.push(`Orden: ${lectura.ordenEntrega || '—'}`);
     if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
     if (pendiente.tipoDoc === 'factura') {
-      lineas.push(`Valor neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`%IVA: ${lectura.alicuotaIva == null ? '—' : String(lectura.alicuotaIva).replace('.', ',')}`);
       lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-      lineas.push(`Otros impuestos: ${lectura.otrosImpuestos == null ? '—' : formatPrecio(lectura.otrosImpuestos)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Jurisd. IIBB: ${lectura.jurisdiccionIibb || '—'}`);
+      lineas.push(`Perc. IIBB: ${lectura.percepcionIibb == null ? '—' : formatPrecio(lectura.percepcionIibb)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Perc. IVA: ${lectura.percepcionIva == null ? '—' : formatPrecio(lectura.percepcionIva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
       const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
       lineas.push(`Patente: ${patente || '—'}`);
     }

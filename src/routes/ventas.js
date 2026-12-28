@@ -16,6 +16,7 @@ const {
   asegurarVentasAlDia,
   leerOrden,
   guardarOrden,
+  quitarProductoDeVenta,
   crearCotizacion,
   accionOrden,
   eliminarOrden,
@@ -1392,6 +1393,19 @@ router.post('/ventas/:id/proyecto/borrar', requireAlgunaSeccion(['ingenieria', '
     avisar(req, 'error', mensajeError(err, 'No se pudo eliminar el proyecto.'));
   }
   return res.redirect(volver);
+}));
+
+router.post('/ventas/:id/linea/:lineaId/quitar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  const id = idVenta(req.params.id);
+  const lineaId = idVenta(req.params.lineaId);
+  if (!id || !lineaId) return res.redirect('/ventas');
+  try {
+    await quitarProductoDeVenta(id, lineaId);
+    avisar(req, 'ok', 'Se sacó el producto.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo sacar el producto.'));
+  }
+  return res.redirect(`/ventas/${id}`);
 }));
 
 router.post('/ventas/:id/guardar', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {

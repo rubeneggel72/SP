@@ -4,6 +4,7 @@ const tls = require('tls');
 const { URL } = require('url');
 const Ajuste = require('../models/Ajuste');
 const ComprobanteArca = require('../models/ComprobanteArca');
+const { enlazarGastosArca } = require('./enlaceArca');
 
 const EMPRESAS = {
   ec: {
@@ -703,6 +704,7 @@ async function leerComprobantes(empresaId, tipo, desde, hasta) {
     fechaOrden: { $gte: desde, $lte: fin },
   }).sort({ fechaOrden: -1, numero: -1 }).lean();
   return docs.map((doc) => ({
+    id: String(doc._id),
     fecha: doc.fecha,
     tipo: doc.tipoComprobante,
     puntoVenta: doc.puntoVenta,
@@ -844,6 +846,7 @@ async function tickArca() {
   actualizandoArca = true;
   try {
     await actualizarRegistrosArca();
+    await enlazarGastosArca();
     await guardarAjuste(CLAVE_SLOT_ARCA, slot);
     console.log(`ARCA: comprobantes actualizados (${slot}).`);
   } catch (err) {

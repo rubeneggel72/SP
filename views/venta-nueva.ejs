@@ -86,6 +86,7 @@
             <th class="num">Cantidad</th>
             <th class="num">Precio</th>
             <th class="num">Descuento %</th>
+            <th aria-label="Quitar"></th>
           </tr>
         </thead>
         <tbody>
@@ -100,6 +101,7 @@
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaCantidad" value="<%= linea.cantidad %>" aria-label="Cantidad de <%= linea.producto %>"></td>
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaPrecio" value="<%= linea.precio %>" aria-label="Precio de <%= linea.producto %>"></td>
               <td><input class="linea-num" type="text" inputmode="decimal" name="lineaDescuento" value="<%= linea.descuento || '' %>" aria-label="Descuento de <%= linea.producto %>"></td>
+              <td><button type="button" class="quitar quitar-linea-nueva" title="Quitar producto" aria-label="Quitar producto">×</button></td>
             </tr>
           <% }) %>
         </tbody>
@@ -153,6 +155,16 @@
     </div>
   </form>
 </section>
+<script>
+(() => {
+  document.querySelectorAll('.quitar-linea-nueva').forEach((boton) => {
+    boton.addEventListener('click', () => {
+      const fila = boton.closest('tr');
+      if (fila) fila.remove();
+    });
+  });
+})();
+</script>
 <script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>

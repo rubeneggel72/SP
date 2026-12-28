@@ -1,0 +1,297 @@
+const crypto = require('crypto');
+const Ajuste = require('../models/Ajuste');
+const ComprobanteColppy = require('../models/ComprobanteColppy');
+
+const URL_COLPPY = 'https://login.colppy.com/lib/frontera2/service.php';
+const CLAVES = {
+  authUsuario: 'colppy_auth_usuario',
+  authClave: 'colppy_auth_clave',
+  usuario: 'colppy_usuario',
+  clave: 'colppy_clave',
+  sync: 'colppy_sync',
+};
+const TIPOS = {
+  1: 'Factura',
+  2: 'Nota de crédito',
+  3: 'Nota de débito',
+  7: 'Factura contado',
+};
+const VIGENCIA_MS = 20 * 60 * 1000;
+const STALE_MS = 3 * 60 * 60 * 1000;
+
+let sesion = null;
+let sincronizando = null;
+
+function md5(texto) {
+  return crypto.createHash('md5').update(String(texto || ''), 'utf8').digest('hex');
+}
+
+async function leerAjuste(clave) {
+  const doc = await Ajuste.findOne({ clave }).lean();
+  return doc && doc.valor ? String(doc.valor) : '';
+}
+
+async function guardarAjuste(clave, valor) {
+  await Ajuste.findOneAndUpdate(
+    { clave },
+    { $set: { valor: String(valor || '') } },
+    { upsert: true },
+  );
+}
+
+function soloDigitos(valor) {
+  return String(valor || '').replace(/\D/g, '');
+}
+
+function numero(valor) {
+  if (valor == null || valor === '') return null;
+  const n = Number(String(valor).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+}
+
+function fechaAr(valor) {
+  const texto = String(valor || '').trim();
+  const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const ar = texto.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!ar) return '';
+  const anio = ar[3].length === 2 ? `20${ar[3]}` : ar[3];
+  return `${ar[1].padStart(2, '0')}/${ar[2].padStart(2, '0')}/${anio}`;
+}
+
+function fechaOrden(valor) {
+  const texto = fechaAr(valor);
+  const partes = texto.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!partes) return null;
+  return new Date(Number(partes[3]), Number(partes[2]) - 1, Number(partes[1]));
+}
+
+function empresaDeCuit(cuit) {
+  const digitos = soloDigitos(cuit);
+  if (digitos === '20227156547') return 'ec';
+  return '';
+}
+
+function esDemo(empresa) {
+  const nombre = String((empresa && (empresa.Nombre || empresa.razonSocial)) || '').toUpperCase();
+  return nombre.includes('DEMO') || String(empresa && (empresa.IdEmpresa || empresa.idEmpresa)) === '11675';
+}
+
+async function estadoColppy() {
+  const authUsuario = await leerAjuste(CLAVES.authUsuario);
+  const usuario = await leerAjuste(CLAVES.usuario);
+  return {
+    authUsuario,
+    usuario,
+    authClaveGuardada: Boolean(await leerAjuste(CLAVES.authClave)),
+    claveGuardada: Boolean(await leerAjuste(CLAVES.clave)),
+    sync: await leerAjuste(CLAVES.sync),
+    listas: Boolean(authUsuario && usuario && (await leerAjuste(CLAVES.authClave)) && (await leerAjuste(CLAVES.clave))),
+  };
+}
+
+async function credenciales() {
+  const datos = {
+    authUsuario: await leerAjuste(CLAVES.authUsuario),
+    authClave: await leerAjuste(CLAVES.authClave),
+    usuario: await leerAjuste(CLAVES.usuario),
+    clave: await leerAjuste(CLAVES.clave),
+  };
+  datos.listas = Boolean(datos.authUsuario && datos.authClave && datos.usuario && datos.clave);
+  return datos;
+}
+
+async function guardarCredenciales({ authUsuario, authClave, usuario, clave }) {
+  const auth = String(authUsuario || '').trim();
+  const operador = String(usuario || '').trim();
+  if (!auth) throw new Error('Falta el usuario desarrollador de la API.');
+  if (!operador) throw new Error('Falta el usuario de Colppy.');
+  await guardarAjuste(CLAVES.authUsuario, auth);
+  await guardarAjuste(CLAVES.usuario, operador);
+  const claveApi = String(authClave || '');
+  const claveOp = String(clave || '');
+  if (claveApi) {
+    if (claveApi.length > 80 || /[\u0000-\u001f]/.test(claveApi)) throw new Error('La clave de la API no es válida.');
+    await guardarAjuste(CLAVES.authClave, claveApi);
+  }
+  if (claveOp) {
+    if (claveOp.length > 80 || /[\u0000-\u001f]/.test(claveOp)) throw new Error('La clave de Colppy no es válida.');
+    await guardarAjuste(CLAVES.clave, claveOp);
+  }
+  sesion = null;
+}
+
+async function llamar(cred, provision, operacion, parameters) {
+  const res = await fetch(URL_COLPPY, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      auth: { usuario: cred.authUsuario, password: md5(cred.authClave) },
+      service: { provision, operacion },
+      parameters: parameters || {},
+    }),
+  });
+  const json = await res.json();
+  const estado = json && json.result && json.result.estado;
+  if (estado !== 0 && estado !== '0') {
+    throw new Error((json.result && json.result.mensaje) || 'Colppy no pudo completar la operación.');
+  }
+  if (json.response && json.response.success === false) {
+    throw new Error(json.response.message || 'Colppy rechazó la operación.');
+  }
+  return json;
+}
+
+async function iniciarSesion(forzar) {
+  const cred = await credenciales();
+  if (!cred.listas) throw new Error('Faltan las credenciales de Colppy.');
+  if (!forzar && sesion && sesion.clave && Date.now() - sesion.desde < VIGENCIA_MS) return sesion;
+  const json = await llamar(cred, 'Usuario', 'iniciar_sesion', {
+    usuario: cred.usuario,
+    password: md5(cred.clave),
+  });
+  const claveSesion = json.response && json.response.data && json.response.data.claveSesion;
+  if (!claveSesion) throw new Error('Colppy no devolvió la clave de sesión.');
+  sesion = { cred, clave: claveSesion, desde: Date.now() };
+  return sesion;
+}
+
+async function pedir(provision, operacion, parameters) {
+  const actual = await iniciarSesion();
+  try {
+    return await llamar(actual.cred, provision, operacion, {
+      sesion: { usuario: actual.cred.usuario, claveSesion: actual.clave },
+      ...(parameters || {}),
+    });
+  } catch (err) {
+    const texto = String(err.message || '');
+    if (!/sesi[oó]n/i.test(texto)) throw err;
+    const nueva = await iniciarSesion(true);
+    return llamar(nueva.cred, provision, operacion, {
+      sesion: { usuario: nueva.cred.usuario, claveSesion: nueva.clave },
+      ...(parameters || {}),
+    });
+  }
+}
+
+async function listarTodo(provision, operacion, idEmpresa, extra) {
+  const filas = [];
+  let start = 0;
+  const limit = 500;
+  for (;;) {
+    const json = await pedir(provision, operacion, {
+      idEmpresa: String(idEmpresa),
+      start,
+      limit,
+      filter: [],
+      ...(extra || {}),
+    });
+    const data = (json.response && json.response.data) || [];
+    if (!Array.isArray(data) || !data.length) break;
+    filas.push(...data);
+    if (data.length < limit) break;
+    start += data.length;
+    const total = Number(json.response && json.response.total);
+    if (Number.isFinite(total) && start >= total) break;
+  }
+  return filas;
+}
+
+async function listarEmpresas() {
+  const json = await pedir('Empresa', 'listar_empresa', { start: 0, limit: 50 });
+  return (json.response && json.response.data) || [];
+}
+
+async function probarConexion() {
+  await iniciarSesion(true);
+  const empresas = await listarEmpresas();
+  return empresas.filter((fila) => !esDemo(fila)).map((fila) => ({
+    idEmpresa: String(fila.IdEmpresa || fila.idEmpresa || ''),
+    nombre: fila.razonSocial || fila.Nombre || '',
+    cuit: fila.CUIT || '',
+  }));
+}
+
+function tipoDe(fila) {
+  return TIPOS[String(fila.idTipoComprobante || '')] || '';
+}
+
+async function guardarFacturas(empresa, idEmpresa, facturas, proveedores) {
+  const porProveedor = new Map(proveedores.map((fila) => [String(fila.idProveedor), fila]));
+  const ops = [];
+  facturas.forEach((fila) => {
+    const fecha = fechaAr(fila.fechaFactura || fila.fechaFacturaDoc);
+    const orden = fechaOrden(fecha);
+    if (!fecha || !orden || !fila.idFactura) return;
+    const proveedor = porProveedor.get(String(fila.idProveedor || '')) || {};
+    const cuit = soloDigitos(proveedor.CUIT || fila.CUIT);
+    const comprobante = String(fila.nroFactura || '').trim();
+    const clave = [empresa, idEmpresa, fila.idFactura].join('|');
+    ops.push({
+      updateOne: {
+        filter: { clave },
+        update: {
+          $set: {
+            empresa,
+            idEmpresa: String(idEmpresa),
+            idFactura: String(fila.idFactura),
+            idProveedor: String(fila.idProveedor || ''),
+            fecha,
+            fechaOrden: orden,
+            tipoComprobante: tipoDe(fila),
+            comprobante,
+            cuit,
+            razonSocial: fila.RazonSocial || proveedor.RazonSocial || '',
+            neto: numero(fila.netoGravado),
+            iva: numero(fila.totalIVA),
+            percepcionIibb: numero(fila.percepcionIIBB),
+            percepcionIva: numero(fila.percepcionIVA),
+            total: numero(fila.totalFactura),
+            clave,
+          },
+        },
+        upsert: true,
+      },
+    });
+  });
+  for (let i = 0; i < ops.length; i += 400) {
+    await ComprobanteColppy.bulkWrite(ops.slice(i, i + 400), { ordered: false });
+  }
+  return ops.length;
+}
+
+async function sincronizarColppy({ forzar } = {}) {
+  const cred = await credenciales();
+  if (!cred.listas) return { ok: false, motivo: 'sin-credenciales', facturas: 0 };
+  const ultimo = await leerAjuste(CLAVES.sync);
+  if (!forzar && ultimo && Date.now() - new Date(ultimo).getTime() < STALE_MS) {
+    return { ok: true, motivo: 'vigente', facturas: 0 };
+  }
+  if (sincronizando) return sincronizando;
+  sincronizando = (async () => {
+    const empresas = (await listarEmpresas()).filter((fila) => !esDemo(fila));
+    let facturas = 0;
+    for (const empresaDoc of empresas) {
+      const idEmpresa = String(empresaDoc.IdEmpresa || empresaDoc.idEmpresa || '');
+      if (!idEmpresa) continue;
+      const empresa = empresaDeCuit(empresaDoc.CUIT) || 'ec';
+      const [proveedores, lista] = await Promise.all([
+        listarTodo('Proveedor', 'listar_proveedor', idEmpresa, { order: [{ field: 'RazonSocial', dir: 'ASC' }] }),
+        listarTodo('FacturaCompra', 'listar_facturasCompra', idEmpresa, { order: { field: ['idFactura'], order: 'desc' } }),
+      ]);
+      facturas += await guardarFacturas(empresa, idEmpresa, lista, proveedores);
+    }
+    await guardarAjuste(CLAVES.sync, new Date().toISOString());
+    return { ok: true, motivo: 'actualizado', facturas, empresas: empresas.length };
+  })().finally(() => {
+    sincronizando = null;
+  });
+  return sincronizando;
+}
+
+module.exports = {
+  estadoColppy,
+  guardarCredenciales,
+  probarConexion,
+  sincronizarColppy,
+};

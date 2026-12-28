@@ -1015,6 +1015,35 @@ async function crearFabricacionesFap(id) {
   return creadas;
 }
 
+async function quitarProductoDeVenta(id, lineaId) {
+  const uid = await sesion();
+  const orden = await leerOrden(id);
+  if (!orden) throw fallo('No encontré la cotización.', 404);
+  if (!orden.puedeAgregar) throw fallo('Esta cotización ya no deja sacar productos.', 400);
+  const idLinea = Number(lineaId);
+  const linea = (orden.lineas || []).find((item) => Number(item.id) === idLinea);
+  if (!linea) throw fallo('No encontré ese producto en la cotización.', 404);
+  const local = await OrdenVenta.findOne({ odooId: id }).select('marcasLinea').lean();
+  const marca = ((local && local.marcasLinea) || []).find((item) => Number(item.lineaId) === idLinea);
+  if (marca && marca.ordenOdooId) {
+    const viva = await OrdenManufactura.findOne({ odooId: Number(marca.ordenOdooId) }).select('odooId').lean();
+    if (viva) throw fallo('Primero hay que borrar la orden de manufactura de ese producto.', 400);
+  }
+  await ejecutar(uid, 'sale.order.line', 'unlink', [[idLinea]]);
+  await OrdenVenta.updateOne(
+    { odooId: id },
+    {
+      $pull: {
+        lineasUno: { lineaId: idLinea },
+        marcasLinea: { lineaId: idLinea },
+      },
+    }
+  );
+  await DespieceGenerico.deleteMany({ ventaId: id, lineaId: idLinea });
+  await guardarCopia(id);
+  return { numero: orden.numero || '' };
+}
+
 async function guardarOrden(id, body, user) {
   const userId = user && typeof user === 'object' ? user.id : user;
   const uid = await sesion();
@@ -1306,6 +1335,7 @@ module.exports = {
   asegurarVentasAlDia,
   leerOrden,
   guardarOrden,
+  quitarProductoDeVenta,
   crearCotizacion,
   accionOrden,
   eliminarOrden,

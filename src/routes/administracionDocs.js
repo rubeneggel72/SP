@@ -3,11 +3,17 @@ const mongoose = require('mongoose');
 const { requireSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
 const { pageNum, paginar } = require('../lib/paginacion');
-const { terminosBusqueda, termRegex, coincideBusqueda } = require('../lib/texto');
+const { terminosBusqueda, termRegex, coincideBusqueda, fold } = require('../lib/texto');
+const ComprobanteArca = require('../models/ComprobanteArca');
+const ComprobanteColppy = require('../models/ComprobanteColppy');
 const Captura = require('../models/Captura');
+const Ajuste = require('../models/Ajuste');
 const User = require('../models/User');
 const { etiquetaTipo, etiquetaClase, etiquetaCategoria, importesFactura } = require('../lib/capturas');
 const { formatPrecio } = require('../lib/format');
+const { enlazarGastosArca, urlsArcaDe, claveDe, elegir } = require('../lib/enlaceArca');
+const { enlazarGastosColppy } = require('../lib/enlaceColppy');
+const { sincronizarColppy } = require('../lib/colppy');
 
 const router = express.Router();
 const PAGE = 20;
@@ -23,10 +29,11 @@ function filtroDe(clase, q, usuarioId) {
 function filtroGastos(q) {
   const partes = [{
     tipo: 'factura',
+    clase: { $ne: 'reciboadelanto' },
     $or: [
-      { clase: 'gastos' },
-      { clase: 'recuperoiva' },
-      { clase: 'viaticos', $or: [{ numero: { $nin: [null, ''] } }, { cuit: { $nin: [null, ''] } }] },
+      { clase: { $ne: 'viaticos' } },
+      { numero: { $nin: [null, ''] } },
+      { cuit: { $nin: [null, ''] } },
     ],
   }];
   terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(termino) }));
@@ -112,6 +119,9 @@ function importesGasto(doc) {
   const netoReal = total != null && iva != null
     ? Math.round((total - iva) * 100) / 100
     : null;
+  const alicuota = doc && doc.alicuotaIva != null
+    ? doc.alicuotaIva
+    : (precioNeto && iva != null ? Math.round((iva / precioNeto) * 10000) / 100 : null);
   return {
     ...doc,
     precio: total,
@@ -119,6 +129,8 @@ function importesGasto(doc) {
     iva,
     otrosImpuestos,
     netoReal,
+    alicuotaIva: alicuota,
+    tipoVista: (doc && doc.tipoComprobante) || (doc && doc.tipoFactura ? `Factura ${doc.tipoFactura}` : ''),
     sumaNetoReal: doc && doc.clase !== 'recuperoiva',
   };
 }
@@ -130,30 +142,380 @@ function sumaNetoReal(filas) {
   }, 0);
 }
 
+const COLUMNAS_GASTOS = [
+  ['arca', 'ARCA', false],
+  ['spnk', 'SPNK', false],
+  ['cppy', 'COLPPY', false],
+  ['fecha', 'Fecha Factura', false],
+  ['tipo', 'Tipo', false],
+  ['comprobante', 'Comprobante', false],
+  ['cuit', 'CUIT/DNI', false],
+  ['razon', 'Razón Social', false],
+  ['condicion', 'Condición IVA', false],
+  ['neto', 'Neto', true],
+  ['alicuota', '%IVA', true],
+  ['iva', 'IVA', true],
+  ['jurisdiccion', 'Jurisd. IIBB', false],
+  ['percIibb', 'Perc. IIBB', true],
+  ['percIva', 'Perc. IVA', true],
+  ['total', 'Total', true],
+];
+
+function fechaIso(valor) {
+  const texto = String(valor || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+  const ar = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!ar) return '';
+  return `${ar[3]}-${ar[2].padStart(2, '0')}-${ar[1].padStart(2, '0')}`;
+}
+
+function cuitVista(valor) {
+  const digitos = String(valor || '').replace(/\D/g, '');
+  if (digitos.length === 11) return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
+  return String(valor || '');
+}
+
+function textoImporteGasto(valor) {
+  if (valor == null || valor === '') return '—';
+  return formatPrecio(valor);
+}
+
+function valorGasto(fila, col) {
+  if (col === 'arca') return fila.arcaId || fila.arcaUrl ? 'Verde' : 'Roja';
+  if (col === 'spnk') return fila._id ? 'Verde' : 'Roja';
+  if (col === 'cppy') return fila.colppyId ? 'Verde' : 'Roja';
+  if (col === 'fecha') return fila.fechaFactura || '—';
+  if (col === 'tipo') return fila.tipoVista || '—';
+  if (col === 'comprobante') return fila.numero || '—';
+  if (col === 'cuit') return fila.cuit || '—';
+  if (col === 'razon') return fila.razonSocial || '—';
+  if (col === 'condicion') return fila.condicionIva || '—';
+  if (col === 'neto') return textoImporteGasto(fila.precioNeto);
+  if (col === 'alicuota') return fila.alicuotaIva == null ? '—' : String(fila.alicuotaIva).replace('.', ',');
+  if (col === 'iva') return textoImporteGasto(fila.iva);
+  if (col === 'jurisdiccion') return fila.jurisdiccionIibb || '—';
+  if (col === 'percIibb') return textoImporteGasto(fila.percepcionIibb);
+  if (col === 'percIva') return textoImporteGasto(fila.percepcionIva);
+  if (col === 'total') return textoImporteGasto(fila.precio);
+  return '—';
+}
+
+function leerFiltrosGastos(query) {
+  const filtros = {};
+  COLUMNAS_GASTOS.forEach(([col]) => {
+    const valor = String((query && query[`f_${col}`]) || '').trim().slice(0, 400);
+    if (valor) filtros[col] = valor;
+  });
+  return filtros;
+}
+
+function empresaDeArca(valor) {
+  return valor === 'ecu' ? 'ecu' : (valor === 'ec' ? 'ec' : '');
+}
+
+function nombreEmpresa(valor) {
+  if (valor === 'ecu') return 'ECU';
+  if (valor === 'ec') return 'EC';
+  return '';
+}
+
+async function cuitsEmpresas() {
+  const filas = await Ajuste.find({ clave: { $in: ['arca_ec_cuit', 'arca_ecu_cuit'] } }).select('clave valor').lean();
+  const mapa = { ec: '', ecu: '' };
+  filas.forEach((fila) => {
+    const digitos = String(fila.valor || '').replace(/\D/g, '');
+    if (fila.clave === 'arca_ec_cuit') mapa.ec = digitos;
+    if (fila.clave === 'arca_ecu_cuit') mapa.ecu = digitos;
+  });
+  return mapa;
+}
+
+function empresaDeTexto(texto, cuits) {
+  const plano = fold(texto);
+  const digitos = String(texto || '').replace(/\D/g, '');
+  const compacto = plano.replace(/[^a-z0-9]+/g, '');
+  const hayEcCuit = Boolean(cuits.ec && digitos.includes(cuits.ec));
+  const hayEcuCuit = Boolean(cuits.ecu && digitos.includes(cuits.ecu));
+  const hayEcNombre = plano.includes('ec-ingenieria') || plano.includes('ec ingenieria')
+    || compacto.includes('eggel') || compacto.includes('egel') || compacto.includes('eggei');
+  const hayEcuNombre = /(^|[^a-z0-9])ecu([^a-z0-9]|$)/.test(plano);
+  const hayEc = hayEcCuit || hayEcNombre;
+  const hayEcu = hayEcuCuit || hayEcuNombre;
+  if (hayEcu && !hayEc) return 'ecu';
+  if (hayEc && !hayEcu) return 'ec';
+  return '';
+}
+
+function filaColppy(doc) {
+  return {
+    _id: '',
+    arcaId: '',
+    arcaUrl: '',
+    colppyId: String(doc._id),
+    empresa: empresaDeArca(doc.empresa),
+    fechaFactura: doc.fecha || '',
+    fechaIso: fechaIso(doc.fecha),
+    tipoVista: doc.tipoComprobante || '',
+    numero: doc.comprobante || '',
+    cuit: cuitVista(doc.cuit),
+    razonSocial: doc.razonSocial || '',
+    condicionIva: '',
+    precioNeto: doc.neto == null ? null : doc.neto,
+    alicuotaIva: null,
+    iva: doc.iva == null ? null : doc.iva,
+    jurisdiccionIibb: '',
+    percepcionIibb: doc.percepcionIibb == null ? null : doc.percepcionIibb,
+    percepcionIva: doc.percepcionIva == null ? null : doc.percepcionIva,
+    precio: doc.total == null ? null : doc.total,
+    moneda: 'ARS',
+    sumaNetoReal: false,
+    netoReal: null,
+  };
+}
+
+function completarConColppy(fila, doc) {
+  if (!fila.fechaFactura && doc.fecha) fila.fechaFactura = doc.fecha;
+  if (!fila.tipoVista && doc.tipoComprobante) fila.tipoVista = doc.tipoComprobante;
+  if (!fila.numero && doc.comprobante) fila.numero = doc.comprobante;
+  if (!fila.cuit && doc.cuit) fila.cuit = cuitVista(doc.cuit);
+  if (!fila.razonSocial && doc.razonSocial) fila.razonSocial = doc.razonSocial;
+  if (fila.precioNeto == null && doc.neto != null) fila.precioNeto = doc.neto;
+  if (fila.iva == null && doc.iva != null) fila.iva = doc.iva;
+  if (fila.percepcionIibb == null && doc.percepcionIibb != null) fila.percepcionIibb = doc.percepcionIibb;
+  if (fila.percepcionIva == null && doc.percepcionIva != null) fila.percepcionIva = doc.percepcionIva;
+  if (fila.precio == null && doc.total != null) fila.precio = doc.total;
+  fila.colppyId = String(doc._id);
+  fila.empresa = empresaDeArca(doc.empresa) || fila.empresa || '';
+  fila.fechaIso = fechaIso(fila.fechaFactura) || fila.fechaIso || '';
+  return fila;
+}
+
+function filaArca(doc, url) {
+  return {
+    _id: '',
+    arcaId: String(doc._id),
+    arcaUrl: url,
+    colppyId: '',
+    empresa: empresaDeArca(doc.empresa),
+    fechaFactura: doc.fecha || '',
+    fechaIso: fechaIso(doc.fecha),
+    tipoVista: doc.tipoComprobante || '',
+    numero: doc.comprobante || '',
+    cuit: cuitVista(doc.cuit),
+    razonSocial: doc.razonSocial || '',
+    condicionIva: '',
+    precioNeto: null,
+    alicuotaIva: null,
+    iva: null,
+    jurisdiccionIibb: '',
+    percepcionIibb: null,
+    percepcionIva: null,
+    precio: doc.total == null ? null : doc.total,
+    moneda: 'ARS',
+    sumaNetoReal: false,
+    netoReal: null,
+  };
+}
+
+function completarConArca(fila, doc) {
+  if (!fila.fechaFactura && doc.fecha) fila.fechaFactura = doc.fecha;
+  if (!fila.tipoVista && doc.tipoComprobante) fila.tipoVista = doc.tipoComprobante;
+  if (!fila.numero && doc.comprobante) fila.numero = doc.comprobante;
+  if (!fila.cuit && doc.cuit) fila.cuit = cuitVista(doc.cuit);
+  if (!fila.razonSocial && doc.razonSocial) fila.razonSocial = doc.razonSocial;
+  if (fila.precio == null && doc.total != null) fila.precio = doc.total;
+  fila.empresa = empresaDeArca(doc.empresa) || fila.empresa || '';
+  fila.fechaIso = fechaIso(fila.fechaFactura) || fila.fechaIso || '';
+  return fila;
+}
+
 router.get('/administracion/gastos', requireSeccion('administracion'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
-  const filtro = filtroGastos(q);
-  const total = await Captura.countDocuments(filtro);
+  const desde = fechaIso(req.query.desde);
+  const hasta = fechaIso(req.query.hasta);
+  const luces = String(req.query.luz || '').split(',').map((item) => item.trim()).filter((item) => item === 'arca' || item === 'spnk' || item === 'cppy');
+  const empresa = req.query.empresa === 'ecu' || req.query.empresa === 'ec' ? req.query.empresa : '';
+  const filtros = leerFiltrosGastos(req.query);
+  const col = COLUMNAS_GASTOS.some(([clave]) => clave === req.query.col) ? req.query.col : 'fecha';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  await enlazarGastosArca();
+  try {
+    await sincronizarColppy();
+    await enlazarGastosColppy();
+  } catch (err) {
+    console.error('Colppy: no se pudieron actualizar las facturas de compra.');
+  }
+  const [scans, arca, colppy, cuits] = await Promise.all([
+    Captura.find(filtroGastos('')).select('-imagen').lean(),
+    ComprobanteArca.find({ tipo: 'recibidas' }).lean(),
+    ComprobanteColppy.find().lean(),
+    cuitsEmpresas(),
+  ]);
+  const urls = await urlsArcaDe(arca.map((doc) => String(doc._id)));
+  const porArca = new Map(arca.map((doc) => [String(doc._id), doc]));
+  const porColppy = new Map(colppy.map((doc) => [String(doc._id), doc]));
+  const porClaveColppy = new Map();
+  colppy.forEach((doc) => {
+    const clave = claveDe(doc.cuit, doc.comprobante);
+    if (!clave) return;
+    if (!porClaveColppy.has(clave)) porClaveColppy.set(clave, []);
+    porClaveColppy.get(clave).push(doc);
+  });
+  const usados = new Set();
+  const usadosColppy = new Set();
+  const tomarColppy = (fila) => {
+    const directo = fila.colppyId ? porColppy.get(String(fila.colppyId)) : null;
+    const clave = claveDe(fila.cuit, fila.numero);
+    const elegido = directo || (clave ? elegir((porClaveColppy.get(clave) || []).map((doc) => ({
+      ...doc,
+      tipoComprobante: doc.tipoComprobante,
+      total: doc.total,
+    })), fila) : null);
+    if (!elegido || usadosColppy.has(String(elegido._id))) return;
+    usadosColppy.add(String(elegido._id));
+    completarConColppy(fila, elegido);
+  };
+  const todos = [];
+  scans.map(importesGasto).forEach((fila) => {
+    const doc = fila.arcaId ? porArca.get(String(fila.arcaId)) : null;
+    fila.arcaUrl = fila.arcaId ? (urls.get(String(fila.arcaId)) || '') : '';
+    fila.fechaIso = fechaIso(fila.fechaFactura);
+    if (!fila.fechaIso && fila.createdAt) {
+      fila.fechaIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(fila.createdAt));
+    }
+    if (doc) {
+      usados.add(String(doc._id));
+      completarConArca(fila, doc);
+    }
+    if (!fila.empresa) fila.empresa = empresaDeTexto(`${fila.texto || ''} ${fila.lectura || ''} ${fila.cliente || ''}`, cuits);
+    if (!fila.fechaFactura && fila.fechaIso) {
+      const partes = fila.fechaIso.split('-');
+      fila.fechaFactura = `${partes[2]}/${partes[1]}/${partes[0]}`;
+    }
+    tomarColppy(fila);
+    todos.push(fila);
+  });
+  arca.forEach((doc) => {
+    if (usados.has(String(doc._id))) return;
+    const fila = filaArca(doc, urls.get(String(doc._id)) || '');
+    tomarColppy(fila);
+    todos.push(fila);
+  });
+  colppy.forEach((doc) => {
+    if (usadosColppy.has(String(doc._id))) return;
+    todos.push(filaColppy(doc));
+  });
+
+  const terminos = terminosBusqueda(q);
+  let filtradas = todos.filter((fila) => {
+    if (desde && (!fila.fechaIso || fila.fechaIso < desde)) return false;
+    if (hasta && (!fila.fechaIso || fila.fechaIso > hasta)) return false;
+    if (luces.includes('arca') && !(fila.arcaId || fila.arcaUrl)) return false;
+    if (luces.includes('spnk') && !fila._id) return false;
+    if (luces.includes('cppy') && !fila.colppyId) return false;
+    if (empresa && fila.empresa !== empresa) return false;
+    if (!terminos.length) return true;
+    const texto = fold([
+      COLUMNAS_GASTOS.map(([clave]) => valorGasto(fila, clave)).join(' '),
+      fila.cuit,
+      String(fila.cuit || '').replace(/\D/g, ''),
+      fila.numero,
+      fila.razonSocial,
+      nombreEmpresa(fila.empresa),
+    ].join(' '));
+    return coincideBusqueda(texto, terminos);
+  });
+
+  const valores = {};
+  COLUMNAS_GASTOS.forEach(([clave]) => {
+    const otros = { ...filtros };
+    delete otros[clave];
+    const base = filtradas.filter((fila) => COLUMNAS_GASTOS.every(([columna]) => !otros[columna] || fold(valorGasto(fila, columna)) === fold(otros[columna])));
+    const vistos = new Map();
+    base.forEach((fila) => {
+      const texto = valorGasto(fila, clave);
+      if (!vistos.has(fold(texto))) vistos.set(fold(texto), texto);
+    });
+    if (filtros[clave] && !vistos.has(fold(filtros[clave]))) vistos.set(fold(filtros[clave]), filtros[clave]);
+    valores[clave] = [...vistos.values()].sort((a, b) => String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true }));
+  });
+  filtradas = filtradas.filter((fila) => COLUMNAS_GASTOS.every(([clave]) => !filtros[clave] || fold(valorGasto(fila, clave)) === fold(filtros[clave])));
+  filtradas.sort((a, b) => {
+    const va = valorGasto(a, col);
+    const vb = valorGasto(b, col);
+    const cmp = col === 'fecha'
+      ? String(a.fechaIso || '').localeCompare(String(b.fechaIso || ''))
+      : String(va).localeCompare(String(vb), 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'asc' ? cmp : -cmp;
+  });
+
+  const total = filtradas.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const todos = (await Captura.find(filtro).select('-imagen').sort({ createdAt: -1 }).lean()).map(importesGasto);
-  const filas = todos.slice((pagina - 1) * PAGE, pagina * PAGE);
+  const filas = filtradas.slice((pagina - 1) * PAGE, pagina * PAGE);
+  const extra = { desde, hasta, luz: luces.join(','), empresa, col: col === 'fecha' && dir === 'desc' ? '' : col, dir: col === 'fecha' && dir === 'desc' ? '' : dir };
+  COLUMNAS_GASTOS.forEach(([clave]) => {
+    if (filtros[clave]) extra[`f_${clave}`] = filtros[clave];
+  });
+  const paramsBase = () => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (desde) params.set('desde', desde);
+    if (hasta) params.set('hasta', hasta);
+    if (luces.length) params.set('luz', luces.join(','));
+    if (empresa) params.set('empresa', empresa);
+    if (col !== 'fecha' || dir !== 'desc') {
+      params.set('col', col);
+      params.set('dir', dir);
+    }
+    COLUMNAS_GASTOS.forEach(([clave]) => {
+      if (filtros[clave]) params.set(`f_${clave}`, filtros[clave]);
+    });
+    return params;
+  };
+  const hrefCon = (cambios) => {
+    const params = paramsBase();
+    Object.entries(cambios || {}).forEach(([clave, valor]) => {
+      if (valor) params.set(clave, valor);
+      else params.delete(clave);
+    });
+    params.delete('page');
+    const texto = params.toString();
+    return `/administracion/gastos${texto ? `?${texto}` : ''}`;
+  };
+  const luzHref = (nombre) => {
+    const siguiente = luces.includes(nombre) ? luces.filter((item) => item !== nombre) : luces.concat([nombre]);
+    return hrefCon({ luz: siguiente.join(',') });
+  };
+  const empresaHref = (nombre) => hrefCon({ empresa: empresa === nombre ? '' : nombre });
+
   res.render('administracion-docs', {
     title: 'Gastos',
     seccion: 'gastos',
     titulo: 'Gastos',
-    ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}. Entran viáticos, recupero IVA y gastos. El neto real suma viáticos y gastos.`,
-    totalTodo: textoTotal(sumaNetoReal(todos)),
+    ayuda: `${total} ${total === 1 ? 'registro' : 'registros'}${q ? ` para «${q}»` : ''}. Entran las facturas de Sputnik, los comprobantes recibidos de ARCA y las facturas de compra de Colppy. El neto real suma las facturas de Sputnik.`,
+    totalTodo: textoTotal(sumaNetoReal(filtradas)),
     totalEtiqueta: 'Neto real',
     ruta: '/administracion/gastos',
     volver: '',
     columnasGastos: true,
     filas,
     q,
+    desde,
+    hasta,
+    luces,
+    luzHref,
+    empresa,
+    empresaHref,
+    filtros,
+    col,
+    dir,
+    columnasFiltro: COLUMNAS_GASTOS,
+    valores,
     total,
     pagina,
     paginas,
-    paginacion: paginar(pagina, paginas, q),
+    paginacion: paginar(pagina, paginas, q, extra),
     etiquetaTipo,
     etiquetaClase,
     etiquetaCategoria,

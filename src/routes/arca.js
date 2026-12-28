@@ -16,6 +16,7 @@ const {
   formatFechaAr,
   ayerLocal,
 } = require('../lib/arca');
+const { enlazarGastosArca } = require('../lib/enlaceArca');
 
 const router = express.Router();
 const POR_PAGINA = 40;
@@ -81,10 +82,26 @@ router.post('/administracion/arca/:empresa/:tipo/actualizar', requireSeccion('ad
   const q = String(req.body.q || '').trim().slice(0, 80);
   try {
     await listarComprobantes(empresa.id, tipo, desde, hasta, { forzar: true });
+    await enlazarGastosArca();
   } catch {
     // La pantalla de listado vuelve a consultar y muestra el error.
   }
   return terminarActualizacion(req, res, destinoLista(empresa.id, tipo, desde, hasta, q));
+}));
+
+router.get('/administracion/arca/enlace/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  const ComprobanteArca = require('../models/ComprobanteArca');
+  const id = String(req.params.id || '');
+  const doc = /^[a-f0-9]{24}$/i.test(id) ? await ComprobanteArca.findById(id).lean() : null;
+  if (!doc) return res.redirect('/administracion/arca/ec/recibidas');
+  const params = new URLSearchParams();
+  if (doc.fecha) {
+    params.set('desde', doc.fecha);
+    params.set('hasta', doc.fecha);
+  }
+  if (doc.comprobante) params.set('q', doc.comprobante);
+  params.set('ver', String(doc._id));
+  return res.redirect(`/administracion/arca/${doc.empresa}/${doc.tipo}?${params}`);
 }));
 
 router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion'), asyncRoute(async (req, res) => {
@@ -115,9 +132,12 @@ router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion
     }
   }
 
+  const ver = String(req.query.ver || '');
   const total = filas.length;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  const pagina = Math.min(paginas, Math.max(1, Number.parseInt(req.query.page, 10) || 1));
+  const indiceVer = ver ? filas.findIndex((fila) => fila.id === ver) : -1;
+  const paginaPedida = indiceVer >= 0 ? Math.floor(indiceVer / POR_PAGINA) + 1 : (Number.parseInt(req.query.page, 10) || 1);
+  const pagina = Math.min(paginas, Math.max(1, paginaPedida));
   const visibles = filas.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
   const suma = filas.reduce((acc, fila) => acc + (Number(fila.total) || 0), 0);
   const tituloTipo = tipo === 'emitidas' ? 'Facturas emitidas' : 'Facturas recibidas';
@@ -133,6 +153,7 @@ router.get('/administracion/arca/:empresa/:tipo', requireSeccion('administracion
     ayer: formatFechaAr(ayerLocal()),
     anios: aniosConsulta(),
     q,
+    ver,
     error,
     aviso,
     filas: visibles,

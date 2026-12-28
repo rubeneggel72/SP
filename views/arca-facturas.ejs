@@ -55,7 +55,7 @@
           <tr><td colspan="6">No hay comprobantes en ese período.</td></tr>
         <% } %>
         <% filas.forEach((fila) => { %>
-          <tr>
+          <tr class="<%= typeof ver !== 'undefined' && ver && fila.id === ver ? 'corte-marcado' : '' %>">
             <td><%= fila.fecha %></td>
             <td><%= fila.tipo %></td>
             <td><%= fila.comprobante %></td>

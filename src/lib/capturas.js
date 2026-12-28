@@ -15,6 +15,7 @@ const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
 const { formatDia, formatPrecio } = require('./format');
 const { sumarUso } = require('./usoGrok');
+const { enlazarGastosArca } = require('./enlaceArca');
 
 const RAIZ = path.resolve(__dirname, '../../data/documentos');
 const ANCHO = 1240;
@@ -167,7 +168,7 @@ function puedeVerCaptura(user, doc) {
   if (!user || !doc) return false;
   if (user.nivel === 'administrador') return true;
   const nav = require('./navVisibilidad').navDe(user);
-  if (nav.administracion && (doc.clase === 'gastos' || doc.clase === 'viaticos' || doc.clase === 'recuperoiva' || doc.clase === 'reciboadelanto')) return true;
+  if (nav.administracion && doc.tipo === 'factura') return true;
   if (!user.id) return false;
   const id = String(user.id);
   return String(doc.usuarioId || '') === id || String(doc.subidoPorId || '') === id;
@@ -344,8 +345,34 @@ async function guardarImagen(tipo, buffer) {
 
 function cuitDe(valor) {
   const digitos = String(valor || '').replace(/\D/g, '');
-  if (digitos.length !== 11) return '';
-  return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
+  if (digitos.length === 11) return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
+  if (digitos.length >= 7 && digitos.length <= 8) return digitos;
+  return '';
+}
+
+function fechaFacturaDe(valor) {
+  const texto = String(valor || '').trim();
+  const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const ar = texto.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!ar) return '';
+  const dia = Number(ar[1]);
+  const mes = Number(ar[2]);
+  let anio = Number(ar[3]);
+  if (anio < 100) anio += 2000;
+  if (dia < 1 || dia > 31 || mes < 1 || mes > 12 || anio < 2000) return '';
+  return `${String(dia).padStart(2, '0')}/${String(mes).padStart(2, '0')}/${anio}`;
+}
+
+function textoCorto(valor, max) {
+  return String(valor || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function alicuotaDe(valor) {
+  if (valor == null || valor === '') return null;
+  const n = Number(String(valor).replace('%', '').replace(',', '.').trim());
+  if (!Number.isFinite(n) || n < 0 || n > 100) return null;
+  return Math.round(n * 100) / 100;
 }
 
 const CUIT_EMPRESA = '20227156547';
@@ -660,8 +687,15 @@ function promptLectura(tipo) {
   }
   return [
     'Leé esta factura o tique argentino.',
-    'Respondé solo un JSON con las claves razonSocial, cuit, numero, tipoFactura, ordenCompra, items, precio, netoSinIva, iva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'Respondé solo un JSON con las claves fechaFactura, tipoComprobante, razonSocial, cuit, numero, tipoFactura, condicionIva, ordenCompra, items, precio, netoSinIva, alicuotaIva, iva, jurisdiccionIibb, percepcionIibb, percepcionIva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'fechaFactura es la fecha de la factura, día/mes/año, como 26/12/2026. Si no se lee, vacío.',
+    'tipoComprobante es el tipo impreso, como Factura A, Nota de Crédito B o Tique Factura A. Si no se lee, vacío.',
     'tipoFactura es la letra grande del comprobante: A, B, C, E, M o T. En facturas y tiques argentinos esa letra está siempre en grande, arriba. Devolvé solo la letra. Si no se lee, vacío.',
+    'condicionIva es la condición frente al IVA del emisor, como Responsable Inscripto, Monotributo, Exento o Consumidor Final. Si no figura, vacío.',
+    'alicuotaIva es el porcentaje de IVA, número como 21 o 10.5. Si hay varias alícuotas, devolvé la principal. Si no figura, null.',
+    'jurisdiccionIibb es la jurisdicción de ingresos brutos si figura, como 901 o Buenos Aires. Si no figura, vacío.',
+    'percepcionIibb es solo la percepción de ingresos brutos. Número con punto decimal. Si no figura, null.',
+    'percepcionIva es solo la percepción de IVA. Número con punto decimal. Si no figura, null.',
     'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso. No uses Eggel & Coria Ingeniería ni EC-INGENIERIA: esa es nuestra empresa y suele figurar como cliente.',
     'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente. No uses el CUIT ni el CUIL 20-22715654-7 de Eggel & Coria o EC-INGENIERIA.',
     'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
@@ -691,6 +725,13 @@ function lecturaErrorVacia(mensaje) {
     cuit: '',
     numero: '',
     tipoFactura: '',
+    tipoComprobante: '',
+    fechaFactura: '',
+    condicionIva: '',
+    alicuotaIva: null,
+    jurisdiccionIibb: '',
+    percepcionIibb: null,
+    percepcionIva: null,
     ordenCompra: '',
     ordenEntrega: '',
     items: [],
@@ -711,7 +752,7 @@ async function leerFactura(buffer, tipo) {
   const pedido = {
     model: modelo,
     reasoning: { effort: /^grok-4\.3(?:-|$)/i.test(modelo) ? 'none' : 'low' },
-    max_output_tokens: 1000,
+    max_output_tokens: 1400,
     input: [{
       role: 'user',
       content: [
@@ -760,6 +801,13 @@ async function leerFactura(buffer, tipo) {
       cuit: cuitDe(leido.cuit),
       numero: String(leido.numero || leido.numeroFactura || leido.numeroCheque || leido.numeroRemito || '').replace(/\s+/g, ' ').trim().slice(0, 40),
       tipoFactura: clase === 'factura' ? tipoFacturaDe(leido.tipoFactura || leido.tipo_factura || leido.letra) : '',
+      tipoComprobante: clase === 'factura' ? textoCorto(leido.tipoComprobante || leido.tipo_comprobante, 40) : '',
+      fechaFactura: clase === 'factura' ? fechaFacturaDe(leido.fechaFactura || leido.fecha || leido.fecha_factura) : '',
+      condicionIva: clase === 'factura' ? textoCorto(leido.condicionIva || leido.condicion_iva, 60) : '',
+      alicuotaIva: clase === 'factura' ? alicuotaDe(leido.alicuotaIva != null ? leido.alicuotaIva : (leido.alicuota != null ? leido.alicuota : leido.porcentajeIva)) : null,
+      jurisdiccionIibb: clase === 'factura' ? textoCorto(leido.jurisdiccionIibb || leido.jurisdiccion, 40) : '',
+      percepcionIibb: clase === 'factura' ? precioDe(leido.percepcionIibb != null ? leido.percepcionIibb : leido.percIibb) : null,
+      percepcionIva: clase === 'factura' ? precioDe(leido.percepcionIva != null ? leido.percepcionIva : leido.percIva) : null,
       ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
       ordenEntrega: clase === 'remito' ? ordenVentaLeida(leido) : '',
       items: clase === 'cheque' ? [] : itemsDe(leido.items),
@@ -798,6 +846,10 @@ function textoBusqueda(doc) {
     doc.cuit,
     doc.numero,
     doc.tipoFactura,
+    doc.tipoComprobante,
+    doc.fechaFactura,
+    doc.condicionIva,
+    doc.jurisdiccionIibb,
     doc.patente,
     doc.ordenCompra,
     doc.ordenEntrega,
@@ -808,7 +860,7 @@ function textoBusqueda(doc) {
 }
 
 function lecturaVacia() {
-  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', tipoFactura: '', ordenCompra: '', ordenEntrega: '', items: [], precio: null, neto: null, iva: null, otrosImpuestos: null, moneda: '' };
+  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', tipoFactura: '', tipoComprobante: '', fechaFactura: '', condicionIva: '', alicuotaIva: null, jurisdiccionIibb: '', percepcionIibb: null, percepcionIva: null, ordenCompra: '', ordenEntrega: '', items: [], precio: null, neto: null, iva: null, otrosImpuestos: null, moneda: '' };
 }
 
 function juntarLecturas(lecturas) {
@@ -824,6 +876,13 @@ function juntarLecturas(lecturas) {
       if (!salida.cuit && leida.cuit) salida.cuit = leida.cuit;
       if (!salida.numero && leida.numero) salida.numero = leida.numero;
       if (!salida.tipoFactura && leida.tipoFactura) salida.tipoFactura = leida.tipoFactura;
+      if (!salida.tipoComprobante && leida.tipoComprobante) salida.tipoComprobante = leida.tipoComprobante;
+      if (!salida.fechaFactura && leida.fechaFactura) salida.fechaFactura = leida.fechaFactura;
+      if (!salida.condicionIva && leida.condicionIva) salida.condicionIva = leida.condicionIva;
+      if (salida.alicuotaIva == null && leida.alicuotaIva != null) salida.alicuotaIva = leida.alicuotaIva;
+      if (!salida.jurisdiccionIibb && leida.jurisdiccionIibb) salida.jurisdiccionIibb = leida.jurisdiccionIibb;
+      if (leida.percepcionIibb != null) salida.percepcionIibb = leida.percepcionIibb;
+      if (leida.percepcionIva != null) salida.percepcionIva = leida.percepcionIva;
       if (!salida.ordenCompra && leida.ordenCompra) salida.ordenCompra = leida.ordenCompra;
       if (!salida.ordenEntrega && leida.ordenEntrega) salida.ordenEntrega = leida.ordenEntrega;
       if (leida.precio != null) salida.precio = leida.precio;
@@ -999,6 +1058,7 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
   doc.imagen = imagen.buffer;
   const creado = await Captura.create(doc);
   if (creado.tipo === 'remito') await cargarRemitoDetectado(creado);
+  if (creado.tipo === 'factura') await enlazarGastosArca();
   return creado;
 }
 
@@ -1035,6 +1095,13 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
     cuit: lectura.cuit || '',
     numero: lectura.numero || '',
     tipoFactura: lectura.tipoFactura || '',
+    tipoComprobante: lectura.tipoComprobante || '',
+    fechaFactura: lectura.fechaFactura || '',
+    condicionIva: lectura.condicionIva || '',
+    alicuotaIva: lectura.alicuotaIva == null ? null : lectura.alicuotaIva,
+    jurisdiccionIibb: lectura.jurisdiccionIibb || '',
+    percepcionIibb: lectura.percepcionIibb == null ? null : lectura.percepcionIibb,
+    percepcionIva: lectura.percepcionIva == null ? null : lectura.percepcionIva,
     ordenCompra: lectura.ordenCompra || '',
     items: lectura.items || [],
     precio: monto,
@@ -1115,12 +1182,20 @@ async function guardarDatos(id, body, usuario) {
     if (!crudo || crudo === '—') doc.cuit = '';
     else {
       const cuit = cuitDe(crudo);
-      if (!cuit) return { ok: false, error: 'El CUIT tiene que tener 11 números.' };
+      if (!cuit) return { ok: false, error: 'El CUIT tiene que tener 11 números, o el DNI 7 u 8.' };
       doc.cuit = cuit;
     }
   }
   if (datos.numero != null) doc.numero = textoCampo(datos.numero, 40);
   if (datos.tipoFactura != null) doc.tipoFactura = tipoFacturaDe(datos.tipoFactura);
+  if (datos.tipoComprobante != null) doc.tipoComprobante = textoCampo(datos.tipoComprobante, 40);
+  if (datos.fechaFactura != null) {
+    const fecha = String(datos.fechaFactura || '').trim();
+    if (fecha && fecha !== '—' && !fechaFacturaDe(fecha)) return { ok: false, error: 'La fecha de la factura no es válida.' };
+    doc.fechaFactura = fechaFacturaDe(fecha);
+  }
+  if (datos.condicionIva != null) doc.condicionIva = textoCampo(datos.condicionIva, 60);
+  if (datos.jurisdiccionIibb != null) doc.jurisdiccionIibb = textoCampo(datos.jurisdiccionIibb, 40);
   if (datos.cliente != null) doc.cliente = textoCampo(datos.cliente, 160);
   if (datos.ordenCompra != null) doc.ordenCompra = textoCampo(datos.ordenCompra, 40);
   if (datos.ordenEntrega != null) doc.ordenEntrega = textoCampo(datos.ordenEntrega, 40);
@@ -1129,10 +1204,22 @@ async function guardarDatos(id, body, usuario) {
     const iva = importeCampo(datos.iva);
     const otros = importeCampo(datos.otrosImpuestos);
     const total = importeCampo(datos.precio);
-    if (!neto.ok || !iva.ok || !otros.ok || !total.ok) return { ok: false, error: 'Hay un importe que no es válido.' };
+    const percIibb = importeCampo(datos.percepcionIibb);
+    const percIva = importeCampo(datos.percepcionIva);
+    if (!neto.ok || !iva.ok || !otros.ok || !total.ok || !percIibb.ok || !percIva.ok) return { ok: false, error: 'Hay un importe que no es válido.' };
+    if (datos.alicuotaIva != null) {
+      const alicuota = String(datos.alicuotaIva || '').trim();
+      if (alicuota && alicuota !== '—' && alicuotaDe(alicuota) == null) return { ok: false, error: 'El porcentaje de IVA no es válido.' };
+      doc.alicuotaIva = alicuotaDe(alicuota);
+    }
     doc.neto = neto.valor;
     doc.iva = iva.valor;
+    if (datos.percepcionIibb != null) doc.percepcionIibb = percIibb.valor;
+    if (datos.percepcionIva != null) doc.percepcionIva = percIva.valor;
     doc.otrosImpuestos = otros.valor;
+    if (datos.percepcionIibb != null || datos.percepcionIva != null) {
+      doc.otrosImpuestos = Math.round(((doc.percepcionIibb || 0) + (doc.percepcionIva || 0)) * 100) / 100;
+    }
     doc.precio = total.valor;
     if (doc.neto != null && doc.iva != null && doc.otrosImpuestos != null) {
       doc.precio = Math.round((doc.neto + doc.iva + doc.otrosImpuestos) * 100) / 100;
@@ -1173,6 +1260,7 @@ async function guardarDatos(id, body, usuario) {
   doc.texto = textoBusqueda(doc);
   await doc.save();
   if (doc.tipo === 'factura' && doc.clase === 'proveedores' && claseAntes !== 'proveedores') await cargarOrdenDetectada(doc, usuario);
+  if (doc.tipo === 'factura') await enlazarGastosArca();
   return { ok: true };
 }
 

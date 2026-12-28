@@ -223,7 +223,8 @@
   <% } %>
   <div class="tabla-wrap compra-lineas">
     <% const verDespachado = Boolean(verPrecios || despachar); %>
-    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : (verDespachado ? 1 : 0)); %>
+    <% const puedeQuitar = Boolean(orden.puedeAgregar && !orden.consulta); %>
+    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : (verDespachado ? 1 : 0)) + (puedeQuitar ? 1 : 0); %>
     <% const colsOcultas = colsLinea - 6; %>
     <table class="datos lineas-venta<%= despachar ? ' con-despacho' : '' %><%= orden.requiereIva ? ' mostrar-iva' : '' %>" data-cols="<%= colsLinea %>" data-cols-ocultas="<%= colsOcultas %>">
       <colgroup>
@@ -265,6 +266,9 @@
         <col style="width:4%">
         <col style="width:4%">
         <col style="width:8%">
+        <% if (puedeQuitar) { %>
+        <col style="width:3%">
+        <% } %>
         <% if (verDespachado) { %>
         <col style="width:6%">
         <% } %>
@@ -310,6 +314,9 @@
           <th class="marca-venta" title="Stock">STK</th>
           <th class="marca-venta" title="Reventa">RV</th>
           <th class="col-forzar"></th>
+          <% if (puedeQuitar) { %>
+          <th class="col-quitar" aria-label="Quitar"></th>
+          <% } %>
           <% if (verDespachado) { %>
           <th class="num" title="Cantidad ya despachada">Despachado</th>
           <% } %>
@@ -333,6 +340,9 @@
                 <input type="hidden" name="unoPorc" value="">
                 <input type="hidden" name="ivaLinea" value="">
                 <input class="linea-nota" type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>>
+                <% if (puedeQuitar) { %>
+                  <button type="button" class="quitar quitar-linea" data-linea="<%= linea.id %>" title="Quitar" aria-label="Quitar">×</button>
+                <% } %>
               </td>
             </tr>
           <% } else { %>
@@ -442,6 +452,11 @@
                   <button type="button" class="boton forzar-compra">Forzar compra</button>
                 <% } %>
               </td>
+              <% if (puedeQuitar) { %>
+              <td class="col-quitar">
+                <button type="button" class="quitar quitar-linea" data-linea="<%= linea.id %>" title="Quitar producto" aria-label="Quitar producto">×</button>
+              </td>
+              <% } %>
               <% if (verDespachado) { %>
               <td class="num"><%= formatCantidad(linea.despachado || 0) %></td>
               <% } %>
@@ -577,6 +592,7 @@
             <td></td>
             <td></td>
             <td></td>
+            <% if (puedeQuitar) { %><td></td><% } %>
           </tr>
           <tr class="fila-detalle" hidden>
             <td colspan="<%= colsOcultas %>" data-colspan-linea>
@@ -1436,5 +1452,21 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
 <script src="/js/empresa.js?v=1"></script>
 <script src="/js/actividad.js?v=9"></script>
 <% if (!orden.consulta) { %><script src="/js/adjuntos.js?v=8"></script><% } %>
+<% if (orden.puedeAgregar && !orden.consulta) { %>
+<script>
+(() => {
+  document.querySelectorAll('.quitar-linea').forEach((boton) => {
+    boton.addEventListener('click', () => {
+      if (!confirm('¿Sacar este producto de la cotización?')) return;
+      const form = document.createElement('form');
+      form.method = 'post';
+      form.action = '/ventas/<%= orden.id %>/linea/' + boton.dataset.linea + '/quitar';
+      document.body.appendChild(form);
+      form.submit();
+    });
+  });
+})();
+</script>
+<% } %>
 <% if (orden.esCotizacion) { %><script src="/js/condiciones-venta.js?v=2"></script><% } %>
 <%- include('partials/footer') %>

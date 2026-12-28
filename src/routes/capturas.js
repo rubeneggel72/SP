@@ -8,6 +8,7 @@ const Captura = require('../models/Captura');
 const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, guardarDatos, precioDe, importesFactura, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles, completarPatente, COLUMNAS_DOCUMENTO, leerFiltrosDocumento, filtrarDocumentos, valoresFiltroDocumento, compararDocumentos } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
+const { urlsArcaDe } = require('../lib/enlaceArca');
 
 const router = express.Router();
 const PAGE = 20;
@@ -182,7 +183,9 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
   const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
     : [];
+  const arcaUrl = doc.arcaId ? ((await urlsArcaDe([doc.arcaId])).get(String(doc.arcaId)) || '') : '';
   return res.render('captura', {
+    arcaUrl,
     title: etiquetaCategoria(doc.tipo, doc.clase),
     seccion: 'capturas',
     doc,
