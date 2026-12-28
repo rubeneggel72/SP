@@ -4,13 +4,14 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, coincideBusqueda } = require('../lib/texto');
-const { formatDia, formatCantidad } = require('../lib/format');
+const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
 const OrdenVenta = require('../models/OrdenVenta');
 const ProductoGenerico = require('../models/ProductoGenerico');
 const ProductoStock = require('../models/ProductoStock');
 const DespieceGenerico = require('../models/DespieceGenerico');
 const OrdenManufactura = require('../models/OrdenManufactura');
 const { asegurarGenericosIniciales } = require('./admin');
+const { asegurarStock } = require('../lib/stock');
 const { crearOrdenFabricacion } = require('../lib/manufactura');
 const { filasEntrega, conExistencia, entregarExpedicion, devolverExpedicion, anotarExpediciones } = require('../lib/expedicion');
 const Expedicion = require('../models/Expedicion');
@@ -351,6 +352,127 @@ async function guardarDespiece(item, body, usuario) {
     throw err;
   }
 }
+
+function volverGenerico(valor) {
+  const volver = String(valor || '');
+  if (/^\/ingenieria\/productos-genericos\/\d+\/\d+$/.test(volver)) return volver;
+  return '/ingenieria/productos-genericos';
+}
+
+function compararEleccion(dir) {
+  return (a, b) => {
+    const va = fold(a);
+    const vb = fold(b);
+    if (!va && !vb) return 0;
+    if (!va) return 1;
+    if (!vb) return -1;
+    const cmp = va.localeCompare(vb, 'es', { sensitivity: 'base', numeric: true });
+    return dir === 'desc' ? -cmp : cmp;
+  };
+}
+
+function urlEleccionGenerico(cambios, actual) {
+  const params = new URLSearchParams();
+  const q = Object.prototype.hasOwnProperty.call(cambios, 'q') ? cambios.q : actual.q;
+  const col = cambios.col || actual.col;
+  const dir = cambios.dir || actual.dir;
+  const page = cambios.page || '';
+  if (actual.volver) params.set('volver', actual.volver);
+  if (q) params.set('q', q);
+  if (!(col === 'codigo' && dir === 'asc')) {
+    params.set('col', col);
+    params.set('dir', dir);
+  }
+  if (page && page !== 1) params.set('page', String(page));
+  const consulta = params.toString();
+  return consulta ? `/ingenieria/productos-genericos/elegir-productos?${consulta}` : '/ingenieria/productos-genericos/elegir-productos';
+}
+
+router.get('/ingenieria/productos-genericos/elegir-productos', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
+  const volver = volverGenerico(req.query.volver);
+  const q = String(req.query.q || '');
+  const columnas = {
+    codigo: (fila) => fila.codigo,
+    nombre: (fila) => fila.nombre,
+    categoria: (fila) => fila.categoria,
+    unidad: (fila) => fila.unidad,
+    precio: (fila) => fila.precio,
+  };
+  const col = Object.prototype.hasOwnProperty.call(columnas, req.query.col) ? req.query.col : 'codigo';
+  const dir = req.query.dir === 'desc' ? 'desc' : 'asc';
+  let aviso = '';
+  let productos = [];
+  try {
+    await asegurarStock();
+    productos = await ProductoStock.find({ activo: { $ne: false } }).lean();
+  } catch (err) {
+    aviso = 'No se pudieron leer los productos.';
+  }
+  const terminos = terminosBusqueda(q);
+  const lista = productos.filter((producto) => {
+    if (!terminos.length) return true;
+    return coincideBusqueda(producto.texto || `${producto.codigo} ${producto.nombre}`, terminos);
+  });
+  lista.sort((a, b) => {
+    if (col === 'precio') {
+      const cmp = (Number(a.precio) || 0) - (Number(b.precio) || 0);
+      return dir === 'desc' ? -cmp : cmp;
+    }
+    return compararEleccion(dir)(columnas[col](a), columnas[col](b));
+  });
+  const paginas = Math.max(1, Math.ceil(lista.length / 40));
+  const pagina = Math.min(pageNum(req.query.page), paginas);
+  const paginaLista = lista.slice((pagina - 1) * 40, pagina * 40);
+  const actual = { q, col, dir, volver };
+  const extra = { volver };
+  if (!(col === 'codigo' && dir === 'asc')) {
+    extra.col = col;
+    extra.dir = dir;
+  }
+  return res.render('elegir-lista', {
+    title: 'Productos',
+    seccion: 'ingenieria',
+    accion: '/ingenieria/productos-genericos/elegir-productos',
+    placeholder: 'código o nombre',
+    volver,
+    q,
+    col,
+    dir,
+    colDefecto: 'codigo',
+    columnas: [
+      { clave: 'codigo', etiqueta: 'Código' },
+      { clave: 'nombre', etiqueta: 'Nombre' },
+      { clave: 'categoria', etiqueta: 'Categoría' },
+      { clave: 'unidad', etiqueta: 'Unidad' },
+      { clave: 'precio', etiqueta: 'Precio', num: true },
+    ],
+    filas: paginaLista.map((producto) => {
+      const nombre = producto.nombre || '';
+      const flags = [
+        `elegirProducto=${producto.odooId}`,
+        `productoNombre=${encodeURIComponent(nombre)}`,
+        `stk=${producto.stk === false ? '0' : '1'}`,
+        `rv=${producto.rv === false ? '0' : '1'}`,
+        `fap=${producto.fap === false ? '0' : '1'}`,
+      ].join('&');
+      return {
+        codigo: producto.codigo || '—',
+        nombre: producto.nombre || '—',
+        categoria: producto.categoria || '—',
+        unidad: producto.unidad || '—',
+        precio: producto.precio == null ? '—' : formatPrecio(producto.precio),
+        href: `${volver}?${flags}`,
+      };
+    }),
+    total: lista.length,
+    pagina,
+    paginas,
+    paginacion: paginar(pagina, paginas, q, extra),
+    hrefColumna: (clave) => urlEleccionGenerico({ col: clave, dir: col === clave && dir === 'asc' ? 'desc' : 'asc' }, actual),
+    hrefLimpiar: urlEleccionGenerico({ q: '' }, actual),
+    aviso,
+  });
+}));
 
 router.get('/ingenieria/productos-genericos/:ventaId/:lineaId', requireSeccion('ingenieria'), asyncRoute(async (req, res) => {
   const ventaId = Number(req.params.ventaId);

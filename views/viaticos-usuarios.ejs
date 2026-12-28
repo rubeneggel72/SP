@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= titulo %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'usuario' : 'usuarios' %><% if (q) { %> para «<%= q %>»<% } %>.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'usuario' : 'usuarios' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (typeof ayudaSaldo !== 'undefined' && ayudaSaldo) { %> <%= ayudaSaldo %><% } %></p>
   </div>
 </div>
 <section class="panel tabla-panel">

@@ -56,7 +56,7 @@ function enlazarSugerencias(input) {
     if (idInput) idInput.value = '';
     const q = input.value.trim();
     window.clearTimeout(timer);
-    if (q.length < 2) {
+    if (!q) {
       cerrar();
       return;
     }
@@ -79,10 +79,14 @@ function enlazarSugerencias(input) {
       event.preventDefault();
       activo = Math.min(items.length - 1, activo + 1);
       Array.from(lista.children).forEach((nodo, i) => nodo.classList.toggle('activa', i === activo));
+      const nodo = lista.children[activo];
+      if (nodo && nodo.scrollIntoView) nodo.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       activo = Math.max(0, activo - 1);
       Array.from(lista.children).forEach((nodo, i) => nodo.classList.toggle('activa', i === activo));
+      const nodo = lista.children[activo];
+      if (nodo && nodo.scrollIntoView) nodo.scrollIntoView({ block: 'nearest' });
     } else if (event.key === 'Enter' && items[activo]) {
       event.preventDefault();
       elegir(items[activo]);

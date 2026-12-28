@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const sharp = require('sharp');
 const Captura = require('../models/Captura');
+const User = require('../models/User');
 const OrdenCompra = require('../models/OrdenCompra');
 const Expedicion = require('../models/Expedicion');
 const OrdenEntrega = require('../models/OrdenEntrega');
@@ -12,6 +13,7 @@ const { subirFactura, olvidarCompras } = require('./compras');
 const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
+const { formatDia, formatPrecio } = require('./format');
 const { sumarUso } = require('./usoGrok');
 
 const RAIZ = path.resolve(__dirname, '../../data/documentos');
@@ -70,6 +72,95 @@ function etiquetaCategoria(tipo, clase) {
   if (clase === 'comun') claseTxt = 'Común';
   if (claseTxt && tipoTxt && tipoTxt !== 'Documento') return `${tipoTxt} - ${claseTxt}`;
   return claseTxt || tipoTxt;
+}
+
+const COLUMNAS_DOCUMENTO = ['fecha', 'tipo', 'tipoFactura', 'razonSocial', 'cuit', 'numero', 'total', 'usuario'];
+
+function textoOGuion(valor) {
+  const texto = String(valor || '').trim();
+  return texto || '—';
+}
+
+function valorColumnaDocumento(doc, col) {
+  if (col === 'fecha') return doc && doc.createdAt ? formatDia(doc.createdAt) || '—' : '—';
+  if (col === 'tipo') return etiquetaCategoria(doc && doc.tipo, doc && doc.clase) || '—';
+  if (col === 'tipoFactura') return doc && doc.tipo === 'factura' && doc.tipoFactura ? String(doc.tipoFactura).toUpperCase() : '—';
+  if (col === 'razonSocial') return textoOGuion(doc && doc.razonSocial);
+  if (col === 'cuit') return textoOGuion(doc && doc.cuit);
+  if (col === 'numero') return textoOGuion(doc && doc.numero);
+  if (col === 'total') {
+    if (!doc || doc.precio == null) return '—';
+    return formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '');
+  }
+  if (col === 'usuario') return textoOGuion(doc && doc.usuario);
+  return '—';
+}
+
+function leerFiltrosDocumento(query) {
+  const filtros = {};
+  COLUMNAS_DOCUMENTO.forEach((col) => {
+    const valor = String((query && query[`f_${col}`]) || '').trim().slice(0, 400);
+    if (valor) filtros[col] = valor;
+  });
+  return filtros;
+}
+
+function filtrarDocumentos(filas, filtros) {
+  return (filas || []).filter((fila) => COLUMNAS_DOCUMENTO.every((col) => {
+    if (!filtros[col]) return true;
+    return fold(valorColumnaDocumento(fila, col)) === fold(filtros[col]);
+  }));
+}
+
+function valoresFiltroDocumento(filas, filtros) {
+  const valores = {};
+  COLUMNAS_DOCUMENTO.forEach((col) => {
+    const otros = { ...filtros };
+    delete otros[col];
+    const base = filtrarDocumentos(filas, otros);
+    const vistos = new Map();
+    base.forEach((fila) => {
+      const texto = valorColumnaDocumento(fila, col);
+      const clave = fold(texto);
+      if (!vistos.has(clave)) vistos.set(clave, texto);
+    });
+    if (filtros[col] && !vistos.has(fold(filtros[col]))) vistos.set(fold(filtros[col]), filtros[col]);
+    valores[col] = [...vistos.values()].sort((a, b) => {
+      if (col === 'fecha') {
+        const partes = (texto) => String(texto).split('/').reverse().join('');
+        const cmp = partes(a).localeCompare(partes(b));
+        if (cmp) return cmp;
+      }
+      if (col === 'total') {
+        const numero = (texto) => Number(String(texto).replace(/[^\d,-]/g, '').replace(/\./g, '').replace(',', '.'));
+        const na = numero(a);
+        const nb = numero(b);
+        if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+      }
+      return String(a).localeCompare(String(b), 'es', { sensitivity: 'base', numeric: true });
+    });
+  });
+  return valores;
+}
+
+function compararDocumentos(col, dir) {
+  const signo = dir === 'asc' ? 1 : -1;
+  return (a, b) => {
+    if (col === 'fecha') {
+      const va = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const vb = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      return (va - vb) * signo;
+    }
+    if (col === 'total') {
+      const va = a.precio == null ? null : Number(a.precio);
+      const vb = b.precio == null ? null : Number(b.precio);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      return (va - vb) * signo;
+    }
+    return valorColumnaDocumento(a, col).localeCompare(valorColumnaDocumento(b, col), 'es', { sensitivity: 'base', numeric: true }) * signo;
+  };
 }
 
 function puedeVerCaptura(user, doc) {
@@ -354,7 +445,39 @@ function subconjuntosImportes(lista) {
   return salida;
 }
 
+function netoDe(leido) {
+  return precioDe(leido && (
+    leido.netoSinIva != null ? leido.netoSinIva
+      : (leido.totalNetoSinIva != null ? leido.totalNetoSinIva : leido.neto)
+  ));
+}
+
+function importesFactura(doc) {
+  const iva = doc && doc.iva == null ? null : precioDe(doc && doc.iva);
+  let otrosImpuestos = doc && doc.otrosImpuestos == null ? null : precioDe(doc && doc.otrosImpuestos);
+  let neto = doc && doc.neto == null ? null : precioDe(doc && doc.neto);
+  let total = doc && doc.precio == null ? null : precioDe(doc && doc.precio);
+  if (neto == null && total != null && iva != null && otrosImpuestos != null) {
+    const calculado = Math.round((total - iva - otrosImpuestos) * 100) / 100;
+    if (calculado >= 0) neto = calculado;
+  }
+  if (neto != null && iva != null && total != null) {
+    const resto = Math.round((total - neto - iva) * 100) / 100;
+    if (resto >= 0) otrosImpuestos = resto;
+  } else if (neto != null && iva != null && otrosImpuestos != null) {
+    total = Math.round((neto + iva + otrosImpuestos) * 100) / 100;
+  }
+  return { neto, iva, otrosImpuestos, total };
+}
+
 function otrosImpuestosDe(leido) {
+  const precio = precioDe(leido && (leido.precio != null ? leido.precio : leido.importe));
+  const iva = precioDe(leido && leido.iva);
+  const neto = netoDe(leido);
+  if (precio != null && iva != null && neto != null) {
+    const resto = Math.round((precio - iva - neto) * 100) / 100;
+    if (resto >= 0 && resto <= precio) return resto;
+  }
   const unicos = unicosImportes([
     precioDe(leido && (leido.impuestosInternos != null ? leido.impuestosInternos : leido.impuestos_internos)),
     precioDe(leido && (leido.otrosImpuestos != null ? leido.otrosImpuestos : leido.otros_impuestos)),
@@ -537,13 +660,16 @@ function promptLectura(tipo) {
   }
   return [
     'Leé esta factura o tique argentino.',
-    'Respondé solo un JSON con las claves razonSocial, cuit, numero, ordenCompra, items, precio, iva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'Respondé solo un JSON con las claves razonSocial, cuit, numero, tipoFactura, ordenCompra, items, precio, netoSinIva, iva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'tipoFactura es la letra grande del comprobante: A, B, C, E, M o T. En facturas y tiques argentinos esa letra está siempre en grande, arriba. Devolvé solo la letra. Si no se lee, vacío.',
     'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso. No uses Eggel & Coria Ingeniería ni EC-INGENIERIA: esa es nuestra empresa y suele figurar como cliente.',
     'cuit es el CUIT del emisor, con guiones. No uses el CUIT del cliente. No uses el CUIT ni el CUIL 20-22715654-7 de Eggel & Coria o EC-INGENIERIA.',
     'numero es el comprobante completo, con punto de venta y ceros, como 00004-00152202.',
     'ordenCompra es el número de orden de compra del cliente si está impreso, como P01234, OC 1401 u Orden de Compra: 1401. Si solo figura el número, devolvé ese número. Si no está, vacío. No uses el número de la factura ni el del remito.',
     'items es una lista de hasta 8 renglones de productos, cada uno con descripcion, cantidad y precio unitario. No pongas subtotales, IVA ni impuestos como renglones. Si no se leen, una lista vacía.',
     'precio es el TOTAL a pagar, número con punto decimal y sin separador de miles.',
+    'netoSinIva es el TOTAL NETO SIN IVA o el neto gravado, sin IVA y sin conceptos no gravados. Si no figura, null.',
+    'La suma de netoSinIva, iva y los otros impuestos o conceptos no gravados tiene que dar el precio total. Si no da, hay un importe duplicado: no sumes otra vez un total que ya incluye sus renglones.',
     'iva es el importe de IVA del comprobante, número con punto decimal y sin separador de miles. Si hay varios IVA, sumalos. Si figura ALICUOTA con un importe, ese importe es el IVA. Si el pie dice IVA contenido, usá ese importe. Si no figura, null.',
     'impuestosInternos es el renglón impuestos internos o impuesto interno a nivel item. Número con punto decimal y sin separador de miles. Si no figura, null.',
     'otrosImpuestos es solo el renglón otros impuestos. No pongas ahí el IVA, los impuestos internos, el pie ni el importe total de otros tributos. Si no figura, null.',
@@ -564,10 +690,12 @@ function lecturaErrorVacia(mensaje) {
     cliente: '',
     cuit: '',
     numero: '',
+    tipoFactura: '',
     ordenCompra: '',
     ordenEntrega: '',
     items: [],
     precio: null,
+    neto: null,
     iva: null,
     otrosImpuestos: null,
     moneda: '',
@@ -624,21 +752,32 @@ async function leerFactura(buffer, tipo) {
       return lecturaErrorVacia(String(detalle || `No se pudo leer el documento (${res.status}).`).replace(/\s+/g, ' ').trim().slice(0, 240));
     }
     const leido = jsonDe(textoRespuesta(data)) || {};
-    return corregirLecturaEmpresa({
+    const leida = corregirLecturaEmpresa({
       lectura: 'leida',
       lecturaError: '',
       razonSocial: String(leido.razonSocial || leido.razon_social || leido.banco || '').replace(/\s+/g, ' ').trim().slice(0, 160),
       cliente: clase === 'remito' ? String(leido.cliente || leido.destinatario || '').replace(/\s+/g, ' ').trim().slice(0, 160) : '',
       cuit: cuitDe(leido.cuit),
       numero: String(leido.numero || leido.numeroFactura || leido.numeroCheque || leido.numeroRemito || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+      tipoFactura: clase === 'factura' ? tipoFacturaDe(leido.tipoFactura || leido.tipo_factura || leido.letra) : '',
       ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
       ordenEntrega: clase === 'remito' ? ordenVentaLeida(leido) : '',
       items: clase === 'cheque' ? [] : itemsDe(leido.items),
       precio: precioDe(leido.precio != null ? leido.precio : leido.importe),
+      neto: clase === 'factura' ? netoDe(leido) : null,
       iva: clase === 'factura' ? precioDe(leido.iva) : null,
       otrosImpuestos: clase === 'factura' ? otrosImpuestosDe(leido) : null,
       moneda: String(leido.moneda || '').replace(/\s+/g, '').trim().slice(0, 8).toUpperCase(),
     }, clase);
+    if (clase !== 'factura') return leida;
+    const importes = importesFactura(leida);
+    return {
+      ...leida,
+      neto: importes.neto,
+      iva: importes.iva,
+      otrosImpuestos: importes.otrosImpuestos,
+      precio: importes.total == null ? leida.precio : importes.total,
+    };
   } catch (err) {
     return lecturaErrorVacia(err && err.name === 'AbortError'
       ? 'La lectura del documento tardó demasiado.'
@@ -658,6 +797,7 @@ function textoBusqueda(doc) {
     doc.cliente,
     doc.cuit,
     doc.numero,
+    doc.tipoFactura,
     doc.patente,
     doc.ordenCompra,
     doc.ordenEntrega,
@@ -668,7 +808,7 @@ function textoBusqueda(doc) {
 }
 
 function lecturaVacia() {
-  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', ordenCompra: '', ordenEntrega: '', items: [], precio: null, iva: null, otrosImpuestos: null, moneda: '' };
+  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', tipoFactura: '', ordenCompra: '', ordenEntrega: '', items: [], precio: null, neto: null, iva: null, otrosImpuestos: null, moneda: '' };
 }
 
 function juntarLecturas(lecturas) {
@@ -683,9 +823,11 @@ function juntarLecturas(lecturas) {
       if (!salida.cliente && leida.cliente) salida.cliente = leida.cliente;
       if (!salida.cuit && leida.cuit) salida.cuit = leida.cuit;
       if (!salida.numero && leida.numero) salida.numero = leida.numero;
+      if (!salida.tipoFactura && leida.tipoFactura) salida.tipoFactura = leida.tipoFactura;
       if (!salida.ordenCompra && leida.ordenCompra) salida.ordenCompra = leida.ordenCompra;
       if (!salida.ordenEntrega && leida.ordenEntrega) salida.ordenEntrega = leida.ordenEntrega;
       if (leida.precio != null) salida.precio = leida.precio;
+      if (leida.neto != null) salida.neto = leida.neto;
       if (leida.iva != null) salida.iva = leida.iva;
       if (leida.otrosImpuestos != null) salida.otrosImpuestos = leida.otrosImpuestos;
       if (leida.moneda) salida.moneda = leida.moneda;
@@ -698,6 +840,13 @@ function juntarLecturas(lecturas) {
     }
   });
   salida.items = items;
+  if (salida.iva != null || salida.neto != null || salida.otrosImpuestos != null) {
+    const importes = importesFactura(salida);
+    salida.neto = importes.neto;
+    salida.iva = importes.iva;
+    salida.otrosImpuestos = importes.otrosImpuestos;
+    if (importes.total != null) salida.precio = importes.total;
+  }
   return salida;
 }
 
@@ -845,6 +994,7 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     subidoPor: subio && (subio.nombre || subio.email) || '',
     ...lectura,
   };
+  if (tipo === 'factura' && !doc.patente) doc.patente = await patenteDeUsuario(doc.usuarioId);
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
   const creado = await Captura.create(doc);
@@ -884,20 +1034,53 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
     razonSocial: lectura.razonSocial || '',
     cuit: lectura.cuit || '',
     numero: lectura.numero || '',
+    tipoFactura: lectura.tipoFactura || '',
     ordenCompra: lectura.ordenCompra || '',
     items: lectura.items || [],
     precio: monto,
+    neto: lectura.neto == null ? null : lectura.neto,
     iva: lectura.iva == null ? null : lectura.iva,
     otrosImpuestos: lectura.otrosImpuestos == null ? null : lectura.otrosImpuestos,
     moneda: lectura.moneda || 'ARS',
+    patente: await patenteDeUsuario(asignado && asignado.id),
   };
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
   return Captura.create(doc);
 }
 
+function tipoFacturaDe(valor) {
+  const crudo = String(valor || '').toUpperCase().replace(/\s+/g, ' ').trim();
+  if (!crudo) return '';
+  const directo = crudo.match(/^(?:FACTURA|TIQUE(?: FACTURA)?|TICKET(?: FACTURA)?|COMPROBANTE)?\s*([ABCEMT])$/);
+  if (directo) return directo[1];
+  const enTexto = crudo.match(/\b(?:FACTURA|TIQUE|TICKET)\s*([ABCEMT])\b/);
+  if (enTexto) return enTexto[1];
+  return /^[ABCEMT]$/.test(crudo) ? crudo : '';
+}
+
 function patenteDe(valor) {
   return String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+}
+
+async function patenteDeUsuario(usuarioId) {
+  if (!/^[a-f0-9]{24}$/i.test(String(usuarioId || ''))) return '';
+  const user = await User.findById(usuarioId).select('patente').lean();
+  return patenteDe(user && user.patente);
+}
+
+async function completarPatente(doc) {
+  if (!doc || doc.tipo !== 'factura' || doc.patente) return doc;
+  const patente = await patenteDeUsuario(doc.usuarioId);
+  if (patente) doc.patente = patente;
+  return doc;
+}
+
+async function patenteAlCambiarUsuario(doc, usuarioNuevo) {
+  const actual = patenteDe(doc && doc.patente);
+  const anterior = await patenteDeUsuario(doc && doc.usuarioId);
+  if (actual && actual !== anterior) return actual;
+  return patenteDeUsuario(usuarioNuevo);
 }
 
 async function cambiarPatente(id, patente) {
@@ -909,11 +1092,96 @@ async function cambiarPatente(id, patente) {
   return true;
 }
 
+function textoCampo(valor, max) {
+  return String(valor || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+function importeCampo(valor) {
+  const crudo = String(valor == null ? '' : valor).trim();
+  if (!crudo || crudo === '—') return { ok: true, valor: null };
+  const numero = precioDe(crudo);
+  if (numero == null) return { ok: false };
+  return { ok: true, valor: numero };
+}
+
+async function guardarDatos(id, body, usuario) {
+  const doc = await Captura.findById(id);
+  if (!doc) return { ok: false, error: 'Ese documento no existe.' };
+  const datos = body || {};
+  const claseAntes = doc.clase;
+  if (datos.razonSocial != null) doc.razonSocial = textoCampo(datos.razonSocial, 160);
+  if (datos.cuit != null) {
+    const crudo = String(datos.cuit || '').trim();
+    if (!crudo || crudo === '—') doc.cuit = '';
+    else {
+      const cuit = cuitDe(crudo);
+      if (!cuit) return { ok: false, error: 'El CUIT tiene que tener 11 números.' };
+      doc.cuit = cuit;
+    }
+  }
+  if (datos.numero != null) doc.numero = textoCampo(datos.numero, 40);
+  if (datos.tipoFactura != null) doc.tipoFactura = tipoFacturaDe(datos.tipoFactura);
+  if (datos.cliente != null) doc.cliente = textoCampo(datos.cliente, 160);
+  if (datos.ordenCompra != null) doc.ordenCompra = textoCampo(datos.ordenCompra, 40);
+  if (datos.ordenEntrega != null) doc.ordenEntrega = textoCampo(datos.ordenEntrega, 40);
+  if (doc.tipo === 'factura') {
+    const neto = importeCampo(datos.neto);
+    const iva = importeCampo(datos.iva);
+    const otros = importeCampo(datos.otrosImpuestos);
+    const total = importeCampo(datos.precio);
+    if (!neto.ok || !iva.ok || !otros.ok || !total.ok) return { ok: false, error: 'Hay un importe que no es válido.' };
+    doc.neto = neto.valor;
+    doc.iva = iva.valor;
+    doc.otrosImpuestos = otros.valor;
+    doc.precio = total.valor;
+    if (doc.neto != null && doc.iva != null && doc.otrosImpuestos != null) {
+      doc.precio = Math.round((doc.neto + doc.iva + doc.otrosImpuestos) * 100) / 100;
+    } else {
+      const importes = importesFactura(doc);
+      doc.neto = importes.neto;
+      doc.iva = importes.iva;
+      doc.otrosImpuestos = importes.otrosImpuestos;
+      if (importes.total != null) doc.precio = importes.total;
+    }
+    if (datos.patente != null) doc.patente = patenteDe(datos.patente);
+    if (datos.clase) {
+      const nueva = claseDeTipo('factura', datos.clase);
+      if (!nueva) return { ok: false, error: 'Elegí una clasificación.' };
+      doc.clase = nueva;
+    }
+  } else if (datos.precio != null) {
+    const total = importeCampo(datos.precio);
+    if (!total.ok) return { ok: false, error: 'Hay un importe que no es válido.' };
+    doc.precio = total.valor;
+  }
+  if (doc.tipo === 'remito' && datos.clase) {
+    const nueva = claseDeTipo('remito', datos.clase);
+    if (!nueva) return { ok: false, error: 'Elegí una categoría.' };
+    doc.clase = nueva;
+  }
+  if ((doc.clase === 'viaticos' || doc.clase === 'reciboadelanto') && datos.usuario) {
+    const asignado = /^[a-f0-9]{24}$/i.test(String(datos.usuario))
+      ? await User.findById(datos.usuario).select('nombre email').lean()
+      : null;
+    const monto = importeCampo(datos.monto != null ? datos.monto : datos.precio);
+    if (!asignado || !monto.ok || monto.valor == null) return { ok: false, error: 'No se pudo modificar el recibo.' };
+    if (String(asignado._id) !== String(doc.usuarioId || '')) doc.patente = await patenteAlCambiarUsuario(doc, asignado._id);
+    doc.usuarioId = String(asignado._id);
+    doc.usuario = asignado.nombre || asignado.email || '';
+    doc.precio = monto.valor;
+  }
+  doc.texto = textoBusqueda(doc);
+  await doc.save();
+  if (doc.tipo === 'factura' && doc.clase === 'proveedores' && claseAntes !== 'proveedores') await cargarOrdenDetectada(doc, usuario);
+  return { ok: true };
+}
+
 async function cambiarAdelanto(id, asignado, monto) {
   const doc = await Captura.findById(id);
   if (!doc || (doc.clase !== 'viaticos' && doc.clase !== 'reciboadelanto')) return false;
   const nombre = asignado && (asignado.nombre || asignado.email) || '';
   if (!nombre || monto == null) return false;
+  if (String(asignado.id) !== String(doc.usuarioId || '')) doc.patente = await patenteAlCambiarUsuario(doc, asignado.id);
   doc.usuarioId = String(asignado.id);
   doc.usuario = nombre;
   doc.precio = monto;
@@ -1542,6 +1810,11 @@ module.exports = {
   etiquetaTipo,
   etiquetaClase,
   etiquetaCategoria,
+  COLUMNAS_DOCUMENTO,
+  leerFiltrosDocumento,
+  filtrarDocumentos,
+  valoresFiltroDocumento,
+  compararDocumentos,
   puedeVerCaptura,
   puedeVerRemitoAsignado,
   puedeVerFacturaAsignada,
@@ -1564,10 +1837,15 @@ module.exports = {
   crearReciboAdelanto,
   cambiarAdelanto,
   cambiarPatente,
+  guardarDatos,
   patenteDe,
+  tipoFacturaDe,
+  patenteDeUsuario,
+  completarPatente,
   leerFactura,
   leerReciboAdelanto,
   precioDe,
+  importesFactura,
   asegurarImagen,
   sugerencias,
   cargarOrdenDetectada,

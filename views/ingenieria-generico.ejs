@@ -33,8 +33,13 @@
 <section class="panel tabla-panel despiece-generico">
   <div class="panel-titulo"><h2>Productos</h2></div>
   <p class="ayuda">La orden de fabricación se crea al guardar, y solo si FAP está marcado. Hasta que no guardás, no se genera.</p>
-  <form method="post" action="/ingenieria/productos-genericos/<%= item.ventaId %>/<%= item.lineaId %>">
-    <label class="busca agregar-generico-busca">Agregar producto
+  <form id="form-despiece" method="post" action="/ingenieria/productos-genericos/<%= item.ventaId %>/<%= item.lineaId %>">
+    <label class="busca agregar-generico-busca">
+      <span class="etiqueta-lupa">Agregar producto
+        <a class="lupa-lista" href="/ingenieria/productos-genericos/elegir-productos?volver=<%= encodeURIComponent('/ingenieria/productos-genericos/' + item.ventaId + '/' + item.lineaId) %>" title="Ver productos" aria-label="Ver productos">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </a>
+      </span>
       <input type="text" id="busca-despiece" autocomplete="off" placeholder="Código o nombre" aria-label="Agregar producto" data-sugerencias="/stock/productos/buscar" data-extra="codigo">
       <input type="hidden" id="busca-despiece-id">
     </label>
@@ -115,7 +120,7 @@
     </div>
   </form>
 </section>
-<script src="/js/stock.js?v=2"></script>
+<script src="/js/stock.js?v=3"></script>
 <script>
   function marcaDeProducto(producto) {
     const ver = {
@@ -254,5 +259,56 @@
     busca.value = '';
     buscaId.value = '';
   });
+
+  const formDespiece = document.getElementById('form-despiece');
+  const claveBorrador = 'sputnik-despiece:' + location.pathname;
+
+  function guardarBorrador() {
+    tbody.querySelectorAll('input').forEach(function (input) {
+      if (input.type === 'checkbox') {
+        if (input.checked) input.setAttribute('checked', '');
+        else input.removeAttribute('checked');
+      } else {
+        input.setAttribute('value', input.value);
+      }
+    });
+    try { sessionStorage.setItem(claveBorrador, tbody.innerHTML); } catch (error) {}
+  }
+
+  function restaurarBorrador() {
+    let html = '';
+    try { html = sessionStorage.getItem(claveBorrador) || ''; } catch (error) { html = ''; }
+    if (!html) return;
+    tbody.innerHTML = html;
+    try { sessionStorage.removeItem(claveBorrador); } catch (error) {}
+  }
+
+  function aplicarEleccion() {
+    const params = new URLSearchParams(location.search);
+    const id = params.get('elegirProducto');
+    if (!id) return;
+    agregarProducto({
+      id: id,
+      nombre: params.get('productoNombre') || '',
+      stk: params.get('stk') !== '0',
+      rv: params.get('rv') !== '0',
+      fap: params.get('fap') !== '0',
+    });
+    params.delete('elegirProducto');
+    params.delete('productoNombre');
+    params.delete('stk');
+    params.delete('rv');
+    params.delete('fap');
+    const resto = params.toString();
+    history.replaceState(null, '', location.pathname + (resto ? '?' + resto : ''));
+  }
+
+  const lupa = document.querySelector('a.lupa-lista');
+  if (lupa) lupa.addEventListener('click', guardarBorrador);
+  if (formDespiece) formDespiece.addEventListener('submit', function () {
+    try { sessionStorage.removeItem(claveBorrador); } catch (error) {}
+  });
+  restaurarBorrador();
+  aplicarEleccion();
 </script>
 <%- include('partials/footer') %>

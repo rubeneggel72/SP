@@ -1732,7 +1732,8 @@ table.pendiente-entrega td.col-check input {
   margin: 0;
   cursor: pointer;
 }
-table.pendiente-entrega th.ordenable .abrir-filtro {
+table.pendiente-entrega th.ordenable .abrir-filtro,
+table.documentos-lista th.ordenable .abrir-filtro {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1748,9 +1749,12 @@ table.pendiente-entrega th.ordenable .abrir-filtro {
   text-align: inherit;
   cursor: pointer;
 }
-table.pendiente-entrega th.num .abrir-filtro { justify-content: flex-end; }
-table.pendiente-entrega th.ordenable.activa .abrir-filtro { text-decoration: underline; text-underline-offset: 3px; }
-table.pendiente-entrega th.filtrada .abrir-filtro::after {
+table.pendiente-entrega th.num .abrir-filtro,
+table.documentos-lista th.num .abrir-filtro { justify-content: flex-end; }
+table.pendiente-entrega th.ordenable.activa .abrir-filtro,
+table.documentos-lista th.ordenable.activa .abrir-filtro { text-decoration: underline; text-underline-offset: 3px; }
+table.pendiente-entrega th.filtrada .abrir-filtro::after,
+table.documentos-lista th.filtrada .abrir-filtro::after {
   content: '';
   width: 6px;
   height: 6px;
@@ -2383,6 +2387,7 @@ table.datos td.col-ojo { width: 46px; text-align: center; padding-left: 6px; pad
 .perfil-usuario input { width: 100%; }
 .tabla-panel .inline input[type="text"] { width: 180px; }
 .tabla-panel .clave-usuario input[type="text"] { width: 160px; }
+.tabla-panel .patente-usuario { width: 110px; text-transform: uppercase; }
 .tabla-panel .inline input[type="file"] { max-width: 220px; padding: 6px 8px; }
 
 html[data-tema="oscuro"] {
@@ -3542,6 +3547,10 @@ dialog.panel.popup-foto[open] {
   border-radius: 0;
   padding: 0;
 }
+.captura-lado .ficha input,
+.captura-lado .ficha select { width: 100%; }
+.captura-datos .guardar-datos { margin: 4px 0 12px; }
+#dlg-cambio .actividad-cambios { margin: 8px 0 0; }
 @media (max-width: 860px) {
   .captura-lado { flex-direction: column; }
   .captura-lado .captura-abrir { flex-basis: auto; width: min(460px, 100%); }

@@ -278,7 +278,7 @@
 </div>
 <% } %>
 <% if (producto) { %>
-<script src="/js/stock.js?v=2"></script>
+<script src="/js/stock.js?v=3"></script>
 <script>
   const listasGuardadas = <%- JSON.stringify(typeof listas !== 'undefined' && listas ? listas : []).replace(/</g, '\\u003c') %>;
   const productoListaId = <%= producto.odooId %>;

@@ -14,6 +14,7 @@ const { SECCIONES_NAV, navPorRol, guardarNavPorRol } = require('../lib/navVisibi
 const { propagarPerfil } = require('../lib/perfil');
 const { fotoVisible } = require('../lib/foto');
 const { telefonoCanon, mismoTelefono, pasarNumerosAUsuarios } = require('../lib/botWhatsapp');
+const { patenteDe } = require('../lib/capturas');
 
 const AVATARES = path.join(__dirname, '../../public/avatars');
 const TIPOS = {
@@ -206,6 +207,7 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
   }
   user.whatsapp = whatsapp;
   user.whatsappCanon = canon;
+  user.patente = patenteDe(req.body.patente);
   aplicarAvatar(user, req.file);
   await user.save();
   await propagarPerfil(user, nombreAnterior);
@@ -213,7 +215,7 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
     req.session.user.nombre = user.nombre;
     req.session.user.avatar = user.avatar;
   }
-  avisar(req, 'ok', 'Se guardó el nombre, el avatar y el WhatsApp.');
+  avisar(req, 'ok', 'Se guardó el nombre, el avatar, el WhatsApp y la patente.');
   res.redirect('/usuarios');
 }));
 

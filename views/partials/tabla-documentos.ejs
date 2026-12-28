@@ -1,4 +1,9 @@
 <%
+  const filtrosCol = typeof filtros !== 'undefined' && filtros ? filtros : {};
+  const filtrosActivos = typeof conFiltros !== 'undefined' && Boolean(conFiltros);
+  const colActual = typeof col !== 'undefined' && col ? col : 'fecha';
+  const dirActual = typeof dir !== 'undefined' && dir ? dir : 'desc';
+  const hayFiltroLista = typeof hayFiltro !== 'undefined' ? hayFiltro : Boolean(q || tipo || clase);
   function arma(extra) {
     const params = new URLSearchParams();
     if (q) params.set('q', q);
@@ -7,10 +12,29 @@
         if (extra[clave]) params.set(clave, extra[clave]);
       });
     }
+    if (filtrosActivos) {
+      Object.keys(filtrosCol).forEach(function (clave) {
+        if (filtrosCol[clave]) params.set('f_' + clave, filtrosCol[clave]);
+      });
+      if (colActual !== 'fecha' || dirActual !== 'desc') {
+        params.set('col', colActual);
+        params.set('dir', dirActual);
+      }
+    }
     const texto = params.toString();
     if (!texto) return elegir ? '?' : '/capturas';
     return (elegir ? '' : '/capturas') + '?' + texto;
   }
+  const columnasDoc = [
+    ['fecha', 'Fecha', false],
+    ['tipo', 'Tipo', false],
+    ['tipoFactura', 'TIPO', false],
+    ['razonSocial', 'Razón social', false],
+    ['cuit', 'CUIT', false],
+    ['numero', 'Número', false],
+    ['total', 'Total', true],
+    ['usuario', 'Quién', false],
+  ];
 %>
 <form class="buscador" method="get" action="<%= elegir ? '#' : '/capturas' %>">
   <% if (clase) { %>
@@ -18,9 +42,18 @@
   <% } else if (tipo) { %>
     <input type="hidden" name="tipo" value="<%= tipo %>">
   <% } %>
+  <% if (filtrosActivos) { %>
+    <% if (colActual !== 'fecha' || dirActual !== 'desc') { %>
+      <input type="hidden" name="col" value="<%= colActual %>">
+      <input type="hidden" name="dir" value="<%= dirActual %>">
+    <% } %>
+    <% Object.keys(filtrosCol).forEach(function (clave) { %>
+      <input type="hidden" name="f_<%= clave %>" value="<%= filtrosCol[clave] %>">
+    <% }) %>
+  <% } %>
   <input type="search" name="q" value="<%= q %>" placeholder="razón social, CUIT o número" aria-label="Filtrar documentos">
   <button class="boton" type="submit">Buscar</button>
-  <% if (q || tipo || clase) { %><a class="boton" href="<%= elegir ? '?' : '/capturas' %>">Limpiar</a><% } %>
+  <% if (hayFiltroLista) { %><a class="boton" href="<%= elegir ? '?' : '/capturas' %>">Limpiar</a><% } %>
 </form>
 <p class="meta">
   <a href="<%= arma() %>">Todas</a>
@@ -35,27 +68,39 @@
   · <a href="<%= arma({ clase: 'reciboadelanto' }) %>">Recibo adelanto</a>
 </p>
 <div class="tabla-wrap">
-  <table class="datos">
+  <table class="datos<%= filtrosActivos ? ' documentos-lista' : '' %>">
     <thead>
       <tr>
-        <th>Fecha</th>
-        <th>Tipo</th>
-        <th>Razón social</th>
-        <th>CUIT</th>
-        <th>Número</th>
-        <th class="num">Total</th>
-        <th>Quién</th>
+        <% if (filtrosActivos) { %>
+          <% columnasDoc.forEach(function (item) { %>
+            <th class="ordenable<%= item[2] ? ' num' : '' %><%= colActual === item[0] ? ' activa' : '' %><%= filtrosCol[item[0]] ? ' filtrada' : '' %>">
+              <button type="button" class="abrir-filtro" data-col="<%= item[0] %>" aria-haspopup="true" aria-expanded="false">
+                <%= item[1] %><i><%= colActual === item[0] ? (dirActual === 'desc' ? '↓' : '↑') : '' %></i>
+              </button>
+            </th>
+          <% }) %>
+        <% } else { %>
+          <th>Fecha</th>
+          <th>Tipo</th>
+          <th>TIPO</th>
+          <th>Razón social</th>
+          <th>CUIT</th>
+          <th>Número</th>
+          <th class="num">Total</th>
+          <th>Quién</th>
+        <% } %>
         <% if (elegir) { %><th></th><% } %>
       </tr>
     </thead>
     <tbody>
       <% if (!filas.length) { %>
-        <tr><td colspan="<%= elegir ? 8 : 7 %>" class="vacio"><%= q || tipo || clase ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
+        <tr><td colspan="<%= elegir ? 9 : 8 %>" class="vacio"><%= hayFiltroLista ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
       <% } %>
       <% filas.forEach(function (fila, i) { %>
         <tr class="<%= i % 2 ? 'banda' : '' %>">
           <td><% if (elegir) { %><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %><% } else { %><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a><% } %></td>
           <td><%= etiquetaCategoria(fila.tipo, fila.clase) %></td>
+          <td><%= fila.tipo === 'factura' && fila.tipoFactura ? String(fila.tipoFactura).toUpperCase() : '—' %></td>
           <td><%= fila.razonSocial || '—' %></td>
           <td><%= fila.cuit || '—' %></td>
           <td><%= fila.numero || '—' %></td>
@@ -76,3 +121,13 @@
   </table>
 </div>
 <%- include('paginacion') %>
+<% if (filtrosActivos) { %>
+<script type="application/json" id="filtros-documentos-datos"><%- JSON.stringify({
+  col: colActual,
+  dir: dirActual,
+  filtros: filtrosCol,
+  valores: typeof valores !== 'undefined' ? valores : {},
+  orden: typeof menuOrden !== 'undefined' ? menuOrden : {},
+  filtro: typeof menuFiltro !== 'undefined' ? menuFiltro : {},
+}).replace(/</g, '\\u003c') %></script>
+<% } %>

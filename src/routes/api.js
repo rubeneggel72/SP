@@ -13,7 +13,7 @@ const { etiquetaNivel } = require('../lib/roles');
 const { pageNum } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const { formatDia, formatCantidad, formatPrecio } = require('../lib/format');
-const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, etiquetaCategoria, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, normalizar, cargarOrdenDetectada, cargarRemitoDetectado, juntarVisibles } = require('../lib/capturas');
+const { tipoDe, claseDeTipo, etiquetaTipo, etiquetaClase, etiquetaCategoria, crearCaptura, crearReciboAdelanto, leerReciboAdelanto, precioDe, importesFactura, normalizar, cargarOrdenDetectada, cargarRemitoDetectado, juntarVisibles, completarPatente } = require('../lib/capturas');
 const Captura = require('../models/Captura');
 const { filtroTexto, filtroProducto, asegurarStock, asegurarOpdfInicial, cantidad } = require('../lib/stock');
 const { resolverEtiqueta, fichaPorId } = require('../lib/etiquetaLectura');
@@ -441,6 +441,7 @@ function recibirFoto(req, res, next) {
 }
 
 function capturaDe(doc) {
+  const importes = importesFactura(doc);
   return {
     id: String(doc._id),
     tipo: doc.tipo,
@@ -454,18 +455,21 @@ function capturaDe(doc) {
     razonSocial: doc.razonSocial || '',
     cuit: doc.cuit || '',
     numero: doc.numero || '',
+    tipoFactura: doc.tipoFactura || '',
     patente: doc.patente || '',
     ordenCompra: doc.ordenCompra || '',
     ordenEntrega: doc.ordenEntrega || '',
     cliente: doc.cliente || '',
     ordenCargadaNumero: doc.ordenCargadaNumero || '',
     ordenCargadaTipo: doc.ordenCargadaTipo || '',
-    precio: doc.precio,
-    precioTexto: doc.precio == null ? '' : formatPrecio(doc.precio),
-    iva: doc.iva,
-    ivaTexto: doc.iva == null ? '' : formatPrecio(doc.iva),
-    otrosImpuestos: doc.otrosImpuestos,
-    otrosImpuestosTexto: doc.otrosImpuestos == null ? '' : formatPrecio(doc.otrosImpuestos),
+    precio: importes.total,
+    precioTexto: importes.total == null ? '' : formatPrecio(importes.total),
+    neto: importes.neto,
+    netoTexto: importes.neto == null ? '' : formatPrecio(importes.neto),
+    iva: importes.iva,
+    ivaTexto: importes.iva == null ? '' : formatPrecio(importes.iva),
+    otrosImpuestos: importes.otrosImpuestos,
+    otrosImpuestosTexto: importes.otrosImpuestos == null ? '' : formatPrecio(importes.otrosImpuestos),
     moneda: doc.moneda || '',
     lectura: doc.lectura || '',
     lecturaError: doc.lecturaError || '',
@@ -475,6 +479,7 @@ function capturaDe(doc) {
 
 router.get('/documentos', requireUser, asyncRoute(async (req, res) => {
   const filas = await Captura.find(juntarVisibles({}, req.session.user)).select('-imagen').sort({ createdAt: -1 }).limit(40).lean();
+  await Promise.all(filas.map((fila) => completarPatente(fila)));
   res.json({ items: filas.map(capturaDe) });
 }));
 

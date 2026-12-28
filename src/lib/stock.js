@@ -357,14 +357,50 @@ async function almacenes() {
   return Almacen.find({}).sort({ codigo: 1 }).lean();
 }
 
+function ordenarSugerencias(filas, q, terminos) {
+  const principal = terminos && (terminos.find((termino) => termino.prefijo) || terminos[0]);
+  const clave = fold(principal ? principal.texto : q);
+  return filas.slice().sort((a, b) => {
+    const pa = fold(a.codigo).startsWith(clave) || fold(a.nombre).startsWith(clave) ? 0 : 1;
+    const pb = fold(b.codigo).startsWith(clave) || fold(b.nombre).startsWith(clave) ? 0 : 1;
+    if (pa !== pb) return pa - pb;
+    return String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { sensitivity: 'base' });
+  });
+}
+
 async function buscarProductos(q) {
   await asegurarFoldProductos();
-  const filtro = filtroProducto(q, {});
-  return ProductoStock.find(filtro)
+  const crudo = String(q || '').trim();
+  if (!crudo) return [];
+  const campos = 'odooId codigo nombre unidad unidadId existencia fap stk rv opdf';
+  const terminos = terminosSugerencia(crudo);
+  if (terminos) {
+    const filas = await ProductoStock.find(filtroProducto(crudo, {}))
+      .sort({ codigo: 1, nombre: 1 })
+      .limit(40)
+      .select(campos)
+      .lean();
+    return ordenarSugerencias(filas, crudo, terminos).slice(0, 12);
+  }
+  const inicio = termRegexInicio({ texto: crudo });
+  const prefijo = await ProductoStock.find({
+    activo: { $ne: false },
+    $or: [{ codigoFold: inicio }, { nombreFold: inicio }],
+  })
     .sort({ codigo: 1, nombre: 1 })
     .limit(12)
-    .select('odooId codigo nombre unidad unidadId existencia fap stk rv opdf')
+    .select(campos)
     .lean();
+  if (prefijo.length >= 12) return prefijo;
+  const resto = await ProductoStock.find({
+    ...filtroProducto(crudo, {}),
+    odooId: { $nin: prefijo.map((fila) => fila.odooId) },
+  })
+    .sort({ codigo: 1, nombre: 1 })
+    .limit(12 - prefijo.length)
+    .select(campos)
+    .lean();
+  return prefijo.concat(resto);
 }
 
 async function buscarContactos(q, tipo) {

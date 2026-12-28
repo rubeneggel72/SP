@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, precioDe, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, guardarDatos, precioDe, importesFactura, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles, completarPatente, COLUMNAS_DOCUMENTO, leerFiltrosDocumento, filtrarDocumentos, valoresFiltroDocumento, compararDocumentos } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 
@@ -37,15 +37,57 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const tipo = String(req.query.tipo || '');
   const clase = String(req.query.clase || '');
+  const col = COLUMNAS_DOCUMENTO.includes(req.query.col) ? req.query.col : 'fecha';
+  const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
+  const filtros = leerFiltrosDocumento(req.query);
   const filtro = juntarVisibles(filtroDe(q, tipo, clase), req.session.user);
-  const total = await Captura.countDocuments(filtro);
+  const todas = await Captura.find(filtro).select('-imagen').lean();
+  const valores = valoresFiltroDocumento(todas, filtros);
+  const filtradas = filtrarDocumentos(todas, filtros).sort(compararDocumentos(col, dir));
+  const total = filtradas.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const filas = await Captura.find(filtro).select('-imagen')
-    .sort({ createdAt: -1 })
-    .skip((pagina - 1) * PAGE)
-    .limit(PAGE)
-    .lean();
+  const filas = filtradas.slice((pagina - 1) * PAGE, pagina * PAGE);
+  const paramsLista = (cambios) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (clase) params.set('clase', clase);
+    else if (tipo) params.set('tipo', tipo);
+    Object.entries(filtros).forEach(([clave, valor]) => params.set(`f_${clave}`, valor));
+    const colFinal = cambios.col || col;
+    const dirFinal = cambios.dir || dir;
+    if (colFinal !== 'fecha' || dirFinal !== 'desc' || cambios.col) {
+      params.set('col', colFinal);
+      params.set('dir', dirFinal);
+    }
+    return params;
+  };
+  const hrefOrden = (clave, sentido) => {
+    const params = paramsLista({ col: clave, dir: sentido });
+    return `/capturas?${params}`;
+  };
+  const hrefFiltro = (clave, valor) => {
+    const params = paramsLista({});
+    if (valor) params.set(`f_${clave}`, valor);
+    else params.delete(`f_${clave}`);
+    params.delete('page');
+    const texto = params.toString();
+    return texto ? `/capturas?${texto}` : '/capturas';
+  };
+  const menuOrden = {};
+  const menuFiltro = {};
+  COLUMNAS_DOCUMENTO.forEach((clave) => {
+    menuOrden[clave] = { asc: hrefOrden(clave, 'asc'), desc: hrefOrden(clave, 'desc') };
+    const mapa = { todos: hrefFiltro(clave, ''), valores: {} };
+    (valores[clave] || []).forEach((valor) => { mapa.valores[valor] = hrefFiltro(clave, valor); });
+    menuFiltro[clave] = mapa;
+  });
+  const extra = { tipo: clase ? '' : (tipo || ''), clase: clase || '' };
+  Object.entries(filtros).forEach(([clave, valor]) => { extra[`f_${clave}`] = valor; });
+  if (col !== 'fecha' || dir !== 'desc') {
+    extra.col = col;
+    extra.dir = dir;
+  }
   res.render('capturas', {
     title: 'Documentos',
     seccion: 'capturas',
@@ -53,10 +95,17 @@ router.get('/capturas', requireUser, asyncRoute(async (req, res) => {
     q,
     tipo,
     clase,
+    col,
+    dir,
+    filtros,
+    valores,
+    menuOrden,
+    menuFiltro,
+    hayFiltro: Boolean(q || tipo || clase) || Object.keys(filtros).length > 0,
     total,
     pagina,
     paginas,
-    paginacion: paginar(pagina, paginas, q, { tipo: clase ? '' : (tipo || ''), clase: clase || '' }),
+    paginacion: paginar(pagina, paginas, q, extra),
     etiquetaTipo,
     etiquetaClase,
     etiquetaCategoria,
@@ -81,6 +130,22 @@ router.post('/capturas/:id/clase', requireUser, asyncRoute(async (req, res) => {
     return res.redirect(id ? `/capturas/${id}` : '/capturas');
   }
   avisar(req, 'ok', 'Se cambió la categoría.');
+  return res.redirect(`/capturas/${id}`);
+}));
+
+router.post('/capturas/:id/datos', requireUser, asyncRoute(async (req, res) => {
+  const id = idDe(req.params.id);
+  const actual = id ? await Captura.findById(id).select('usuarioId clase subidoPorId') : null;
+  if (!puedeVerCaptura(req.session.user, actual)) {
+    avisar(req, 'error', 'No se pudieron guardar los datos.');
+    return res.redirect(id ? `/capturas/${id}` : '/capturas');
+  }
+  const resultado = await guardarDatos(id, req.body, req.session.user);
+  if (!resultado.ok) {
+    avisar(req, 'error', resultado.error || 'No se pudieron guardar los datos.');
+    return res.redirect(`/capturas/${id}`);
+  }
+  avisar(req, 'ok', 'Se guardaron los datos.');
   return res.redirect(`/capturas/${id}`);
 }));
 
@@ -113,6 +178,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     if (carga.cargada) doc = await Captura.findById(doc._id).select('-imagen').lean();
   }
   const extra = await sugerencias(doc);
+  await completarPatente(doc);
   const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
     : [];
@@ -120,6 +186,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     title: etiquetaCategoria(doc.tipo, doc.clase),
     seccion: 'capturas',
     doc,
+    importes: importesFactura(doc),
     puedeEditar: puedeVerCaptura(req.session.user, doc),
     puedeAsignarRemito: puedeAsignarRemito(req.session.user, doc),
     puedeAsignarFactura: puedeAsignarFactura(req.session.user, doc),

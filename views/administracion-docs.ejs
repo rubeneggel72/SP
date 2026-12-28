@@ -19,17 +19,19 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <% const gastos = typeof columnasGastos !== 'undefined' && columnasGastos; %>
-  <% const columnas = gastos ? 11 : (typeof libro !== 'undefined' && libro ? 8 : 7); %>
+  <% const importes = typeof columnasImportes !== 'undefined' && columnasImportes; %>
+  <% const columnas = gastos ? 12 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
   <% function textoImporte(valor, moneda) {
     if (valor == null) return '—';
     return formatPrecio(valor) + (moneda ? ' ' + moneda : '');
   } %>
-  <div class="tabla-wrap<%= gastos ? ' tabla-gastos' : '' %>">
-    <table class="datos<%= gastos ? ' tabla-gastos' : '' %>">
+  <div class="tabla-wrap<%= gastos || importes ? ' tabla-gastos' : '' %>">
+    <table class="datos<%= gastos || importes ? ' tabla-gastos' : '' %>">
       <thead>
         <tr>
           <th>Fecha</th>
           <th>Tipo</th>
+          <th>TIPO</th>
           <th>Razón social</th>
           <th>CUIT</th>
           <th>Número</th>
@@ -39,6 +41,11 @@
             <th class="num">Otro imp</th>
             <th class="num">Total</th>
             <th class="num">Neto (real)</th>
+          <% } else if (importes) { %>
+            <th class="num">Valor neto</th>
+            <th class="num">IVA</th>
+            <th class="num">Otros impuestos</th>
+            <th class="num">Total</th>
           <% } else { %>
             <th class="num"><%= typeof libro !== 'undefined' && libro ? 'Importe' : 'Total' %></th>
             <% if (typeof libro !== 'undefined' && libro) { %><th class="num">Saldo</th><% } %>
@@ -54,6 +61,7 @@
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/capturas/<%= fila._id %>">
             <td><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a></td>
             <td><%= etiquetaCategoria(fila.tipo, fila.clase) %></td>
+            <td><%= fila.tipo === 'factura' && fila.tipoFactura ? String(fila.tipoFactura).toUpperCase() : '—' %></td>
             <td><%= fila.razonSocial || '—' %></td>
             <td><%= fila.cuit || '—' %></td>
             <td><%= fila.numero || '—' %></td>
@@ -62,7 +70,12 @@
               <td class="num"><%= textoImporte(fila.iva, fila.moneda) %></td>
               <td class="num"><%= textoImporte(fila.otrosImpuestos, fila.moneda) %></td>
               <td class="num"><%= textoImporte(fila.precio, fila.moneda) %></td>
-              <td class="num"><%= textoImporte(fila.netoReal, fila.moneda) %></td>
+              <td class="num"><%= fila.sumaNetoReal ? textoImporte(fila.netoReal, fila.moneda) : '—' %></td>
+            <% } else if (importes) { %>
+              <td class="num"><%= textoImporte(fila.neto, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.otrosImpuestos, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.precio, fila.moneda) %></td>
             <% } else if (typeof libro !== 'undefined' && libro) { %>
               <td class="num"><%= fila.importe == null ? '—' : (formatPrecio(fila.importe) + ' ARS') %></td>
               <td class="num"><%= fila.saldo == null ? '—' : (formatPrecio(fila.saldo) + ' ARS') %></td>

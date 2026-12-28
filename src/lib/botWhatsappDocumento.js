@@ -16,6 +16,7 @@ const {
   etiquetaTipo,
   etiquetaClase,
   etiquetaCategoria,
+  patenteDeUsuario,
 } = require('./capturas');
 
 const CARPETA = path.resolve(__dirname, '../../data/whatsapp-docs');
@@ -196,7 +197,7 @@ async function buscarUsuario(nombre) {
   return null;
 }
 
-function preguntaConfirmarDoc(pendiente) {
+async function preguntaConfirmarDoc(pendiente) {
   const lectura = pendiente && pendiente.lectura || {};
   const lineas = ['Antes de subirlo, confirmame esto.'];
   lineas.push(`Categoría: ${etiquetaCategoria(pendiente && pendiente.tipoDoc, pendiente && pendiente.clase)}`);
@@ -204,15 +205,19 @@ function preguntaConfirmarDoc(pendiente) {
     lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
     if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
     lineas.push(`Número: ${lectura.numero || '—'}`);
+    if (pendiente.tipoDoc === 'factura') lineas.push(`Tipo de factura: ${lectura.tipoFactura || '—'}`);
     if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
     if (pendiente.tipoDoc === 'remito') lineas.push(`Orden: ${lectura.ordenEntrega || '—'}`);
     if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
-    if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
-      lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-    }
     if (pendiente.tipoDoc === 'factura') {
+      lineas.push(`Valor neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
       lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
       lineas.push(`Otros impuestos: ${lectura.otrosImpuestos == null ? '—' : formatPrecio(lectura.otrosImpuestos)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
+      lineas.push(`Patente: ${patente || '—'}`);
+    }
+    if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
+      lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
     }
     if (lectura.lectura === 'error' || lectura.lectura === 'sin-clave') {
       lineas.push(lectura.lecturaError || 'No se pudieron leer los datos.');
@@ -431,7 +436,7 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     actual.asignadoId = String(encontrado._id);
     actual.asignadoNombre = encontrado.nombre || encontrado.email || '';
     await guardarPendiente(telefonoCanon, actual);
-    return { texto: preguntaConfirmarDoc(actual) };
+    return { texto: await preguntaConfirmarDoc(actual) };
   }
   if (actual.paso === 'tipo' || actual.paso === 'otra' || !actual.tipoDoc) {
     const tipo = leerTipo(texto);
@@ -469,7 +474,7 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
   actual.asignadoId = corto.id;
   actual.asignadoNombre = corto.nombre || corto.email || 'esa persona';
   await guardarPendiente(telefonoCanon, actual);
-  return { texto: preguntaConfirmarDoc(actual) };
+  return { texto: await preguntaConfirmarDoc(actual) };
 }
 
 module.exports = {

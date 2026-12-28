@@ -73,7 +73,7 @@
 
   document.addEventListener('click', (event) => {
     const boton = event.target.closest('button');
-    if (!esGuardar(boton) || boton.type !== 'button') return;
+    if (!esGuardar(boton) || boton.type !== 'button' || boton.dataset.confirma === '1') return;
     iniciarAjax();
   }, true);
 

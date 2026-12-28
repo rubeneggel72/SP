@@ -6,7 +6,7 @@ const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, termRegex, coincideBusqueda } = require('../lib/texto');
 const Captura = require('../models/Captura');
 const User = require('../models/User');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, importesFactura } = require('../lib/capturas');
 const { formatPrecio } = require('../lib/format');
 
 const router = express.Router();
@@ -16,6 +16,19 @@ const PAGE_USUARIOS = 40;
 function filtroDe(clase, q, usuarioId) {
   const partes = [{ tipo: 'factura', clase }];
   if (usuarioId) partes.push({ usuarioId: String(usuarioId) });
+  terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(termino) }));
+  return { $and: partes };
+}
+
+function filtroGastos(q) {
+  const partes = [{
+    tipo: 'factura',
+    $or: [
+      { clase: 'gastos' },
+      { clase: 'recuperoiva' },
+      { clase: 'viaticos', $or: [{ numero: { $nin: [null, ''] } }, { cuit: { $nin: [null, ''] } }] },
+    ],
+  }];
   terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(termino) }));
   return { $and: partes };
 }
@@ -86,42 +99,52 @@ function textoTotal(valor) {
   return `${formatPrecio(valor || 0)} ARS`;
 }
 
-function plataONull(valor) {
-  if (valor == null || valor === '') return null;
-  const n = Number(valor);
-  if (!Number.isFinite(n)) return null;
-  return Math.round(n * 100) / 100;
-}
-
 function importesGasto(doc) {
-  const total = plataONull(doc && doc.precio);
-  const iva = plataONull(doc && doc.iva);
-  const otrosImpuestos = plataONull(doc && doc.otrosImpuestos);
-  const precioNeto = total != null && iva != null && otrosImpuestos != null
-    ? Math.round((total - iva - otrosImpuestos) * 100) / 100
-    : null;
+  const importes = importesFactura(doc);
+  const total = importes.total;
+  const iva = importes.iva;
+  const otrosImpuestos = importes.otrosImpuestos;
+  const precioNeto = importes.neto != null
+    ? importes.neto
+    : (total != null && iva != null && otrosImpuestos != null
+      ? Math.round((total - iva - otrosImpuestos) * 100) / 100
+      : null);
   const netoReal = total != null && iva != null
     ? Math.round((total - iva) * 100) / 100
     : null;
-  return { ...doc, precioNeto, iva, otrosImpuestos, netoReal };
+  return {
+    ...doc,
+    precio: total,
+    precioNeto,
+    iva,
+    otrosImpuestos,
+    netoReal,
+    sumaNetoReal: doc && doc.clase !== 'recuperoiva',
+  };
+}
+
+function sumaNetoReal(filas) {
+  return (filas || []).reduce((suma, fila) => {
+    if (!fila.sumaNetoReal || fila.netoReal == null) return suma;
+    return Math.round((suma + fila.netoReal) * 100) / 100;
+  }, 0);
 }
 
 router.get('/administracion/gastos', requireSeccion('administracion'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
-  const filtro = filtroDe('gastos', q);
+  const filtro = filtroGastos(q);
   const total = await Captura.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const filas = (await Captura.find(filtro).select('-imagen')
-    .sort({ createdAt: -1 })
-    .skip((pagina - 1) * PAGE)
-    .limit(PAGE)
-    .lean()).map(importesGasto);
+  const todos = (await Captura.find(filtro).select('-imagen').sort({ createdAt: -1 }).lean()).map(importesGasto);
+  const filas = todos.slice((pagina - 1) * PAGE, pagina * PAGE);
   res.render('administracion-docs', {
     title: 'Gastos',
     seccion: 'gastos',
     titulo: 'Gastos',
-    ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}.`,
+    ayuda: `${total} ${total === 1 ? 'documento' : 'documentos'}${q ? ` para «${q}»` : ''}. Entran viáticos, recupero IVA y gastos. El neto real suma viáticos y gastos.`,
+    totalTodo: textoTotal(sumaNetoReal(todos)),
+    totalEtiqueta: 'Neto real',
     ruta: '/administracion/gastos',
     volver: '',
     columnasGastos: true,
@@ -165,6 +188,7 @@ router.get('/administracion/viaticos', requireSeccion('administracion'), asyncRo
     ruta: '/administracion/viaticos',
     columna: 'Movimientos',
     columnaTotal: 'Saldo',
+    ayudaSaldo: 'El adelanto suma y el viático resta.',
     filas,
     q,
     total,
@@ -197,7 +221,7 @@ router.get('/administracion/viaticos/:id', requireSeccion('administracion'), asy
     title: `Viáticos · ${nombre}`,
     seccion: 'viaticos',
     titulo: nombre,
-    ayuda: `${total} ${total === 1 ? 'movimiento' : 'movimientos'}${q ? ` para «${q}»` : ''}.`,
+    ayuda: `${total} ${total === 1 ? 'movimiento' : 'movimientos'}${q ? ` para «${q}»` : ''}. El adelanto suma y el viático resta.`,
     totalTodo: textoTotal(saldoActual),
     totalEtiqueta: 'Saldo',
     libro: true,
@@ -260,11 +284,14 @@ router.get('/administracion/recupero-iva/:id', requireSeccion('administracion'),
   const total = await Captura.countDocuments(filtro);
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
-  const filas = await Captura.find(filtro).select('-imagen')
+  const filas = (await Captura.find(filtro).select('-imagen')
     .sort({ createdAt: -1 })
     .skip((pagina - 1) * PAGE)
     .limit(PAGE)
-    .lean();
+    .lean()).map((fila) => {
+    const importes = importesFactura(fila);
+    return { ...fila, neto: importes.neto, iva: importes.iva, otrosImpuestos: importes.otrosImpuestos, precio: importes.total };
+  });
   const nombre = usuario.nombre || usuario.email || 'Usuario';
   const suma = await totalDeUsuario('recuperoiva', id);
   res.render('administracion-docs', {
@@ -275,6 +302,7 @@ router.get('/administracion/recupero-iva/:id', requireSeccion('administracion'),
     totalTodo: textoTotal(suma),
     ruta: `/administracion/recupero-iva/${id}`,
     volver: '/administracion/recupero-iva',
+    columnasImportes: true,
     filas,
     q,
     total,

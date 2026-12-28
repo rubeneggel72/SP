@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la contraseña y el rol. El bot solo responde a esos números. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
+    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la patente, la contraseña y el rol. El bot solo responde a esos números. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -15,6 +15,7 @@
           <th>Contraseña</th>
           <th>Nombre</th>
           <th>WhatsApp</th>
+          <th>Patente</th>
           <th>Avatar</th>
           <th>Nivel</th>
           <th>Alta</th>
@@ -38,6 +39,9 @@
             </td>
             <td>
               <input form="perfil-<%= u._id %>" type="text" name="whatsapp" maxlength="32" value="<%= u.whatsapp || '' %>" placeholder="54911..." autocomplete="off" aria-label="WhatsApp de <%= u.email %>">
+            </td>
+            <td>
+              <input form="perfil-<%= u._id %>" class="patente-usuario" type="text" name="patente" maxlength="12" value="<%= u.patente || '' %>" placeholder="AB123CD" autocomplete="off" spellcheck="false" aria-label="Patente de <%= u.email %>">
             </td>
             <td>
               <div class="inline">

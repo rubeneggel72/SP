@@ -19,11 +19,13 @@
   </button>
   <div class="captura-datos">
   <h2>Datos leídos</h2>
-  <div class="ficha">
+  <% const edita = Boolean(puedeEditar); %>
+  <% function textoImporte(valor) { return valor == null ? '' : formatPrecio(valor); } %>
+  <form class="ficha" id="form-datos" method="post" action="/capturas/<%= doc._id %>/datos">
     <% if (doc.tipo === 'factura') { %>
-    <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/clase">
       <label>Clasificación
-        <select name="clase">
+        <% if (edita) { %>
+        <select name="clase" data-nombre="Clasificación">
           <% if (!doc.clase) { %><option value="" selected>Elegí una</option><% } %>
           <option value="servicios" <%= doc.clase === 'servicios' ? 'selected' : '' %>>Servicios</option>
           <option value="proveedores" <%= doc.clase === 'proveedores' ? 'selected' : '' %>>Proveedores</option>
@@ -32,55 +34,77 @@
           <option value="recuperoiva" <%= doc.clase === 'recuperoiva' ? 'selected' : '' %>>Recupero IVA</option>
           <option value="reciboadelanto" <%= doc.clase === 'reciboadelanto' ? 'selected' : '' %>>Recibo adelanto</option>
         </select>
+        <% } else { %>
+        <input type="text" value="<%= etiquetaCategoria(doc.tipo, doc.clase) %>" readonly>
+        <% } %>
       </label>
-      <button class="boton" type="submit">Guardar</button>
-    </form>
+    <% } else if (doc.tipo === 'remito') { %>
+      <label>Categoría
+        <% if (edita) { %>
+        <select name="clase" data-nombre="Categoría">
+          <% if (!doc.clase) { %><option value="" selected>Elegí una</option><% } %>
+          <option value="proveedor" <%= doc.clase === 'proveedor' ? 'selected' : '' %>>Proveedor</option>
+          <option value="comun" <%= doc.clase === 'comun' ? 'selected' : '' %>>Común</option>
+        </select>
+        <% } else { %>
+        <input type="text" value="<%= etiquetaCategoria(doc.tipo, doc.clase) %>" readonly>
+        <% } %>
+      </label>
     <% } else if (doc.clase) { %>
       <label>Categoría<input type="text" value="<%= etiquetaCategoria(doc.tipo, doc.clase) %>" readonly></label>
     <% } %>
-    <label><%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %><input type="text" value="<%= doc.razonSocial || '—' %>" readonly></label>
-    <label>CUIT<input type="text" value="<%= doc.cuit || '—' %>" readonly></label>
-    <label>Número<input type="text" value="<%= doc.numero || '—' %>" readonly></label>
-    <% if (doc.tipo === 'remito' && doc.cliente) { %>
-      <label>Cliente<input type="text" value="<%= doc.cliente %>" readonly></label>
-    <% } %>
-    <% if (doc.clase === 'proveedores' || doc.clase === 'proveedor') { %>
-      <label>Orden de compra<input type="text" value="<%= doc.ordenCompra || '—' %>" readonly></label>
+    <label><%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %><input type="text" name="razonSocial" data-nombre="<%= doc.tipo === 'cheque' ? 'Banco' : 'Razón social' %>" value="<%= doc.razonSocial || '' %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>CUIT<input type="text" name="cuit" data-nombre="CUIT" value="<%= doc.cuit || '' %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>Número<input type="text" name="numero" data-nombre="Número" value="<%= doc.numero || '' %>" <%= edita ? '' : 'readonly' %>></label>
+    <% if (doc.tipo === 'factura') { %>
+      <label>Tipo de factura
+        <% if (edita) { %>
+        <select name="tipoFactura" data-nombre="Tipo de factura">
+          <option value="" <%= !doc.tipoFactura ? 'selected' : '' %>>—</option>
+          <% ['A', 'B', 'C', 'E', 'M', 'T'].forEach(function (letra) { %>
+            <option value="<%= letra %>" <%= doc.tipoFactura === letra ? 'selected' : '' %>><%= letra %></option>
+          <% }) %>
+        </select>
+        <% } else { %>
+        <input type="text" value="<%= doc.tipoFactura || '' %>" readonly>
+        <% } %>
+      </label>
     <% } %>
     <% if (doc.tipo === 'remito') { %>
-      <label>Orden<input type="text" value="<%= doc.ordenEntrega || doc.ordenCargadaNumero || '—' %>" readonly></label>
+      <label>Cliente<input type="text" name="cliente" data-nombre="Cliente" value="<%= doc.cliente || '' %>" <%= edita ? '' : 'readonly' %>></label>
     <% } %>
-    <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" value="<%= doc.precio == null ? '—' : (formatPrecio(doc.precio) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
-    <% if (doc.tipo === 'factura') { %>
-    <label>IVA<input type="text" value="<%= doc.iva == null ? '—' : (formatPrecio(doc.iva) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
-    <label>Otros impuestos<input type="text" value="<%= doc.otrosImpuestos == null ? '—' : (formatPrecio(doc.otrosImpuestos) + (doc.moneda ? ' ' + doc.moneda : '')) %>" readonly></label>
+    <% if (doc.clase === 'proveedores' || doc.clase === 'proveedor' || doc.tipo === 'factura') { %>
+      <label>Orden de compra<input type="text" name="ordenCompra" data-nombre="Orden de compra" value="<%= doc.ordenCompra || '' %>" <%= edita ? '' : 'readonly' %>></label>
+    <% } %>
+    <% if (doc.tipo === 'remito') { %>
+      <label>Orden<input type="text" name="ordenEntrega" data-nombre="Orden" value="<%= doc.ordenEntrega || doc.ordenCargadaNumero || '' %>" <%= edita ? '' : 'readonly' %>></label>
     <% } %>
     <% if (doc.tipo === 'factura') { %>
-      <% if (puedeEditar) { %>
-      <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/patente">
-        <label>Patente
-          <input type="text" name="patente" value="<%= doc.patente || '' %>" maxlength="12" autocomplete="off" spellcheck="false">
-        </label>
-        <button class="boton" type="submit">Guardar</button>
-      </form>
-      <% } else { %>
-      <label>Patente<input type="text" value="<%= doc.patente || '—' %>" readonly></label>
-      <% } %>
+    <label>Valor neto<input type="text" name="neto" data-nombre="Valor neto" inputmode="decimal" value="<%= textoImporte(importes.neto) %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>IVA<input type="text" name="iva" data-nombre="IVA" inputmode="decimal" value="<%= textoImporte(importes.iva) %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>Otros impuestos<input type="text" name="otrosImpuestos" data-nombre="Otros impuestos" inputmode="decimal" value="<%= textoImporte(importes.otrosImpuestos) %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>Total<input type="text" name="precio" data-nombre="Total" inputmode="decimal" value="<%= textoImporte(importes.total) %>" <%= edita ? '' : 'readonly' %>></label>
+    <label>Patente<input type="text" name="patente" data-nombre="Patente" value="<%= doc.patente || '' %>" maxlength="12" autocomplete="off" spellcheck="false" <%= edita ? '' : 'readonly' %>></label>
+    <% } else { %>
+    <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" name="precio" data-nombre="<%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %>" inputmode="decimal" value="<%= textoImporte(doc.precio) %>" <%= edita ? '' : 'readonly' %>></label>
     <% } %>
     <% if (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto') { %>
-      <form class="clase-doc ancho" method="post" action="/capturas/<%= doc._id %>/adelanto">
-        <label>Persona
-          <select name="usuario">
-            <% (usuarios || []).forEach(function (usuario) { %>
-              <option value="<%= usuario._id %>" <%= String(doc.usuarioId) === String(usuario._id) ? 'selected' : '' %>><%= usuario.nombre || usuario.email %></option>
-            <% }) %>
-          </select>
-        </label>
-        <label>Monto<input type="text" name="monto" value="<%= doc.precio == null ? '' : doc.precio %>" required></label>
-        <button class="boton" type="submit">Guardar persona y monto</button>
-      </form>
+      <label>Persona
+        <% if (edita) { %>
+        <select name="usuario" data-nombre="Persona">
+          <% (usuarios || []).forEach(function (usuario) { %>
+            <option value="<%= usuario._id %>" <%= String(doc.usuarioId) === String(usuario._id) ? 'selected' : '' %>><%= usuario.nombre || usuario.email %></option>
+          <% }) %>
+        </select>
+        <% } else { %>
+        <input type="text" value="<%= doc.usuario || '' %>" readonly>
+        <% } %>
+      </label>
     <% } %>
-  </div>
+  </form>
+  <% if (edita) { %>
+    <button class="primario guardar-datos" type="button" id="guardar-datos" data-confirma="1">Guardar</button>
+  <% } %>
   <% if (doc.lectura === 'sin-clave') { %>
     <p class="ayuda">La foto quedó guardada. Para leer los datos hay que configurar la clave de Grok en el servidor.</p>
   <% } else if (doc.lectura === 'error') { %>
@@ -159,6 +183,15 @@
   <% } %>
   </div>
 </section>
+<dialog class="panel" id="dlg-cambio">
+  <h2>Aceptar cambio</h2>
+  <p class="ayuda">¿Guardar estos cambios?</p>
+  <ul class="actividad-cambios" id="cambio-lista"></ul>
+  <div class="acciones-top">
+    <button class="primario" type="button" id="cambio-si">Aceptar</button>
+    <button class="boton" type="button" id="cambio-no">Cancelar</button>
+  </div>
+</dialog>
 <dialog class="panel popup-foto" id="popup-foto" hidden>
   <div class="actividad-cabeza">
     <h2><%= etiquetaCategoria(doc.tipo, doc.clase) %></h2>
@@ -166,6 +199,50 @@
   </div>
   <img class="captura-grande" src="/capturas/<%= doc._id %>/archivo" alt="<%= etiquetaTipo(doc.tipo) %>">
 </dialog>
+<script>
+  (function () {
+    const form = document.getElementById('form-datos');
+    const dialogo = document.getElementById('dlg-cambio');
+    const lista = document.getElementById('cambio-lista');
+    if (!form || !dialogo || !lista) return;
+    const campos = [...form.querySelectorAll('input[name], select[name]')];
+    function textoDe(campo) {
+      if (campo.tagName === 'SELECT') return (campo.selectedOptions[0] && campo.selectedOptions[0].textContent) || campo.value || '—';
+      return campo.value || '—';
+    }
+    const inicial = new Map(campos.map((campo) => [campo.name, { valor: campo.value, texto: textoDe(campo) }]));
+    function cambios() {
+      return campos.filter((campo) => campo.value !== inicial.get(campo.name).valor).map((campo) => {
+        const nombre = campo.dataset.nombre || campo.name;
+        return nombre + ': ' + inicial.get(campo.name).texto + ' → ' + textoDe(campo);
+      });
+    }
+    function pedirCambio() {
+      const lineas = cambios();
+      if (!lineas.length) return;
+      lista.replaceChildren();
+      lineas.forEach((linea) => {
+        const item = document.createElement('li');
+        item.textContent = linea;
+        lista.appendChild(item);
+      });
+      if (typeof dialogo.showModal === 'function') dialogo.showModal();
+    }
+    const guardar = document.getElementById('guardar-datos');
+    if (guardar) guardar.addEventListener('click', pedirCambio);
+    form.addEventListener('submit', (event) => {
+      if (form.dataset.aceptado === '1') return;
+      event.preventDefault();
+      pedirCambio();
+    });
+    document.getElementById('cambio-si').addEventListener('click', () => {
+      form.dataset.aceptado = '1';
+      dialogo.close();
+      form.requestSubmit();
+    });
+    document.getElementById('cambio-no').addEventListener('click', () => dialogo.close());
+  })();
+</script>
 <script>
   (function () {
     const abrir = document.getElementById('abrir-foto');
