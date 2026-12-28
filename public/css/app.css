@@ -2317,6 +2317,65 @@ table.datos td.col-ojo { width: 46px; text-align: center; padding-left: 6px; pad
 .precio.usa-est::placeholder { color: var(--blue); opacity: 1; }
 .filtros-conta { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 8px 0; }
 .buscador { display: flex; gap: 8px; align-items: center; padding: 10px 8px 0; }
+.buscador-arca { flex-wrap: wrap; }
+.buscador-arca label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.buscador-arca label input { flex: none; width: 118px; }
+.top nav .submenu button.arca-abrir.activo { background: var(--header); color: var(--ink); }
+dialog.panel.popup-arca {
+  width: min(760px, calc(100% - 32px));
+  padding: 28px 32px 24px;
+}
+dialog.panel.popup-arca h2 { font-size: 1.55rem; margin-bottom: 10px; }
+dialog.panel.popup-arca .ayuda { margin: 0 0 28px; font-size: 1.02rem; }
+.arca-empresas {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 48px;
+}
+.arca-empresa { display: flex; flex-direction: column; align-items: center; min-width: 220px; }
+.arca-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 28px 32px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 220px;
+}
+.arca-logo:hover, .arca-logo.abierto { border-color: var(--logo); background: var(--fila-hover); }
+.arca-logo .logo-empresa { width: 148px; height: 92px; }
+.arca-logo .logo-empresa img { width: 132px; height: 82px; }
+.arca-logo span:last-child { font-weight: 650; font-size: 1.25rem; }
+.arca-opciones {
+  display: none;
+  gap: 10px;
+  width: 100%;
+  margin-top: 14px;
+}
+.arca-opciones:not([hidden]) { display: grid; }
+.arca-opciones a {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--superficie);
+  font-size: 1.05rem;
+}
+.arca-opciones a:hover { background: var(--header); }
+@media (max-width: 640px) {
+  dialog.panel.popup-arca { padding: 20px 16px 16px; }
+  .arca-empresas { flex-direction: column; align-items: center; gap: 20px; }
+  .arca-empresa, .arca-logo { min-width: 0; width: min(240px, 100%); }
+}
 .buscador input { flex: 1; background: var(--campo-suave); border-color: #c5dde3; }
 .buscador select { flex: none; max-width: 240px; }
 .linea-stock { display: grid; grid-template-columns: 1fr 140px; gap: 0 16px; }

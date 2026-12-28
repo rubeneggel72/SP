@@ -1,0 +1,30 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>ARCA</h1>
+    <p class="ayuda">CUIT y clave fiscal de EC y ECU. Sputnik entra a Mis Comprobantes con esos datos. La clave queda guardada y no se vuelve a mostrar.</p>
+  </div>
+  <a class="boton" href="/administrador">Volver</a>
+</div>
+<% if (error) { %><div class="flash error"><%= error %></div><% } %>
+<% if (ok) { %><div class="flash ok">Datos de ARCA guardados.</div><% } %>
+<section class="panel carga">
+  <form class="ficha" method="post" action="/administrador/arca" autocomplete="off">
+    <% for (const empresa of empresas) { %>
+      <h2 class="ancho"><%= empresa.nombre %></h2>
+      <label class="ancho">CUIT de la empresa
+        <input name="cuit_<%= empresa.id %>" value="<%= empresa.cuit %>" inputmode="numeric" maxlength="13" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="ancho">CUIT para entrar
+        <input name="cuitIngreso_<%= empresa.id %>" value="<%= empresa.cuitIngreso %>" inputmode="numeric" maxlength="13" autocomplete="off" spellcheck="false" placeholder="Si queda vacío, se usa el CUIT de la empresa">
+      </label>
+      <label class="ancho">Clave
+        <input type="password" name="clave_<%= empresa.id %>" maxlength="80" autocomplete="new-password" spellcheck="false" placeholder="<%= empresa.claveGuardada ? 'Hay una clave guardada. Escribí otra solo para cambiarla.' : 'Clave fiscal' %>">
+      </label>
+    <% } %>
+    <div class="ancho">
+      <button class="primario" type="submit">Guardar</button>
+    </div>
+  </form>
+</section>
+<%- include('partials/footer') %>

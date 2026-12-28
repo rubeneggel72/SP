@@ -97,7 +97,7 @@
         <tr><td colspan="<%= elegir ? 9 : 8 %>" class="vacio"><%= hayFiltroLista ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay fotos. Se sacan desde la aplicación del celular.' %></td></tr>
       <% } %>
       <% filas.forEach(function (fila, i) { %>
-        <tr class="<%= i % 2 ? 'banda' : '' %>">
+        <tr class="<%= elegir ? '' : 'abre ' %><%= i % 2 ? 'banda' : '' %>"<% if (!elegir) { %> tabindex="0" data-href="/capturas/<%= fila._id %>"<% } %>>
           <td><% if (elegir) { %><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %><% } else { %><a href="/capturas/<%= fila._id %>"><%= fila.createdAt ? formatDia(fila.createdAt) : '—' %></a><% } %></td>
           <td><%= etiquetaCategoria(fila.tipo, fila.clase) %></td>
           <td><%= fila.tipo === 'factura' && fila.tipoFactura ? String(fila.tipoFactura).toUpperCase() : '—' %></td>
