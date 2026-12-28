@@ -1,6 +1,7 @@
 (function () {
   let pendientes = 0;
-  let espera = 0;
+  let navegando = false;
+  let gesto = 0;
 
   function marcaCarga(visible) {
     let capa = document.getElementById('adjunto-carga');
@@ -17,81 +18,148 @@
       document.body.appendChild(capa);
     }
     capa.hidden = !visible;
+    capa.style.pointerEvents = visible ? 'auto' : 'none';
   }
 
-  function esGuardar(boton) {
-    if (!boton || boton.disabled) return false;
-    const texto = String(boton.tagName === 'INPUT' ? boton.value : boton.textContent || '').replace(/\s+/g, ' ').trim();
-    return /^guardar\b/i.test(texto);
+  function rutaDe(url) {
+    try {
+      return new URL(url, location.href).pathname;
+    } catch (error) {
+      return '';
+    }
   }
 
-  function botonDe(form, submitter) {
-    if (submitter) return submitter;
-    const propios = [...form.querySelectorAll('button, input[type="submit"]')];
-    const externos = form.id
-      ? [...document.querySelectorAll('button[form="' + form.id + '"], input[form="' + form.id + '"]')]
-      : [];
-    return [...propios, ...externos].find((item) => item.type === 'submit' || item.tagName === 'INPUT') || null;
+  function pedidoExcluido(url, init) {
+    if (init && init.keepalive) return true;
+    const ruta = rutaDe(url);
+    if (!ruta) return false;
+    if (ruta.endsWith('/actualizar')) return true;
+    if (ruta === '/dolar' || ruta.endsWith('/dolar')) return true;
+    if (ruta === '/chat' || ruta.startsWith('/chat/')) return true;
+    if (ruta.includes('/actividad')) return true;
+    if (ruta.includes('/bot-whatsapp/estado')) return true;
+    return false;
   }
 
-  function terminarAjax() {
+  function esActualizar(form) {
+    const ruta = rutaDe(form.action || location.href);
+    if (ruta.endsWith('/actualizar')) return true;
+    const boton = form.querySelector('button[type="submit"], button:not([type]), input[type="submit"]');
+    const texto = boton ? String(boton.tagName === 'INPUT' ? boton.value : boton.textContent || '').replace(/\s+/g, ' ').trim() : '';
+    return texto === 'Actualizar';
+  }
+
+  function formExcluido(form) {
+    if (!(form instanceof HTMLFormElement)) return true;
+    if ((form.getAttribute('method') || '').toLowerCase() === 'dialog') return true;
+    if (form.id === 'form-actividad' || form.id === 'burbuja-form' || form.id === 'chat-form') return true;
+    return esActualizar(form);
+  }
+
+  function mostrarNavegacion() {
+    navegando = true;
+    marcaCarga(true);
+  }
+
+  function ocultarSiLibre() {
     window.setTimeout(() => {
-      if (pendientes || document.body.dataset.guardando !== 'ajax') return;
-      document.body.dataset.guardando = '';
+      if (navegando || pendientes) return;
       marcaCarga(false);
     }, 180);
   }
 
-  function iniciarAjax() {
-    document.body.dataset.guardando = 'ajax';
-    marcaCarga(true);
-    window.clearTimeout(espera);
-    espera = window.setTimeout(() => {
-      if (document.body.dataset.guardando === 'ajax' && !pendientes) {
-        document.body.dataset.guardando = '';
-        marcaCarga(false);
-      }
-    }, 700);
+  function enlaceNavega(enlace, event) {
+    if (!enlace || event.defaultPrevented || event.button !== 0) return false;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+    if (enlace.target && enlace.target !== '_self') return false;
+    if (enlace.hasAttribute('download')) return false;
+    const href = enlace.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || href.indexOf('javascript:') === 0) return false;
+    let url;
+    try {
+      url = new URL(enlace.href, location.href);
+    } catch (error) {
+      return false;
+    }
+    if (url.origin !== location.origin) return false;
+    return url.pathname !== location.pathname || url.search !== location.search;
   }
 
-  window.SputnikCarga = { mostrar: () => marcaCarga(true), ocultar: () => marcaCarga(false) };
+  function filaAbre(destino, event) {
+    const fila = destino.closest('tr.abre');
+    if (!fila || !fila.dataset.href) return false;
+    if (destino.closest('a, button, input, select, textarea, form')) return false;
+    if (destino.closest('[data-oc]')) return false;
+    return true;
+  }
+
+  window.SputnikCarga = {
+    mostrar: () => marcaCarga(true),
+    ocultar: () => {
+      if (navegando || pendientes) return;
+      marcaCarga(false);
+    },
+  };
 
   const original = window.fetch.bind(window);
   window.fetch = function (entrada, init) {
     const metodo = String((init && init.method) || (entrada && entrada.method) || 'GET').toUpperCase();
-    const seguir = document.body.dataset.guardando === 'ajax' && metodo !== 'GET' && metodo !== 'HEAD';
+    const url = typeof entrada === 'string' ? entrada : (entrada && entrada.url) || '';
     const pedido = original(entrada, init);
-    if (!seguir) return pedido;
+    if (pedidoExcluido(url, init)) return pedido;
+    const muta = metodo !== 'GET' && metodo !== 'HEAD';
+    const porGesto = Date.now() - gesto < 1200;
+    if (!muta && !porGesto) return pedido;
     pendientes += 1;
-    window.clearTimeout(espera);
     marcaCarga(true);
     return pedido.finally(() => {
       pendientes = Math.max(0, pendientes - 1);
-      if (!pendientes) terminarAjax();
+      if (!pendientes) ocultarSiLibre();
     });
   };
 
+  const enviarNativo = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function () {
+    if (!formExcluido(this)) mostrarNavegacion();
+    return enviarNativo.apply(this, arguments);
+  };
+
   document.addEventListener('click', (event) => {
-    const boton = event.target.closest('button');
-    if (!esGuardar(boton) || boton.type !== 'button' || boton.dataset.confirma === '1') return;
-    iniciarAjax();
-  }, true);
+    const destino = event.target;
+    if (!(destino instanceof Element)) return;
+    if (!destino.closest('input, textarea, select, option')) {
+      if (destino.closest('button, a, tr.abre, .kanban-card')) gesto = Date.now();
+    }
+    const enlace = destino.closest('a[href]');
+    if (enlaceNavega(enlace, event)) mostrarNavegacion();
+  });
+
+  document.addEventListener('dblclick', (event) => {
+    const destino = event.target;
+    if (!(destino instanceof Element)) return;
+    if (!filaAbre(destino, event)) return;
+    gesto = Date.now();
+    mostrarNavegacion();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const destino = event.target;
+    if (!(destino instanceof Element)) return;
+    if (filaAbre(destino, event) || (destino.classList.contains('kanban-card') && destino.dataset.href)) {
+      mostrarNavegacion();
+    }
+  });
 
   document.addEventListener('submit', (event) => {
     const form = event.target;
-    if (!(form instanceof HTMLFormElement)) return;
-    if (!esGuardar(botonDe(form, event.submitter))) return;
-    if (event.defaultPrevented) {
-      iniciarAjax();
-      return;
-    }
-    document.body.dataset.guardando = 'form';
-    marcaCarga(true);
+    if (!(form instanceof HTMLFormElement) || event.defaultPrevented || formExcluido(form)) return;
+    mostrarNavegacion();
   });
 
   window.addEventListener('pageshow', () => {
     pendientes = 0;
-    document.body.dataset.guardando = '';
+    navegando = false;
     marcaCarga(false);
   });
 })();

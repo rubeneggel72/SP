@@ -37,6 +37,7 @@ const { iniciarSesionWhatsapp } = require('./src/lib/botWhatsappSesion');
 const notificacionRoutes = require('./src/routes/notificaciones');
 const chatRoutes = require('./src/routes/chat');
 const { vigilarComprasKm } = require('./src/lib/comprasKm');
+const { vigilarArca } = require('./src/lib/arca');
 const sysRoutes = require('./src/routes/sys');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
 const { aplicarConfigSpmovil } = require('./src/lib/claveSpmovil');
@@ -172,6 +173,7 @@ connectDB(MONGO_URI)
     app.listen(PORT, () => {
       console.log(`Sputnik listo en http://localhost:${PORT}`);
       vigilarComprasKm();
+      vigilarArca();
       iniciarSesionWhatsapp().catch(() => {
         console.error('No se pudo retomar la sesión de WhatsApp.');
       });

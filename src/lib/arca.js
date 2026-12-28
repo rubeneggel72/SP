@@ -786,6 +786,87 @@ async function listarComprobantes(empresaId, tipo, desdeTexto, hastaTexto, opcio
   });
 }
 
+const ZONA_ARCA = 'America/Argentina/Buenos_Aires';
+const HORAS_ARCA = [7, 10, 13, 16, 19];
+const CLAVE_SLOT_ARCA = 'arca_sync_slot';
+let vigilandoArca = false;
+let actualizandoArca = false;
+
+function ahoraArgentina(fecha = new Date()) {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_ARCA,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(fecha);
+  const dato = Object.fromEntries(partes.filter((parte) => parte.type !== 'literal').map((parte) => [parte.type, parte.value]));
+  return {
+    fecha: `${dato.year}-${dato.month}-${dato.day}`,
+    hora: Number(dato.hour),
+  };
+}
+
+function slotArca(fecha = new Date()) {
+  const ahora = ahoraArgentina(fecha);
+  if (ahora.hora < 7 || ahora.hora > 19) return '';
+  const hora = [...HORAS_ARCA].reverse().find((item) => item <= ahora.hora);
+  if (hora == null) return '';
+  return `${ahora.fecha}T${String(hora).padStart(2, '0')}`;
+}
+
+async function actualizarRegistrosArca() {
+  const ayer = ayerLocal();
+  for (const empresa of Object.values(EMPRESAS)) {
+    const cred = await credencialesDe(empresa.id);
+    if (!cred || !cred.listas) continue;
+    for (const tipo of ['recibidas', 'emitidas']) {
+      try {
+        await conCandado(empresa.id, async () => {
+          const desdeSync = await inicioNovedades(empresa.id, tipo);
+          if (desdeSync <= ayer) await traerYGuardar(cred, tipo, desdeSync, ayer);
+        });
+      } catch (err) {
+        console.error(`ARCA: no se pudieron actualizar los comprobantes ${tipo} de ${empresa.nombre}.`);
+      }
+    }
+  }
+}
+
+async function tickArca() {
+  if (actualizandoArca) return;
+  const slot = slotArca();
+  if (!slot) return;
+  const hecho = await leerAjuste(CLAVE_SLOT_ARCA);
+  if (hecho === slot) return;
+  actualizandoArca = true;
+  try {
+    await actualizarRegistrosArca();
+    await guardarAjuste(CLAVE_SLOT_ARCA, slot);
+    console.log(`ARCA: comprobantes actualizados (${slot}).`);
+  } catch (err) {
+    console.error('ARCA: no se pudo completar la actualización automática.');
+  } finally {
+    actualizandoArca = false;
+  }
+}
+
+function vigilarArca() {
+  if (vigilandoArca) return;
+  vigilandoArca = true;
+  tickArca().catch(() => {
+    console.error('ARCA: no se pudo completar la actualización automática.');
+  });
+  const timer = setInterval(() => {
+    tickArca().catch(() => {
+      console.error('ARCA: no se pudo completar la actualización automática.');
+    });
+  }, 60 * 1000);
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
 module.exports = {
   EMPRESAS,
   empresaDe,
@@ -798,4 +879,6 @@ module.exports = {
   formatFechaAr,
   ayerLocal,
   cuitValido,
+  vigilarArca,
+  slotArca,
 };
