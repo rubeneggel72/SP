@@ -18,7 +18,7 @@
   <div class="acciones">
     <% if (orden.editable) { %>
       <button class="primario" type="submit" form="form-retrabajo">Guardar</button>
-      <button class="primario" type="submit" form="form-retrabajo" formaction="/ingenieria/retrabajos/<%= orden.id %>/aprobar" onclick="return confirm('¿Aprobar esta orden, descontar el stock y crear las órdenes de manufactura?')">Aprobar</button>
+      <button class="primario" type="submit" form="form-retrabajo" formaction="/ingenieria/retrabajos/<%= orden.id %>/aprobar" onclick="return confirm('¿Aprobar esta orden y crear las órdenes de manufactura?')">Aprobar</button>
     <% } %>
     <form method="post" action="/ingenieria/retrabajos/<%= orden.id %>/borrar" onsubmit="return confirm('¿Borrar esta orden de retrabajo?<%= orden.manufacturas.length ? ' También se borran las órdenes de manufactura.' : '' %>')">
       <button class="boton peligro" type="submit">Borrar</button>

@@ -6,7 +6,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, coincideBusqueda } = require('../lib/texto');
 const { formatDia, formatCantidad } = require('../lib/format');
-const { buscarProductos, ajustarExistenciaOdoo } = require('../lib/stock');
+const { buscarProductos } = require('../lib/stock');
 const { crearOrdenFabricacion, agregarMaterialOrden, borrarOrdenFabricacion } = require('../lib/manufactura');
 const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const { enConfeccion, manufacturasDe, restaurarStockRetrabajo } = require('../lib/retrabajos');
@@ -35,8 +35,8 @@ function cantidadDe(valor) {
   return Math.round(n * 1000) / 1000;
 }
 
-function origenDe(orden, linea) {
-  return `${orden.numero} · Retrabajo - ${linea.nombre || 'producto'}`;
+function origenDe(orden) {
+  return orden.numero;
 }
 
 async function siguienteNumero() {
@@ -228,21 +228,15 @@ router.post('/ingenieria/retrabajos/:id/aprobar', ver, asyncRoute(async (req, re
     return res.redirect(`/ingenieria/retrabajos/${orden._id}`);
   }
   const creadas = [];
-  const descontados = [];
   try {
     const lineas = await guardarConfeccion(orden, req.body);
     if (!lineas.length) throw new Error('Agregá al menos un producto antes de aprobar.');
-    for (const linea of lineas) {
-      if (linea.existencia + 0.0001 < linea.cantidad) {
-        throw new Error(`No hay existencia suficiente de ${linea.nombre || 'un producto'}.`);
-      }
-    }
     const manufacturas = [];
     for (const linea of lineas) {
       const creada = await crearOrdenFabricacion({
         productoId: linea.productoId,
         cantidad: linea.cantidad,
-        origen: origenDe(orden, linea),
+        origen: origenDe(orden),
         equipo: false,
         productoTexto: linea.nombre,
         cliente: '',
@@ -250,15 +244,13 @@ router.post('/ingenieria/retrabajos/:id/aprobar', ver, asyncRoute(async (req, re
       });
       creadas.push(creada.odooId);
       await agregarMaterialOrden(creada.odooId, linea.productoId, linea.cantidad);
-      await ajustarExistenciaOdoo(linea.productoId, -linea.cantidad);
-      descontados.push({ productoId: linea.productoId, cantidad: linea.cantidad });
       manufacturas.push({
         productoId: linea.productoId,
         nombre: linea.nombre || '',
         cantidad: linea.cantidad,
         odooId: creada.odooId,
         referencia: creada.referencia || '',
-        descontado: true,
+        descontado: false,
         cantidadDevuelta: 0,
       });
     }
@@ -268,11 +260,8 @@ router.post('/ingenieria/retrabajos/:id/aprobar', ver, asyncRoute(async (req, re
     orden.manufacturaRef = manufacturas.map((item) => item.referencia).filter(Boolean).join(', ');
     orden.texto = textoOrden(orden);
     await orden.save();
-    avisar(req, 'ok', `Orden aprobada. Se descontó el stock y se creó ${manufacturas.length === 1 ? 'la orden de manufactura' : 'las órdenes de manufactura'} ${orden.manufacturaRef || ''}.`.trim());
+    avisar(req, 'ok', `Orden aprobada. Se creó ${manufacturas.length === 1 ? 'la orden de manufactura' : 'las órdenes de manufactura'} ${orden.manufacturaRef || ''}.`.trim());
   } catch (err) {
-    for (const item of descontados) {
-      try { await ajustarExistenciaOdoo(item.productoId, item.cantidad); } catch (volverErr) { /* el stock quedó descontado */ }
-    }
     for (const odooId of creadas) {
       try { await borrarOrdenFabricacion(odooId); } catch (borrarErr) { /* la orden de manufactura quedó creada */ }
     }
