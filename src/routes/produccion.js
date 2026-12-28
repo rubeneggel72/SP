@@ -34,7 +34,7 @@ const { clip, parseCantidad, formatCantidad, formatDia, formatFecha, parsePrecio
 const { ROLES: ROLES_EMPLEADO, costosDeOrdenes, leerValores, leerIndices, guardarValores } = require('../lib/manoObra');
 const { leerOrdenCompra, agregarCorteACompra, leerCantidadesRecibidas, asignarUrlCompra } = require('../lib/compra');
 const { crearOrdenTercerizacion, anularOrdenTercerizacion, comprasVivas } = require('../lib/compras');
-const { listarReposicionProduccion } = require('../lib/materialesCompra');
+const { listarReposicionProduccion, recibidoDeAlmacen, aplicarEntregasReparacionPendientes } = require('../lib/materialesCompra');
 const { etiquetaNivel } = require('../lib/roles');
 const { notificarCorteNuevo, notificarDocumentoNuevo } = require('../lib/notificar');
 const { crearProyectoOrden, eliminarProyectoOrden, nombreProyectoOrden } = require('../lib/proyectos');
@@ -433,7 +433,10 @@ async function mostrarOrden(res, orden, extra) {
   } catch (err) {
     listasError = 'No se pudieron leer las listas de materiales.';
   }
+  let recibidoAlmacen = new Map();
   try {
+    await aplicarEntregasReparacionPendientes();
+    recibidoAlmacen = await recibidoDeAlmacen(orden._id);
     materialesOdoo = await materialesDeOrden(orden.odooId);
     const idsOdoo = [...new Set(materialesOdoo.map((linea) => Number(linea.productoId)).filter(Boolean))];
     if (idsOdoo.length) {
@@ -441,8 +444,30 @@ async function mostrarOrden(res, orden, extra) {
       const codigos = new Map(productos.map((producto) => [producto.odooId, producto.codigo || '']));
       materialesOdoo.forEach((linea) => { linea.codigo = codigos.get(linea.productoId) || ''; });
     }
+    const recibido = recibidoAlmacen;
+    const necesario = new Map();
+    materialesOdoo.forEach((linea) => {
+      const id = Number(linea.productoId);
+      if (!id) return;
+      necesario.set(id, Math.round(((necesario.get(id) || 0) + (Number(linea.cantidad) || 0)) * 1000) / 1000);
+    });
+    materialesOdoo.forEach((linea) => {
+      const id = Number(linea.productoId);
+      const pide = id ? (necesario.get(id) || 0) : (Number(linea.cantidad) || 0);
+      const hay = id ? (recibido.get(id) || 0) : 0;
+      linea.recibida = hay;
+      linea.necesaria = pide;
+      linea.luzRecibida = hay <= 0.0001 ? 'no' : (hay + 0.0001 >= pide ? 'hay' : 'parcial');
+    });
   } catch (err) {
     materialesOdooError = 'No se pudieron leer los materiales cargados en Odoo.';
+  }
+  const materialesRecibidos = materialesOdoo.filter((linea) => Number(linea.productoId));
+  let luzMateriales = '';
+  if (materialesRecibidos.length) {
+    const completos = materialesRecibidos.every((linea) => linea.luzRecibida === 'hay');
+    const alguno = materialesRecibidos.some((linea) => (Number(linea.recibida) || 0) > 0.0001);
+    luzMateriales = completos ? 'hay' : (alguno ? 'parcial' : 'no');
   }
   const elegida = Number(orden.listaElegidaId) || null;
   let listaVista = listasProducto.find((lista) => lista.id === elegida) || null;
@@ -474,6 +499,18 @@ async function mostrarOrden(res, orden, extra) {
     lineasExtra.forEach(marcar);
     totalLista.forEach(marcar);
   }
+  const marcarRecibida = (linea, pide) => {
+    const id = Number(linea.productoId);
+    const hay = id ? (recibidoAlmacen.get(id) || 0) : 0;
+    const necesarioLinea = Number(pide) || 0;
+    linea.recibida = hay;
+    linea.luzRecibida = hay <= 0.0001 ? 'no' : (hay + 0.0001 >= necesarioLinea ? 'hay' : 'parcial');
+  };
+  if (listaVista) {
+    listaVista.lineas.forEach((linea) => marcarRecibida(linea, (Number(linea.porUsar) || 0) * (Number(orden.cantidad) || 0)));
+  }
+  lineasExtra.forEach((linea) => marcarRecibida(linea, (Number(linea.porUsar) || 0) * (Number(orden.cantidad) || 0)));
+  totalLista.forEach((linea) => marcarRecibida(linea, linea.porUsar));
   res.render('orden', {
     title: orden.referencia || 'Orden de manufactura',
     seccion: sector,
@@ -501,6 +538,7 @@ async function mostrarOrden(res, orden, extra) {
     productoOrdenId: productoLocal ? productoLocal.odooId : null,
     materialesOdoo,
     materialesOdooError,
+    luzMateriales,
   });
 }
 

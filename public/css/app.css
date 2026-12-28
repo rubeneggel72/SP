@@ -1145,6 +1145,25 @@ button.ojo-despiece[aria-expanded="true"] { color: var(--green); }
 }
 .listas-orden .luz-stock.hay { background: #00b140; }
 .listas-orden .luz-stock.no { background: #d64545; }
+.materiales-odoo .luz-stock {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+.materiales-odoo .luz-stock.hay { background: #00b140; }
+.materiales-odoo .luz-stock.parcial { background: #e0b000; }
+.materiales-odoo .luz-stock.no { background: #d64545; }
+.materiales-odoo td.recibida-almacen,
+.listas-orden td.recibida-almacen { white-space: nowrap; }
+.materiales-odoo td.recibida-almacen .luz-stock,
+.listas-orden td.recibida-almacen .luz-stock {
+  margin-right: 0;
+  margin-left: 8px;
+}
+.listas-orden .luz-stock.parcial { background: #e0b000; }
 .lista-material.viendo th.asa,
 .lista-material.viendo td.asa,
 .lista-material.viendo button.x,

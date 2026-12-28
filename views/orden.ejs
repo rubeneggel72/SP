@@ -90,7 +90,12 @@
 
 <section class="panel tabla-panel materiales-odoo">
   <div class="panel-titulo">
-    <h2>Lista de Materiales de la orden</h2>
+    <h2>
+      <% if (luzMateriales) { %>
+        <span class="luz-stock <%= luzMateriales %>" title="<%= luzMateriales === 'hay' ? 'Se recibieron todos los materiales del almacén' : (luzMateriales === 'parcial' ? 'La recepción del almacén está incompleta' : 'Todavía no se recibió material del almacén') %>" aria-label="<%= luzMateriales === 'hay' ? 'Se recibieron todos los materiales del almacén' : (luzMateriales === 'parcial' ? 'La recepción del almacén está incompleta' : 'Todavía no se recibió material del almacén') %>"></span>
+      <% } %>
+      Lista de Materiales de la orden
+    </h2>
   </div>
   <p class="ayuda lista-origen">Componentes cargados en Odoo, también los que figuran como consumidos.</p>
   <% if (permisos.editarMateriales) { %>
@@ -120,6 +125,7 @@
         <tr>
           <th>Producto</th>
           <th class="num">Cantidad</th>
+          <th class="num">Cantidad recibida</th>
           <th class="num">Consumida</th>
           <th>Unidad</th>
           <th>Estado</th>
@@ -128,7 +134,7 @@
       </thead>
       <tbody>
         <% if (!materialesOdoo.length && !cortes.length) { %>
-          <tr><td colspan="<%= permisos.editarMateriales ? 6 : 5 %>" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
+          <tr><td colspan="<%= permisos.editarMateriales ? 7 : 6 %>" class="vacio">Esta orden no tiene materiales cargados en Odoo.</td></tr>
         <% } %>
         <% materialesOdoo.forEach(function (linea, i) { %>
           <tr class="<%= i % 2 ? 'banda' : '' %>">
@@ -149,6 +155,10 @@
               <% } else { %>
               <%= formatCantidad(linea.cantidad) %>
               <% } %>
+            </td>
+            <td class="num recibida-almacen">
+              <%= formatCantidad(linea.recibida || 0) %>
+              <span class="luz-stock <%= linea.luzRecibida || 'no' %>" title="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>" aria-label="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>"></span>
             </td>
             <td class="num"><%= formatCantidad(linea.consumida) %></td>
             <td><%= linea.unidad || 'Cantidad' %></td>
@@ -176,7 +186,7 @@
                 </a>
               <% } %>
             </td>
-            <td colspan="<%= permisos.editarMateriales ? 5 : 4 %>"></td>
+            <td colspan="<%= permisos.editarMateriales ? 6 : 5 %>"></td>
           </tr>
         <% }) %>
       </tbody>
@@ -218,7 +228,8 @@
       if (linea.hayStock) return 'Hay ' + hay;
       return 'Hay ' + hay + ', se necesitan ' + formatCantidad(linea.necesario || 0);
     } %>
-    <div class="lista-orden-armado" id="lista-orden-armado" data-lista="<%= listaVista.id %>" data-cantidad="<%= Number(orden.cantidad) || 0 %>" data-guardar="/produccion/ordenes/<%= orden._id %>/lista/lineas">
+      <% const recibidoVista = {}; materialesOdoo.forEach(function (linea) { if (linea.productoId) recibidoVista[linea.productoId] = Number(linea.recibida) || 0; }); if (listaVista) listaVista.lineas.forEach(function (linea) { if (linea.productoId) recibidoVista[linea.productoId] = Number(linea.recibida) || 0; }); lineasExtra.forEach(function (linea) { if (linea.productoId) recibidoVista[linea.productoId] = Number(linea.recibida) || 0; }); %>
+      <div class="lista-orden-armado" id="lista-orden-armado" data-lista="<%= listaVista.id %>" data-cantidad="<%= Number(orden.cantidad) || 0 %>" data-guardar="/produccion/ordenes/<%= orden._id %>/lista/lineas" data-recibido="<%= JSON.stringify(recibidoVista) %>">
       <% if (permisos.editarMateriales) { %>
       <div class="acciones-top lista-orden-acciones">
         <button type="button" class="primario" id="agregar-material-orden">Agregar materiales</button>
@@ -239,13 +250,14 @@
                 <th>Producto</th>
                 <th class="num">Por usar</th>
                 <th class="num">Usado</th>
+                <th class="num">Cantidad recibida</th>
                 <th>Unidad</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               <% if (!listaVista.lineas.length && !lineasExtra.length) { %>
-                <tr class="vacio-lista"><td colspan="5" class="vacio">Esta lista no tiene materiales.</td></tr>
+                <tr class="vacio-lista"><td colspan="6" class="vacio">Esta lista no tiene materiales.</td></tr>
               <% } %>
               <% listaVista.lineas.forEach(function (linea, i) { %>
                 <tr class="base <%= i % 2 ? 'banda' : '' %>" data-id="<%= linea.productoId || '' %>" data-nombre="<%= linea.nombre || '' %>" data-codigo="<%= linea.codigo || '' %>" data-unidad="<%= linea.unidad || 'Cantidad' %>" data-por="<%= linea.porUsar %>" data-usado="<%= linea.usado %>" data-existencia="<%= linea.existencia || 0 %>">
@@ -256,6 +268,7 @@
                   </td>
                   <td class="num"><%= formatCantidad(linea.porUsar) %></td>
                   <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td class="num recibida-almacen"><%= formatCantidad(linea.recibida || 0) %> <span class="luz-stock <%= linea.luzRecibida || 'no' %>" title="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>" aria-label="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>"></span></td>
                   <td><%= linea.unidad || 'Cantidad' %></td>
                   <td></td>
                 </tr>
@@ -270,11 +283,13 @@
                   <% if (permisos.editarMateriales) { %>
                   <td class="num"><input class="linea-num por-usar" type="text" inputmode="decimal" value="<%= formatCantidad(linea.porUsar) %>" aria-label="Por usar"></td>
                   <td class="num"><input class="linea-num usado" type="text" inputmode="decimal" value="<%= formatCantidad(linea.usado) %>" aria-label="Usado"></td>
+                  <td class="num recibida-almacen"><%= formatCantidad(linea.recibida || 0) %> <span class="luz-stock <%= linea.luzRecibida || 'no' %>" title="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>" aria-label="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>"></span></td>
                   <td><%= linea.unidad || 'Cantidad' %></td>
                   <td><button type="button" class="x" aria-label="Quitar material">×</button></td>
                   <% } else { %>
                   <td class="num"><%= formatCantidad(linea.porUsar) %></td>
                   <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td class="num recibida-almacen"><%= formatCantidad(linea.recibida || 0) %> <span class="luz-stock <%= linea.luzRecibida || 'no' %>" title="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>" aria-label="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>"></span></td>
                   <td><%= linea.unidad || 'Cantidad' %></td>
                   <td></td>
                   <% } %>
@@ -300,12 +315,13 @@
                 <th>Producto</th>
                 <th class="num">Por usar</th>
                 <th class="num">Usado</th>
+                <th class="num">Cantidad recibida</th>
                 <th>Unidad</th>
               </tr>
             </thead>
             <tbody>
               <% if (!totalLista.length) { %>
-                <tr><td colspan="4" class="vacio">No hay materiales para totalizar.</td></tr>
+                <tr><td colspan="5" class="vacio">No hay materiales para totalizar.</td></tr>
               <% } %>
               <% totalLista.forEach(function (linea, i) { %>
                 <tr class="<%= i % 2 ? 'banda' : '' %>">
@@ -316,6 +332,7 @@
                   </td>
                   <td class="num"><%= formatCantidad(linea.porUsar) %></td>
                   <td class="num"><%= formatCantidad(linea.usado) %></td>
+                  <td class="num recibida-almacen"><%= formatCantidad(linea.recibida || 0) %> <span class="luz-stock <%= linea.luzRecibida || 'no' %>" title="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>" aria-label="<%= linea.luzRecibida === 'hay' ? 'Recibida completa' : (linea.luzRecibida === 'parcial' ? 'Recibida a medias' : 'Sin recibir') %>"></span></td>
                   <td><%= linea.unidad || 'Cantidad' %></td>
                 </tr>
               <% }) %>
@@ -677,6 +694,22 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
     const totalBody = document.querySelector('#tabla-total-orden tbody');
     const estado = document.getElementById('estado-lineas-orden');
     const cantidad = Number(armado.dataset.cantidad) || 0;
+    let recibidoMapa = {};
+    try { recibidoMapa = JSON.parse(armado.dataset.recibido || '{}'); } catch (error) { recibidoMapa = {}; }
+
+    function celdaRecibida(productoId, necesario) {
+      const hay = Number(recibidoMapa[productoId]) || 0;
+      const luz = hay <= 0.0001 ? 'no' : (hay + 0.0001 >= necesario ? 'hay' : 'parcial');
+      const td = document.createElement('td');
+      td.className = 'num recibida-almacen';
+      td.appendChild(document.createTextNode(textoCantidad(hay) + ' '));
+      const marca = document.createElement('span');
+      marca.className = 'luz-stock ' + luz;
+      marca.title = luz === 'hay' ? 'Recibida completa' : (luz === 'parcial' ? 'Recibida a medias' : 'Sin recibir');
+      marca.setAttribute('aria-label', marca.title);
+      td.appendChild(marca);
+      return td;
+    }
 
     function textoCantidad(valor) {
       const n = Number(valor);
@@ -732,7 +765,7 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
       if (!orden.length) {
         const tr = document.createElement('tr');
         const td = document.createElement('td');
-        td.colSpan = 4;
+        td.colSpan = 5;
         td.className = 'vacio';
         td.textContent = 'No hay materiales para totalizar.';
         tr.appendChild(td);
@@ -762,7 +795,7 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
         usado.textContent = textoCantidad(linea.usado * cantidad);
         const unidad = document.createElement('td');
         unidad.textContent = linea.unidad;
-        tr.append(producto, por, usado, unidad);
+        tr.append(producto, por, usado, celdaRecibida(id, necesario), unidad);
         totalBody.appendChild(tr);
       });
       tbody.querySelectorAll('tr.base, tr.extra').forEach(function (tr) {
@@ -831,7 +864,7 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
       quitar.setAttribute('aria-label', 'Quitar material');
       quitar.textContent = '×';
       quitarTd.appendChild(quitar);
-      tr.append(producto, porTd, usadoTd, unidad, quitarTd);
+      tr.append(producto, porTd, usadoTd, celdaRecibida(id, cantidad), unidad, quitarTd);
       tbody.appendChild(tr);
       por.focus();
       pintarTotal();
@@ -858,7 +891,7 @@ document.querySelectorAll('td.nota-corte[data-guardar]').forEach((td) => {
         const vacio = document.createElement('tr');
         vacio.className = 'vacio-lista';
         const td = document.createElement('td');
-        td.colSpan = 5;
+        td.colSpan = 6;
         td.className = 'vacio';
         td.textContent = 'Esta lista no tiene materiales.';
         vacio.appendChild(td);

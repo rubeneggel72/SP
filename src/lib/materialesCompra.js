@@ -303,6 +303,21 @@ async function completarFilasMateriales(filas, paraProduccion) {
   return filas;
 }
 
+async function recibidoDeAlmacen(ordenId) {
+  const mapa = new Map();
+  if (!ordenId) return mapa;
+  const docs = await OrdenAlmacenProduccion.find({ ordenId, estado: 'aprobado' }).select('lineas').lean();
+  docs.forEach((doc) => {
+    (doc.lineas || []).forEach((linea) => {
+      const id = Number(linea.productoId);
+      const cant = Number(linea.entregada) || 0;
+      if (!id || !cant) return;
+      mapa.set(id, redondearCantidad((mapa.get(id) || 0) + cant));
+    });
+  });
+  return mapa;
+}
+
 async function listarMaterialesCompra() {
   await aplicarEntregasReparacionPendientes();
   await aplicarEntregasProduccionPendientes();
@@ -639,6 +654,8 @@ async function listarEntregasAlmacen() {
 
 module.exports = {
   listarMaterialesCompra,
+  recibidoDeAlmacen,
+  aplicarEntregasReparacionPendientes,
   listarReposicionProduccion,
   componentesSeleccionados,
   crearEntregasAlmacen,
