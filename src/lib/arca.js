@@ -565,7 +565,7 @@ function filaDeLista(raw, tipoLista) {
     const punto = padNumero(raw[col.puntoVenta], 4);
     const nro = padNumero(raw[col.numero], 8);
     if (!fecha && !nro) return null;
-    return {
+    const fila = {
       fecha,
       tipo: nombreTipo(raw[col.tipo]),
       puntoVenta: punto,
@@ -575,6 +575,16 @@ function filaDeLista(raw, tipoLista) {
       razonSocial: String(raw[col.razonSocial] || '').trim(),
       total: parseMonto(raw[col.total]),
     };
+    if (tipoLista !== 'E') {
+      fila.tipoCodigo = String(raw[col.tipo] ?? '').trim();
+      fila.codigoAutorizacion = String(raw[8] || '').trim();
+      fila.netoGravado = parseMonto(raw[40]);
+      fila.netoNoGravado = parseMonto(raw[42]);
+      fila.opExentas = parseMonto(raw[44]);
+      fila.otrosTributos = parseMonto(raw[46]);
+      fila.totalIva = parseMonto(raw[48]);
+    }
+    return fila;
   }
   return null;
 }
@@ -682,6 +692,13 @@ async function guardarComprobantes(empresaId, tipo, filas) {
             comprobante: fila.comprobante,
             cuit: fila.cuit,
             razonSocial: fila.razonSocial,
+            tipoCodigo: fila.tipoCodigo || '',
+            codigoAutorizacion: fila.codigoAutorizacion || '',
+            netoGravado: fila.netoGravado == null ? null : fila.netoGravado,
+            netoNoGravado: fila.netoNoGravado == null ? null : fila.netoNoGravado,
+            opExentas: fila.opExentas == null ? null : fila.opExentas,
+            otrosTributos: fila.otrosTributos == null ? null : fila.otrosTributos,
+            totalIva: fila.totalIva == null ? null : fila.totalIva,
             total: fila.total,
             clave,
           },
@@ -731,6 +748,68 @@ async function inicioNovedades(empresaId, tipo) {
   const desde = new Date(ultimo.fechaOrden);
   desde.setDate(desde.getDate() - 7);
   return desde < piso ? piso : desde;
+}
+
+async function filasCrudasDelDia(empresaId, tipo, fechaTexto) {
+  const cred = await credencialesDe(empresaId);
+  if (!cred || !cred.cuit || !cred.clave) {
+    throw new Error(`Falta el CUIT o la clave de ${cred && cred.empresa ? cred.empresa.nombre : 'EC'}.`);
+  }
+  const fecha = parseFechaAr(fechaTexto);
+  if (!fecha) throw new Error('La fecha de ARCA no es válida.');
+  const tipoLista = tipo === 'emitidas' ? 'E' : 'R';
+  return conCandado(empresaId, async () => {
+    try {
+      return await consultarRango(await sesionDe(cred), cred, tipoLista, fecha, fecha);
+    } catch (err) {
+      if (!err.sesionVencida) throw err;
+      sesiones.delete(cred.empresa.id);
+      return consultarRango(await sesionDe(cred), cred, tipoLista, fecha, fecha);
+    }
+  });
+}
+
+function codigoDeTipo(doc) {
+  if (doc && doc.tipoCodigo) return String(doc.tipoCodigo);
+  const hallado = Object.entries(TIPOS).find(([, nombre]) => nombre === (doc && doc.tipoComprobante));
+  return hallado ? hallado[0] : '';
+}
+
+async function vistaArca(id) {
+  let doc = await ComprobanteArca.findById(id).lean();
+  if (!doc) {
+    const error = new Error('No está ese comprobante de ARCA.');
+    error.status = 404;
+    throw error;
+  }
+  if (doc.tipo === 'recibidas' && !doc.codigoAutorizacion) {
+    try {
+      const crudas = await filasCrudasDelDia(doc.empresa, doc.tipo, doc.fecha);
+      await guardarComprobantes(doc.empresa, doc.tipo, filasDeCrudas(crudas, 'R'));
+      doc = await ComprobanteArca.findById(id).lean() || doc;
+    } catch (err) {
+      if (!doc.total && doc.netoGravado == null) throw err;
+    }
+  }
+  const cred = await credencialesDe(doc.empresa);
+  const codigo = codigoDeTipo(doc);
+  const punto = padNumero(doc.puntoVenta, 5);
+  const numero = padNumero(doc.numero, 8);
+  return {
+    cuitEmpresa: cred && cred.cuit ? cred.cuit : '',
+    fecha: doc.fecha || '',
+    tipo: [codigo, doc.tipoComprobante].filter(Boolean).join(' - '),
+    numero: [punto, numero].filter(Boolean).join('-'),
+    codigoAutorizacion: doc.codigoAutorizacion || '',
+    cuit: doc.cuit || '',
+    razonSocial: doc.razonSocial || '',
+    netoGravado: doc.netoGravado == null ? null : doc.netoGravado,
+    netoNoGravado: doc.netoNoGravado == null ? null : doc.netoNoGravado,
+    opExentas: doc.opExentas == null ? null : doc.opExentas,
+    otrosTributos: doc.otrosTributos == null ? null : doc.otrosTributos,
+    totalIva: doc.totalIva == null ? null : doc.totalIva,
+    total: doc.total == null ? null : doc.total,
+  };
 }
 
 async function traerYGuardar(cred, tipo, desde, hasta) {
@@ -819,6 +898,18 @@ function slotArca(fecha = new Date()) {
   return `${ahora.fecha}T${String(hora).padStart(2, '0')}`;
 }
 
+async function actualizarRecibidas() {
+  const ayer = ayerLocal();
+  for (const empresa of Object.values(EMPRESAS)) {
+    const cred = await credencialesDe(empresa.id);
+    if (!cred || !cred.listas) continue;
+    await conCandado(empresa.id, async () => {
+      const desdeSync = await inicioNovedades(empresa.id, 'recibidas');
+      if (desdeSync <= ayer) await traerYGuardar(cred, 'recibidas', desdeSync, ayer);
+    });
+  }
+}
+
 async function actualizarRegistrosArca() {
   const ayer = ayerLocal();
   for (const empresa of Object.values(EMPRESAS)) {
@@ -877,6 +968,9 @@ module.exports = {
   guardarCredenciales,
   credencialesDe,
   listarComprobantes,
+  filasCrudasDelDia,
+  vistaArca,
+  actualizarRecibidas,
   rangoPorDefecto,
   aniosConsulta,
   parseFechaAr,

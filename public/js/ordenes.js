@@ -3,6 +3,7 @@ if (corteMarcado) corteMarcado.scrollIntoView({ block: 'center' });
 
 document.querySelectorAll('tr.abre').forEach((tr) => {
   tr.addEventListener('dblclick', (event) => {
+    if (tr.dataset.panel) return;
     if (event.target.closest('a, button, input, form')) return;
     const oc = event.target.closest('[data-oc]');
     if (oc && oc.dataset.oc) {

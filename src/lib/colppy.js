@@ -422,4 +422,8 @@ module.exports = {
   sincronizarColppy,
   completarIvasColppy,
   listarComprobantesColppy,
+  pedir,
+  listarTodo,
+  listarEmpresas,
+  esDemo,
 };

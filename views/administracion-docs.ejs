@@ -7,7 +7,14 @@
       <p class="ayuda"><%= typeof totalEtiqueta !== 'undefined' && totalEtiqueta ? totalEtiqueta : 'Total de todo' %>: <%= totalTodo %></p>
     <% } %>
   </div>
-  <% if (volver) { %>
+  <% if (typeof columnasGastos !== 'undefined' && columnasGastos) { %>
+    <div class="acciones-top">
+      <form method="post" action="/administracion/gastos/actualizar" id="gastos-actualizar">
+        <input type="hidden" name="volver" value="<%= typeof volverGastos !== 'undefined' && volverGastos ? volverGastos : '/administracion/gastos' %>">
+        <button class="boton" type="submit">Actualizar</button>
+      </form>
+    </div>
+  <% } else if (volver) { %>
     <a class="boton" href="<%= volver %>">Volver</a>
   <% } %>
 </div>
@@ -23,6 +30,7 @@
       <input type="hidden" name="col" id="filtro-col" value="<%= typeof col !== 'undefined' && col && !(col === 'fecha' && dir === 'desc') ? col : '' %>">
       <input type="hidden" name="dir" id="filtro-dir" value="<%= typeof col !== 'undefined' && col && !(col === 'fecha' && dir === 'desc') ? dir : '' %>">
       <input type="hidden" name="luz" id="filtro-luz" value="<%= lucesActuales.join(',') %>">
+      <input type="hidden" name="cargar" id="filtro-cargar" value="<%= typeof porCargar !== 'undefined' && porCargar ? '1' : '' %>">
       <input type="hidden" name="empresa" id="filtro-empresa" value="<%= empresasActuales.join(',') %>">
       <label>Desde<input type="date" name="desde" value="<%= desde || '' %>" aria-label="Desde"></label>
       <label>Hasta<input type="date" name="hasta" value="<%= hasta || '' %>" aria-label="Hasta"></label>
@@ -41,11 +49,12 @@
         <button type="button" class="boton<%= lucesActuales.indexOf('arca') >= 0 ? ' activo' : '' %>" data-luz="arca" aria-pressed="<%= lucesActuales.indexOf('arca') >= 0 ? 'true' : 'false' %>">ARCA</button>
         <button type="button" class="boton<%= lucesActuales.indexOf('spnk') >= 0 ? ' activo' : '' %>" data-luz="spnk" aria-pressed="<%= lucesActuales.indexOf('spnk') >= 0 ? 'true' : 'false' %>">SPUTNIK</button>
         <button type="button" class="boton<%= lucesActuales.indexOf('cppy') >= 0 ? ' activo' : '' %>" data-luz="cppy" aria-pressed="<%= lucesActuales.indexOf('cppy') >= 0 ? 'true' : 'false' %>">COLPPY</button>
+        <button type="button" class="boton<%= typeof porCargar !== 'undefined' && porCargar ? ' activo' : '' %>" id="filtro-por-cargar" aria-pressed="<%= typeof porCargar !== 'undefined' && porCargar ? 'true' : 'false' %>">Por cargar</button>
       </span>
     <% } %>
     <button class="boton" type="submit">Buscar</button>
     <% const empresaActual = typeof empresa !== 'undefined' ? empresa : ''; %>
-    <% if (q || (gastos && (desde || hasta || empresaActual || (typeof luces !== 'undefined' && luces.length) || (filtros && Object.keys(filtros).length)))) { %><a class="boton" href="<%= ruta %>">Limpiar</a><% } %>
+    <% if (q || (gastos && (desde || hasta || empresaActual || (typeof luces !== 'undefined' && luces.length) || (typeof porCargar !== 'undefined' && porCargar) || (filtros && Object.keys(filtros).length)))) { %><a class="boton" href="<%= ruta %>">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <% const importes = typeof columnasImportes !== 'undefined' && columnasImportes; %>
@@ -92,7 +101,7 @@
           <tr><td colspan="<%= columnas %>" class="vacio"><%= (q || (gastos && (desde || hasta || (typeof empresa !== 'undefined' && empresa) || (luces && luces.length) || (filtros && Object.keys(filtros).length)))) ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos en este apartado.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>">
+          <tr class="abre <%= i % 2 ? 'banda' : '' %><%= gastos ? ' gasto-fila' : '' %>" tabindex="0"<% if (gastos) { %> data-panel="1" data-scan="<%= fila._id || '' %>" data-arca="<%= fila.arcaId || '' %>" data-colppy="<%= fila.colppyId || '' %>" data-cargar="<%= fila._id && fila.arcaUrl && !fila.colppyId ? fila._id : '' %>"<% } else { %> data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>"<% } %>>
             <% if (gastos) { %>
               <td class="logo-col">
                 <% if (fila.empresa === 'ecu') { %>
@@ -107,22 +116,22 @@
                 <% } else { %>—<% } %>
               </td>
               <td>
-                <% if (fila.arcaUrl) { %>
-                  <a class="luz-stock hay" href="<%= fila.arcaUrl %>" title="Ver en ARCA" aria-label="Ver en ARCA"></a>
+                <% if (fila.arcaId) { %>
+                  <button type="button" class="luz-stock hay ver-luz" data-vista="arca" data-id="<%= fila.arcaId %>" title="Ver en ARCA" aria-label="Ver en ARCA"></button>
                 <% } else { %>
                   <i class="luz-stock no" title="No está en ARCA"></i>
                 <% } %>
               </td>
               <td>
                 <% if (fila._id) { %>
-                  <a class="luz-stock hay" href="/capturas/<%= fila._id %>" title="Cargada en Sputnik" aria-label="Cargada en Sputnik"></a>
+                  <button type="button" class="luz-stock hay ver-luz" data-vista="sputnik" data-id="<%= fila._id %>" title="Ver en Sputnik" aria-label="Ver en Sputnik"></button>
                 <% } else { %>
                   <i class="luz-stock no" title="No está en Sputnik"></i>
                 <% } %>
               </td>
-              <td>
+              <td class="colppy-celda">
                 <% if (fila.colppyId) { %>
-                  <i class="luz-stock hay" title="Está en Colppy"></i>
+                  <button type="button" class="luz-stock hay ver-luz" data-vista="colppy" data-id="<%= fila.colppyId %>" title="Ver en Colppy" aria-label="Ver en Colppy"></button>
                 <% } else { %>
                   <i class="luz-stock no" title="No está en Colppy"></i>
                 <% } %>
@@ -174,6 +183,180 @@
   <% } %>
 </section>
 <% if (gastos) { %>
+<dialog class="panel popup-factura-colppy" id="popup-factura-colppy">
+  <div class="colppy-cabeza">
+    <h2 id="colppy-titulo">Factura</h2>
+    <button type="button" class="colppy-cerrar" id="colppy-factura-cerrar" aria-label="Cerrar">×</button>
+  </div>
+  <div class="colppy-tabs">
+    <button type="button" class="activo" data-tab="info">Información factura</button>
+    <button type="button" data-tab="extra">Información adicional</button>
+  </div>
+  <p class="ayuda colppy-cargando" id="colppy-cargando" hidden>Cargando la factura…</p>
+  <p class="colppy-error" id="colppy-error" hidden></p>
+  <form id="form-factura-colppy">
+    <div class="colppy-panel" data-panel="info">
+      <div class="colppy-grilla">
+        <label>Fecha contable<input type="date" name="fechaContable"></label>
+        <label>Fecha factura<input type="date" name="fechaFactura"></label>
+        <label class="colppy-nro">Nro. factura<span><input type="text" name="puntoVenta" maxlength="5"><input type="text" name="numero" maxlength="8"></span></label>
+        <label>Tipo comprobante
+          <select name="tipoComprobante">
+            <option value="1">Fa</option>
+            <option value="7">Fc</option>
+            <option value="2">Nc</option>
+            <option value="3">Nd</option>
+          </select>
+        </label>
+        <label>Tipo factura
+          <select name="tipoFactura">
+            <option>A</option>
+            <option>B</option>
+            <option>C</option>
+            <option>M</option>
+          </select>
+        </label>
+        <label>Condición de Pago<select name="idCondicionPago"></select></label>
+        <label>Fecha vencimiento<input type="date" name="fechaPago"></label>
+        <label>Estado
+          <select name="estado">
+            <option>Aprobada</option>
+          </select>
+        </label>
+        <label>Ret. Ganancias
+          <select name="idRetGanancias">
+            <option value="0">0</option>
+          </select>
+        </label>
+        <label class="ancho">Descripción<input type="text" name="descripcion"></label>
+        <label>Moneda
+          <select name="moneda">
+            <option>Peso argentino</option>
+          </select>
+        </label>
+        <label>Tipo de Operación
+          <select name="tipoOperacion">
+            <option value="0">0</option>
+          </select>
+        </label>
+      </div>
+      <div class="colppy-items">
+        <h3>Items Factura</h3>
+        <div class="tabla-wrap">
+          <table class="datos">
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Descripción</th>
+                <th>OTR</th>
+                <th>Un. Med.</th>
+                <th>Cant</th>
+                <th>P Unit ARS</th>
+                <th>%Desc</th>
+                <th>IVA</th>
+                <th>Subtotal</th>
+              </tr>
+            </thead>
+            <tbody id="colppy-items"></tbody>
+          </table>
+        </div>
+        <button type="button" class="boton colppy-agregar" id="colppy-agregar">Agregar 5 líneas</button>
+      </div>
+      <div class="colppy-totales">
+        <div class="colppy-sumas">
+          <label>Neto gravado ARS<input type="text" name="netoGravado" readonly></label>
+          <label>Neto no gravado ARS<input type="text" name="netoNoGravado" value="0,00" readonly></label>
+          <label class="colppy-iva-total">Total IVA<input type="text" name="totalIva" readonly></label>
+          <label>Percepción IVA ARS<input type="text" name="percepcionIva"></label>
+          <label>Perc. IIBB ARS<input type="text" name="percepcionIibb"></label>
+          <label>Total ARS<input type="text" name="total" readonly></label>
+        </div>
+        <div class="colppy-archivos">
+          <span>Archivos</span>
+          <a class="boton colppy-adjuntar" id="colppy-archivo" href="#" target="_blank" rel="noopener">Ver factura</a>
+        </div>
+      </div>
+    </div>
+    <div class="colppy-panel" data-panel="extra" hidden>
+      <p class="ayuda" id="colppy-cuenta"></p>
+    </div>
+    <div class="colppy-acciones">
+      <button type="submit" class="boton primario" id="colppy-guardar">Guardar</button>
+      <button type="button" class="boton" id="colppy-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="panel popup-factura-colppy popup-vista-colppy" id="popup-vista-colppy">
+  <div class="colppy-cabeza">
+    <h2 id="vista-colppy-titulo">Factura</h2>
+    <button type="button" class="colppy-cerrar" id="vista-colppy-cerrar" aria-label="Cerrar">×</button>
+  </div>
+  <div class="colppy-tabs">
+    <button type="button" class="activo">Información factura</button>
+    <button type="button">Información adicional</button>
+  </div>
+  <p class="colppy-error" id="vista-colppy-error" hidden></p>
+  <div class="vista-colppy-cuerpo">
+    <div class="colppy-fila">
+      <label>Fecha contable: <input type="text" id="vista-fecha-contable" readonly></label>
+      <label>Fecha factura: <input type="text" id="vista-fecha-factura" readonly></label>
+      <label class="colppy-nro">Nro. factura: <span><input type="text" id="vista-punto" readonly><i>-</i><input type="text" id="vista-numero" readonly></span></label>
+    </div>
+    <div class="colppy-fila">
+      <label>Tipo comprobante: <select id="vista-tipo-comprobante" disabled></select></label>
+      <label>Tipo factura: <select id="vista-tipo-factura" disabled></select></label>
+      <label>Condición de Pago: <select id="vista-condicion" disabled></select></label>
+    </div>
+    <div class="colppy-fila">
+      <label>Fecha vencimiento: <input type="text" id="vista-vencimiento" readonly></label>
+      <label>Estado: <select id="vista-estado" disabled></select></label>
+    </div>
+    <div class="colppy-fila">
+      <label class="colppy-ret">Ret. Ganancias: <select id="vista-retencion" disabled></select></label>
+    </div>
+    <div class="colppy-fila">
+      <label class="ancho">Descripción: <input type="text" id="vista-descripcion" readonly></label>
+    </div>
+    <div class="colppy-fila">
+      <label>Moneda: <select id="vista-moneda" disabled></select></label>
+    </div>
+    <div class="colppy-fila">
+      <label class="colppy-operacion">Tipo de Operación: <select id="vista-operacion" disabled></select></label>
+    </div>
+    <div class="colppy-items">
+      <h3>Items Factura</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Descripción</th>
+            <th>OTR</th>
+            <th>Un. Med.</th>
+            <th>Cant</th>
+            <th>P Unit ARS</th>
+            <th>%Desc</th>
+            <th>IVA</th>
+            <th>Subtotal</th>
+          </tr>
+        </thead>
+        <tbody id="vista-colppy-items"></tbody>
+      </table>
+    </div>
+    <div class="colppy-totales">
+      <div class="colppy-sumas">
+        <label>Neto gravado ARS <input type="text" id="vista-neto" readonly></label>
+        <label>Neto no gravado ARS <input type="text" id="vista-neto-no" readonly></label>
+        <label class="colppy-iva-total">Total IVA <input type="text" id="vista-iva" readonly></label>
+        <label>Percepción IVA ARS <input type="text" id="vista-perc-iva" readonly></label>
+        <label>Perc. IIBB ARS <input type="text" id="vista-perc-iibb" readonly></label>
+        <label>Total ARS <input type="text" id="vista-total" readonly></label>
+      </div>
+      <div class="colppy-archivos">
+        <span>Archivos</span>
+      </div>
+    </div>
+  </div>
+</dialog>
 <script type="application/json" id="filtros-gastos-datos"><%- JSON.stringify({
   col: col,
   dir: dir,
@@ -203,6 +386,15 @@
     form.querySelectorAll('[data-empresa]').forEach((boton) => {
       boton.addEventListener('click', () => alternar(empresaCampo, boton.dataset.empresa, boton));
     });
+    const cargarCampo = document.getElementById('filtro-cargar');
+    const cargarBoton = document.getElementById('filtro-por-cargar');
+    if (cargarCampo && cargarBoton) {
+      cargarBoton.addEventListener('click', () => {
+        const activo = cargarCampo.value !== '1';
+        cargarCampo.value = activo ? '1' : '';
+        pintar(cargarBoton, activo);
+      });
+    }
   }
   const cajaDatos = document.getElementById('filtros-gastos-datos');
   if (!cajaDatos || !form) return;
@@ -321,7 +513,431 @@
     if (event.key === 'Escape') cerrar();
   });
 })();
+(() => {
+  const dialogo = document.getElementById('popup-factura-colppy');
+  const form = document.getElementById('form-factura-colppy');
+  if (!dialogo || !form) return;
+  const cuerpoItems = document.getElementById('colppy-items');
+  const error = document.getElementById('colppy-error');
+  const titulo = document.getElementById('colppy-titulo');
+  const cuenta = document.getElementById('colppy-cuenta');
+  const archivo = document.getElementById('colppy-archivo');
+  const cargando = document.getElementById('colppy-cargando');
+  let actual = null;
+  let abriendo = '';
+  const plata = (valor) => {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '';
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  const numero = (valor) => {
+    const n = Number(String(valor || '').replace(/\./g, '').replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const mostrarError = (texto) => {
+    error.hidden = !texto;
+    error.textContent = texto || '';
+  };
+  const pintarTabs = (clave) => {
+    dialogo.querySelectorAll('.colppy-tabs button').forEach((boton) => {
+      boton.classList.toggle('activo', boton.dataset.tab === clave);
+    });
+    dialogo.querySelectorAll('.colppy-panel').forEach((panel) => {
+      panel.hidden = panel.dataset.panel !== clave;
+    });
+  };
+  const filaItem = (item, codigo) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" name="codigo" value="${codigo || ''}" readonly></td>
+      <td><input type="text" name="descripcion" value="${String(item.descripcion || '').replace(/"/g, '&quot;')}"></td>
+      <td><input type="text" name="otr" value="" readonly></td>
+      <td><input type="text" name="unidad" value="${item.unidad || '$'}"></td>
+      <td><input type="text" name="cantidad" value="${plata(item.cantidad == null ? 1 : item.cantidad)}"></td>
+      <td><input type="text" name="precio" value="${item.precio == null ? '' : plata(item.precio)}"></td>
+      <td><input type="text" name="descuento" value="${plata(item.descuento || 0)}"></td>
+      <td><input type="text" name="iva" value="${plata(item.iva == null ? 21 : item.iva)}"></td>
+      <td><input type="text" name="subtotal" value="${item.subtotal == null ? '' : plata(item.subtotal)}" readonly></td>
+    `;
+    return tr;
+  };
+  const itemsDelForm = () => [...cuerpoItems.querySelectorAll('tr')].map((tr) => ({
+    descripcion: tr.querySelector('[name="descripcion"]').value,
+    unidad: tr.querySelector('[name="unidad"]').value,
+    cantidad: numero(tr.querySelector('[name="cantidad"]').value),
+    precio: numero(tr.querySelector('[name="precio"]').value),
+    descuento: numero(tr.querySelector('[name="descuento"]').value),
+    iva: numero(tr.querySelector('[name="iva"]').value),
+    subtotal: numero(tr.querySelector('[name="subtotal"]').value),
+  })).filter((item) => item.descripcion || item.precio);
+  const recalcular = () => {
+    let neto = 0;
+    let iva = 0;
+    cuerpoItems.querySelectorAll('tr').forEach((tr) => {
+      const cantidad = numero(tr.querySelector('[name="cantidad"]').value) || 1;
+      const precio = numero(tr.querySelector('[name="precio"]').value);
+      const descuento = numero(tr.querySelector('[name="descuento"]').value);
+      const alicuota = numero(tr.querySelector('[name="iva"]').value);
+      const subtotal = Math.round(precio * cantidad * (1 - descuento / 100) * 100) / 100;
+      tr.querySelector('[name="subtotal"]').value = plata(subtotal);
+      neto += subtotal;
+      iva += subtotal * alicuota / 100;
+    });
+    neto = Math.round(neto * 100) / 100;
+    iva = Math.round(iva * 100) / 100;
+    const percIva = numero(form.percepcionIva.value);
+    const percIibb = numero(form.percepcionIibb.value);
+    form.netoGravado.value = plata(neto);
+    form.totalIva.value = plata(iva);
+    form.total.value = plata(neto + iva + percIva + percIibb);
+  };
+  const abrir = async (id) => {
+    if (!id || abriendo) return;
+    abriendo = id;
+    actual = null;
+    mostrarError('');
+    pintarTabs('info');
+    titulo.textContent = 'Factura';
+    if (cargando) cargando.hidden = false;
+    form.hidden = true;
+    if (!dialogo.open) dialogo.showModal();
+    try {
+    const res = await fetch('/administracion/gastos/colppy/' + id, { headers: { Accept: 'application/json' } });
+    const datos = await res.json();
+    if (!res.ok) {
+      mostrarError(datos.error || 'No se pudo abrir la factura.');
+      if (cargando) cargando.hidden = true;
+      return;
+    }
+    actual = datos;
+    titulo.textContent = 'Factura de ' + (datos.razonSocial || '');
+    form.fechaContable.value = datos.fechaContable || '';
+    form.fechaFactura.value = datos.fechaFactura || '';
+    form.puntoVenta.value = datos.puntoVenta || '';
+    form.numero.value = datos.numero || '';
+    form.tipoComprobante.value = datos.tipoComprobante || '1';
+    form.tipoFactura.value = datos.tipoFactura || 'A';
+    form.idCondicionPago.replaceChildren();
+    (datos.condiciones || []).forEach((item) => {
+      const opcion = document.createElement('option');
+      opcion.value = item.id;
+      opcion.textContent = item.nombre;
+      form.idCondicionPago.appendChild(opcion);
+    });
+    form.idCondicionPago.value = datos.idCondicionPago || '15';
+    form.fechaPago.value = datos.fechaPago || '';
+    form.estado.value = datos.estado || 'Aprobada';
+    const retencion = String(datos.idRetGanancias || '0');
+    if (![...form.idRetGanancias.options].some((opcion) => opcion.value === retencion)) {
+      const opcion = document.createElement('option');
+      opcion.value = retencion;
+      opcion.textContent = retencion;
+      form.idRetGanancias.appendChild(opcion);
+    }
+    form.idRetGanancias.value = retencion;
+    form.descripcion.value = datos.descripcion || '';
+    form.percepcionIva.value = plata(datos.percepcionIva || 0);
+    form.percepcionIibb.value = plata(datos.percepcionIibb || 0);
+    cuerpoItems.replaceChildren();
+    (datos.items || []).forEach((item) => cuerpoItems.appendChild(filaItem(item, datos.idPlanCuenta)));
+    cuenta.textContent = datos.cuenta ? ('Cuenta: ' + datos.cuenta) : '';
+    archivo.href = datos.archivo || '#';
+    recalcular();
+    if (cargando) cargando.hidden = true;
+    form.hidden = false;
+    } catch (err) {
+      mostrarError(err.message || 'No se pudo abrir la factura.');
+      if (cargando) cargando.hidden = true;
+    } finally {
+      abriendo = '';
+    }
+  };
+  document.addEventListener('click', (event) => {
+    const boton = event.target.closest('.cargar-colppy');
+    if (!boton) return;
+    event.preventDefault();
+    event.stopPropagation();
+    abrir(boton.dataset.id);
+  });
+  dialogo.querySelectorAll('.colppy-tabs button').forEach((boton) => {
+    boton.addEventListener('click', () => pintarTabs(boton.dataset.tab));
+  });
+  document.getElementById('colppy-agregar').addEventListener('click', () => {
+    for (let i = 0; i < 5; i += 1) cuerpoItems.appendChild(filaItem({ cantidad: 1, descuento: 0, iva: 21 }, actual && actual.idPlanCuenta));
+  });
+  cuerpoItems.addEventListener('input', recalcular);
+  form.percepcionIva.addEventListener('input', recalcular);
+  form.percepcionIibb.addEventListener('input', recalcular);
+  form.idCondicionPago.addEventListener('change', () => {
+    const elegida = ((actual && actual.condiciones) || []).find((item) => item.id === form.idCondicionPago.value);
+    if (!elegida || !form.fechaFactura.value) return;
+    const partes = form.fechaFactura.value.split('-').map(Number);
+    const fecha = new Date(partes[0], partes[1] - 1, partes[2] + elegida.dias);
+    const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+    const dia = String(fecha.getDate()).padStart(2, '0');
+    form.fechaPago.value = fecha.getFullYear() + '-' + mes + '-' + dia;
+  });
+  const cerrarDialogo = () => dialogo.close();
+  document.getElementById('colppy-factura-cerrar').addEventListener('click', cerrarDialogo);
+  document.getElementById('colppy-cancelar').addEventListener('click', cerrarDialogo);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!actual || form.dataset.enviando === '1') return;
+    mostrarError('');
+    const guardar = document.getElementById('colppy-guardar');
+    const animar = window.SputnikActualizar;
+    form.dataset.enviando = '1';
+    if (animar) animar.preparar(guardar, 'Guardando');
+    else guardar.disabled = true;
+    const inicio = Date.now();
+    try {
+      const res = await fetch('/administracion/gastos/colppy/' + actual.id, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          fechaContable: form.fechaContable.value,
+          fechaFactura: form.fechaFactura.value,
+          puntoVenta: form.puntoVenta.value,
+          numero: form.numero.value,
+          tipoComprobante: form.tipoComprobante.value,
+          tipoFactura: form.tipoFactura.value,
+          idCondicionPago: form.idCondicionPago.value,
+          fechaPago: form.fechaPago.value,
+          idRetGanancias: form.idRetGanancias.value,
+          descripcion: form.descripcion.value,
+          idPlanCuenta: actual.idPlanCuenta,
+          items: itemsDelForm(),
+          netoGravado: numero(form.netoGravado.value),
+          netoNoGravado: numero(form.netoNoGravado.value),
+          totalIva: numero(form.totalIva.value),
+          percepcionIva: numero(form.percepcionIva.value),
+          percepcionIibb: numero(form.percepcionIibb.value),
+          total: numero(form.total.value),
+        }),
+      });
+      const datos = await res.json();
+      if (!res.ok) throw new Error(datos.error || 'Colppy no pudo guardar la factura.');
+      if (animar) {
+        const falta = animar.MINIMO - (Date.now() - inicio);
+        if (falta > 0) await animar.esperar(falta);
+        animar.listo(guardar);
+        await animar.esperar(animar.CIERRE);
+      }
+      window.location.reload();
+    } catch (err) {
+      form.dataset.enviando = '';
+      mostrarError(err.message || 'Colppy no pudo guardar la factura.');
+      if (animar) animar.restaurar(guardar);
+      else guardar.disabled = false;
+    }
+  });
+})();
+(function () {
+  const tabla = document.querySelector('table.tabla-gastos tbody');
+  if (!tabla) return;
+  const plata = (valor) => {
+    if (valor == null || valor === '') return '—';
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '—';
+    return '$ ' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  const texto = (valor) => String(valor == null || valor === '' ? '—' : valor)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const cerrar = () => {
+    tabla.querySelectorAll('tr.gasto-sub').forEach((fila) => fila.remove());
+    tabla.querySelectorAll('tr.gasto-fila.abierta').forEach((fila) => fila.classList.remove('abierta'));
+  };
+  const abrirSub = (fila, mantener) => {
+    const actual = fila.nextElementSibling;
+    const misma = actual && actual.classList.contains('gasto-sub') ? actual : null;
+    if (misma && mantener) return misma.querySelector('.gasto-subpanel');
+    cerrar();
+    if (misma) return null;
+    const sub = document.createElement('tr');
+    sub.className = 'gasto-sub';
+    sub.innerHTML = '<td colspan="21"><div class="gasto-subpanel"></div></td>';
+    fila.after(sub);
+    fila.classList.add('abierta');
+    return sub.querySelector('.gasto-subpanel');
+  };
+  const pintarCargar = (panel, fila) => {
+    panel.innerHTML = '<button type="button" class="boton cargar-colppy" data-id="' + texto(fila.dataset.cargar) + '">Cargar</button>';
+  };
+  const pintarArca = (panel, datos) => {
+    panel.innerHTML = '<div class="vista-arca"><h3>Mis Comprobantes Recibidos - CUIT ' + texto(datos.cuitEmpresa) + '</h3>'
+      + '<table><thead><tr>'
+      + '<th>Fecha</th><th>Tipo</th><th>Número</th><th>Cód. Autorización</th><th>CUIT Emisor</th><th>Denominación Emisor</th>'
+      + '<th>Neto Gravado Total</th><th>Neto No Gravado</th><th>Op. Exentas</th><th>Otros Tributos</th><th>Total IVA</th><th>Imp. Total</th>'
+      + '</tr></thead><tbody><tr>'
+      + '<td>' + texto(datos.fecha) + '</td>'
+      + '<td>' + texto(datos.tipo) + '</td>'
+      + '<td>' + texto(datos.numero) + '</td>'
+      + '<td>' + texto(datos.codigoAutorizacion) + '</td>'
+      + '<td>CUIT ' + texto(datos.cuit) + '</td>'
+      + '<td>' + texto(datos.razonSocial) + '</td>'
+      + '<td>' + plata(datos.netoGravado) + '</td>'
+      + '<td>' + plata(datos.netoNoGravado) + '</td>'
+      + '<td>' + plata(datos.opExentas) + '</td>'
+      + '<td>' + plata(datos.otrosTributos) + '</td>'
+      + '<td>' + plata(datos.totalIva) + '</td>'
+      + '<td>' + plata(datos.total) + '</td>'
+      + '</tr></tbody></table></div>';
+  };
+  const pintarSputnik = (panel, datos) => {
+    panel.innerHTML = '<div class="vista-sputnik"><img src="' + texto(datos.archivo) + '" alt="Factura">'
+      + '<dl>'
+      + '<dt>Fecha</dt><dd>' + texto(datos.fechaFactura) + '</dd>'
+      + '<dt>Tipo</dt><dd>' + texto(datos.tipo) + '</dd>'
+      + '<dt>Razón social</dt><dd>' + texto(datos.razonSocial) + '</dd>'
+      + '<dt>CUIT</dt><dd>' + texto(datos.cuit) + '</dd>'
+      + '<dt>Número</dt><dd>' + texto(datos.numero) + '</dd>'
+      + '<dt>Condición IVA</dt><dd>' + texto(datos.condicionIva) + '</dd>'
+      + '<dt>Neto</dt><dd>' + plata(datos.neto) + '</dd>'
+      + '<dt>IVA</dt><dd>' + plata(datos.iva) + '</dd>'
+      + '<dt>Otros impuestos</dt><dd>' + plata(datos.otrosImpuestos) + '</dd>'
+      + '<dt>Total</dt><dd>' + plata(datos.total) + '</dd>'
+      + '<dt>Quién</dt><dd>' + texto(datos.usuario) + '</dd>'
+      + '</dl></div>';
+  };
+  const importeColppy = (valor) => {
+    if (valor == null || valor === '') return '';
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return texto(valor);
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  const campo = (etiqueta, valor, clase) => '<label' + (clase ? ' class="' + clase + '"' : '') + '>' + etiqueta + '<input type="text" value="' + texto(valor) + '" readonly></label>';
+  const pintarColppy = (panel, datos) => {
+    const items = (datos.items || []).map((item) => '<tr>'
+      + '<td>' + texto(item.codigo || item.cuenta) + '</td>'
+      + '<td>' + texto(item.descripcion) + '</td>'
+      + '<td></td>'
+      + '<td>' + texto(item.unidad) + '</td>'
+      + '<td>' + texto(importeColppy(item.cantidad)) + '</td>'
+      + '<td>' + texto(importeColppy(item.precio)) + '</td>'
+      + '<td>' + texto(importeColppy(item.descuento)) + '</td>'
+      + '<td>' + texto(importeColppy(item.iva)) + '</td>'
+      + '<td>' + texto(importeColppy(item.subtotal)) + '</td>'
+      + '</tr>').join('');
+    panel.innerHTML = '<div class="vista-colppy">'
+      + '<div class="colppy-cabeza"><h3>Factura de ' + texto(datos.razonSocial) + '</h3></div>'
+      + '<div class="colppy-tabs"><span class="activo">Información factura</span><span>Información adicional</span></div>'
+      + '<div class="colppy-cuerpo"><div class="colppy-grilla">'
+      + campo('Fecha contable:', datos.fechaContable)
+      + campo('Fecha factura:', datos.fechaFactura)
+      + '<label class="colppy-nro">Nro. factura:<span><input type="text" value="' + texto(datos.puntoVenta) + '" readonly><input type="text" value="' + texto(datos.numero) + '" readonly></span></label>'
+      + campo('Tipo comprobante:', datos.tipoComprobante)
+      + campo('Tipo factura:', datos.tipoFactura)
+      + campo('Condición de Pago:', datos.idCondicionPago)
+      + campo('Fecha vencimiento:', datos.fechaPago)
+      + campo('Estado:', datos.estado)
+      + campo('Ret. Ganancias:', datos.idRetGanancias)
+      + campo('Descripción:', datos.descripcion, 'ancho')
+      + campo('Moneda:', datos.moneda)
+      + campo('Tipo de Operación:', datos.tipoOperacion)
+      + '</div>'
+      + '<div class="colppy-items"><h4>Items Factura</h4><table><thead><tr>'
+      + '<th>Código</th><th>Descripción</th><th>OTR</th><th>Un. Med.</th><th>Cant</th><th>P Unit ARS</th><th>%Desc</th><th>IVA</th><th>Subtotal</th>'
+      + '</tr></thead><tbody>' + items + '</tbody></table></div>'
+      + '<div class="colppy-totales"><div class="colppy-sumas">'
+      + campo('Neto gravado ARS', importeColppy(datos.netoGravado))
+      + campo('Neto no gravado ARS', importeColppy(datos.netoNoGravado))
+      + campo('Total IVA', importeColppy(datos.totalIva), 'colppy-iva-total')
+      + campo('Percepción IVA ARS', importeColppy(datos.percepcionIva))
+      + campo('Perc. IIBB ARS', importeColppy(datos.percepcionIibb))
+      + campo('Total ARS', importeColppy(datos.total))
+      + '</div><div class="colppy-archivos"><span>Archivos</span></div></div></div></div>';
+  };
+  const vistaDialogo = document.getElementById('popup-vista-colppy');
+  const ponerSelect = (id, valor) => {
+    const campo = document.getElementById(id);
+    campo.replaceChildren();
+    const opcion = document.createElement('option');
+    opcion.textContent = valor || '';
+    campo.appendChild(opcion);
+  };
+  const abrirVistaColppy = async (id) => {
+    const errorVista = document.getElementById('vista-colppy-error');
+    errorVista.hidden = true;
+    document.getElementById('vista-colppy-titulo').textContent = 'Factura';
+    document.getElementById('vista-colppy-items').replaceChildren();
+    if (vistaDialogo.showModal) vistaDialogo.showModal();
+    try {
+      const res = await fetch('/administracion/gastos/vista/colppy/' + id, { headers: { Accept: 'application/json' } });
+      const datos = await res.json();
+      if (!res.ok) throw new Error(datos.error || 'No se pudo abrir la factura de Colppy.');
+      document.getElementById('vista-colppy-titulo').textContent = 'Factura de ' + (datos.razonSocial || '');
+      document.getElementById('vista-fecha-contable').value = datos.fechaContable || '';
+      document.getElementById('vista-fecha-factura').value = datos.fechaFactura || '';
+      document.getElementById('vista-punto').value = datos.puntoVenta || '';
+      document.getElementById('vista-numero').value = datos.numero || '';
+      ponerSelect('vista-tipo-comprobante', datos.tipoComprobante);
+      ponerSelect('vista-tipo-factura', datos.tipoFactura);
+      ponerSelect('vista-condicion', datos.idCondicionPago);
+      document.getElementById('vista-vencimiento').value = datos.fechaPago || '';
+      ponerSelect('vista-estado', datos.estado);
+      ponerSelect('vista-retencion', datos.idRetGanancias);
+      document.getElementById('vista-descripcion').value = datos.descripcion || '';
+      ponerSelect('vista-moneda', datos.moneda);
+      ponerSelect('vista-operacion', datos.tipoOperacion);
+      document.getElementById('vista-neto').value = importeColppy(datos.netoGravado);
+      document.getElementById('vista-neto-no').value = importeColppy(datos.netoNoGravado);
+      document.getElementById('vista-iva').value = importeColppy(datos.totalIva);
+      document.getElementById('vista-perc-iva').value = importeColppy(datos.percepcionIva);
+      document.getElementById('vista-perc-iibb').value = importeColppy(datos.percepcionIibb);
+      document.getElementById('vista-total').value = importeColppy(datos.total);
+      const cuerpo = document.getElementById('vista-colppy-items');
+      (datos.items || []).forEach((item) => {
+        const tr = document.createElement('tr');
+        [item.codigo || item.cuenta || '', item.descripcion || '', '', item.unidad || '', importeColppy(item.cantidad), importeColppy(item.precio), importeColppy(item.descuento), importeColppy(item.iva), importeColppy(item.subtotal)].forEach((valor) => {
+          const td = document.createElement('td');
+          td.textContent = valor;
+          tr.appendChild(td);
+        });
+        cuerpo.appendChild(tr);
+      });
+    } catch (err) {
+      errorVista.hidden = false;
+      errorVista.textContent = err.message || 'No se pudo abrir la factura de Colppy.';
+    }
+  };
+  const cerrarVistaColppy = () => { if (vistaDialogo.open) vistaDialogo.close(); };
+  document.getElementById('vista-colppy-cerrar').addEventListener('click', cerrarVistaColppy);
+  const ver = async (fila, vista, id) => {
+    if (vista === 'colppy') {
+      cerrar();
+      abrirVistaColppy(id);
+      return;
+    }
+    const panel = abrirSub(fila, true);
+    if (!panel) return;
+    panel.innerHTML = '<p class="ayuda">Cargando…</p>';
+    try {
+      const res = await fetch('/administracion/gastos/vista/' + vista + '/' + id, { headers: { Accept: 'application/json' } });
+      const datos = await res.json();
+      if (!res.ok) throw new Error(datos.error || 'No se pudo abrir el registro.');
+      if (vista === 'arca') pintarArca(panel, datos);
+      else pintarSputnik(panel, datos);
+    } catch (err) {
+      panel.innerHTML = '<p class="colppy-error">' + texto(err.message || 'No se pudo abrir el registro.') + '</p>';
+    }
+  };
+  tabla.addEventListener('click', (event) => {
+    const luz = event.target.closest('.ver-luz');
+    if (luz) {
+      event.preventDefault();
+      event.stopPropagation();
+      const fila = luz.closest('tr.gasto-fila');
+      if (fila) ver(fila, luz.dataset.vista, luz.dataset.id);
+      return;
+    }
+    if (event.target.closest('a, button, input, select, label')) return;
+    const fila = event.target.closest('tr.gasto-fila');
+    if (!fila || !fila.dataset.cargar) return;
+    const panel = abrirSub(fila);
+    if (panel) pintarCargar(panel, fila);
+  });
+})();
 </script>
 <% } %>
-<script src="/js/ordenes.js?v=17"></script>
+<script src="/js/ordenes.js?v=18"></script>
 <%- include('partials/footer') %>

@@ -1340,10 +1340,379 @@ table.tabla-gastos .luz-stock {
   height: 10px;
   border-radius: 50%;
 }
-table.tabla-gastos a.luz-stock { cursor: pointer; }
+table.tabla-gastos a.luz-stock,
+table.tabla-gastos button.luz-stock { cursor: pointer; }
+table.tabla-gastos button.luz-stock {
+  border: 0;
+  padding: 0;
+  vertical-align: middle;
+}
+tr.gasto-sub td {
+  background: var(--card);
+  color: var(--ink);
+  padding: 10px 12px;
+}
+.gasto-subpanel { display: flex; flex-direction: column; gap: 10px; color: var(--ink); }
+.gasto-subpanel .ayuda { color: var(--muted); }
+.gasto-subpanel .cargar-colppy { align-self: flex-start; }
+.vista-arca {
+  background: #fff;
+  color: #222;
+  padding: 18px 12px 14px;
+  overflow: auto;
+}
+.vista-arca h3 {
+  margin: 0 0 16px;
+  text-align: center;
+  font-size: 1.15rem;
+  font-weight: 500;
+}
+.vista-arca table { width: 100%; border-collapse: collapse; }
+.vista-arca th {
+  background: #1e3a56;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+  padding: 8px 6px;
+  border: 1px solid #1e3a56;
+}
+.vista-arca td {
+  background: #f2f2f2;
+  color: #222;
+  text-align: center;
+  padding: 8px 6px;
+  border: 1px solid #e2e2e2;
+  white-space: nowrap;
+}
+.vista-sputnik {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 14px;
+  align-items: start;
+  background: var(--card);
+  color: var(--ink);
+  padding: 12px;
+  border: 1px solid var(--line);
+}
+.vista-sputnik img { width: 180px; height: auto; background: var(--superficie); }
+.vista-sputnik dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; margin: 0; }
+.vista-sputnik dt { color: var(--muted); }
+.vista-sputnik dd { margin: 0; color: var(--ink); }
+.vista-colppy {
+  background: #f4f4f4;
+  color: #222;
+  border: 1px solid #d0d0d0;
+}
+.vista-colppy .colppy-cabeza {
+  padding: 10px 14px;
+  background: #ececec;
+  border-bottom: 1px solid #d0d0d0;
+}
+.vista-colppy h3 { margin: 0; font-size: 1rem; font-weight: 650; color: #222; }
+.vista-colppy .colppy-tabs { display: flex; gap: 0; padding: 8px 12px 0; }
+.vista-colppy .colppy-tabs span {
+  padding: 6px 12px;
+  border: 1px solid #d0d0d0;
+  border-bottom: 0;
+  background: #e6e6e6;
+  color: #333;
+  font-size: 0.86rem;
+}
+.vista-colppy .colppy-tabs span.activo { background: #fff; }
+.vista-colppy .colppy-cuerpo { padding: 12px 14px 14px; background: #fff; }
+.vista-colppy .colppy-grilla {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+.vista-colppy label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #333;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.vista-colppy label.ancho { grid-column: 1 / -1; }
+.vista-colppy input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid #cfcfcf;
+  background: #fff;
+  color: #222;
+}
+.vista-colppy .colppy-nro span { display: flex; gap: 6px; flex: 1; }
+.vista-colppy .colppy-items { margin-top: 14px; }
+.vista-colppy .colppy-items h4 {
+  margin: 0;
+  padding: 6px 10px;
+  background: #c9b6ea;
+  color: #222;
+  font-size: 0.9rem;
+}
+.vista-colppy table { width: 100%; border-collapse: collapse; background: #fff; }
+.vista-colppy th {
+  background: #fff;
+  color: #222;
+  font-weight: 650;
+  text-align: left;
+  padding: 6px;
+  border-bottom: 1px solid #ddd;
+}
+.vista-colppy td {
+  color: #222;
+  background: #fff;
+  padding: 6px;
+  border-bottom: 1px solid #eee;
+}
+.vista-colppy .colppy-totales {
+  display: grid;
+  grid-template-columns: minmax(240px, 360px) 1fr;
+  gap: 16px;
+  margin-top: 14px;
+}
+.vista-colppy .colppy-sumas { display: flex; flex-direction: column; gap: 6px; }
+.vista-colppy .colppy-sumas label { justify-content: space-between; }
+.vista-colppy .colppy-sumas input { flex: 0 0 120px; width: 120px; text-align: right; }
+.vista-colppy .colppy-iva-total { color: #6f42c1; }
+.vista-colppy .colppy-archivos span { display: block; color: #6f42c1; }
 table.tabla-gastos .luz-stock.hay { background: #00b140; }
 table.tabla-gastos .luz-stock.no { background: #d64545; }
 table.tabla-gastos .luz-stock.pendiente { background: #8a8f98; }
+table.tabla-gastos td.colppy-celda { white-space: nowrap; }
+table.tabla-gastos .cargar-colppy { margin-left: 6px; padding: 2px 8px; font-size: 0.78rem; }
+dialog.panel.popup-factura-colppy {
+  width: min(1040px, calc(100% - 24px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  overflow: auto;
+  background: #f4f4f4;
+  color: #222;
+}
+.popup-factura-colppy .colppy-cabeza {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #ececec;
+  border-bottom: 1px solid #d0d0d0;
+}
+.popup-factura-colppy h2 { margin: 0; font-size: 1rem; font-weight: 650; }
+.popup-factura-colppy .colppy-cerrar {
+  border: 0;
+  background: transparent;
+  font-size: 1.3rem;
+  cursor: pointer;
+  color: #666;
+}
+.popup-factura-colppy .colppy-tabs { display: flex; gap: 0; padding: 8px 12px 0; }
+.popup-factura-colppy .colppy-tabs button {
+  border: 1px solid #cfcfcf;
+  background: #e6e6e6;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+.popup-factura-colppy .colppy-tabs button.activo { background: #fff; border-bottom-color: #fff; }
+.popup-factura-colppy form { padding: 12px 14px 14px; background: #fff; }
+.popup-factura-colppy .colppy-grilla {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.popup-factura-colppy label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.popup-factura-colppy label.ancho { grid-column: 1 / -1; }
+.popup-factura-colppy input,
+.popup-factura-colppy select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #c8c8c8;
+  border-radius: 3px;
+  padding: 4px 6px;
+  background: #fff;
+  color: #222;
+}
+.popup-factura-colppy .colppy-nro span { display: flex; gap: 6px; }
+.popup-factura-colppy .colppy-items { margin-top: 14px; }
+.popup-factura-colppy .colppy-items h3 {
+  margin: 0;
+  padding: 7px 10px;
+  background: #d9c7ea;
+  font-size: 0.92rem;
+}
+.popup-factura-colppy .colppy-items table { width: 100%; }
+.popup-factura-colppy .colppy-items th {
+  background: #f3f3f3;
+  color: #333;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  position: static;
+}
+.popup-factura-colppy .colppy-items input { padding: 3px 4px; }
+.popup-factura-colppy .colppy-items td:nth-child(1) input { width: 52px; }
+.popup-factura-colppy .colppy-items td:nth-child(3) input,
+.popup-factura-colppy .colppy-items td:nth-child(4) input { width: 48px; }
+.popup-factura-colppy .colppy-agregar {
+  margin-top: 8px;
+  background: #6f42c1;
+  color: #fff;
+  border-color: #6f42c1;
+}
+.popup-factura-colppy .colppy-totales {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: 6px 24px;
+  margin-top: 14px;
+  align-items: start;
+}
+.popup-factura-colppy .colppy-sumas { display: flex; flex-direction: column; gap: 6px; }
+.popup-factura-colppy .colppy-sumas label { justify-content: space-between; }
+.popup-factura-colppy .colppy-sumas input { flex: 0 0 120px; width: 120px; text-align: right; }
+.popup-factura-colppy .colppy-iva-total { color: #6f42c1; }
+.popup-vista-colppy,
+.popup-vista-colppy input,
+.popup-vista-colppy select,
+.popup-vista-colppy button,
+.popup-vista-colppy td,
+.popup-vista-colppy th,
+.popup-vista-colppy label,
+.popup-vista-colppy h2,
+.popup-vista-colppy h3 {
+  color: #222;
+}
+.popup-vista-colppy { background: #f4f4f4; }
+.popup-vista-colppy .vista-colppy-cuerpo { padding: 12px 14px 8px; background: #fff; }
+.popup-vista-colppy .colppy-fila {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 8px;
+  align-items: center;
+}
+.popup-vista-colppy .colppy-fila label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.popup-vista-colppy .colppy-fila input,
+.popup-vista-colppy .colppy-fila select {
+  width: 148px;
+  border: 1px solid #c8c8c8;
+  border-radius: 3px;
+  padding: 4px 6px;
+  background: #fff;
+  color: #222;
+}
+.popup-vista-colppy .colppy-nro span { display: flex; align-items: center; gap: 4px; }
+.popup-vista-colppy .colppy-nro input { width: 92px; }
+.popup-vista-colppy .colppy-nro i { font-style: normal; }
+.popup-vista-colppy .colppy-ret { width: min(520px, 100%); }
+.popup-vista-colppy .colppy-ret select { flex: 1; width: auto; }
+.popup-vista-colppy .ancho { width: 100%; }
+.popup-vista-colppy .ancho input { flex: 1; width: auto; }
+.popup-vista-colppy .colppy-operacion { width: min(460px, 100%); }
+.popup-vista-colppy .colppy-operacion select { flex: 1; width: auto; }
+.popup-vista-colppy .colppy-items { margin-top: 12px; }
+.popup-vista-colppy .colppy-items h3 {
+  margin: 0;
+  padding: 7px 10px;
+  background: #d9c7ea;
+  color: #222;
+  font-size: 0.92rem;
+}
+.popup-vista-colppy .colppy-items table { width: 100%; border-collapse: collapse; }
+.popup-vista-colppy .colppy-items th,
+.popup-vista-colppy .colppy-items td {
+  background: #fff;
+  color: #222;
+  text-align: left;
+  padding: 6px;
+  border-bottom: 1px solid #e4e4e4;
+  font-weight: 500;
+}
+.popup-vista-colppy .colppy-agregar-barra {
+  background: #ececec;
+  padding: 8px;
+  margin-top: 8px;
+}
+.popup-vista-colppy .colppy-agregar {
+  background: #6f42c1;
+  color: #fff;
+  border-color: #6f42c1;
+}
+.popup-vista-colppy .colppy-totales {
+  display: grid;
+  grid-template-columns: minmax(280px, 360px) 1fr;
+  gap: 6px 24px;
+  margin-top: 14px;
+}
+.popup-vista-colppy .colppy-sumas { display: flex; flex-direction: column; gap: 6px; }
+.popup-vista-colppy .colppy-sumas label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.82rem; }
+.popup-vista-colppy .colppy-sumas input {
+  width: 120px;
+  text-align: right;
+  border: 1px solid #c8c8c8;
+  padding: 4px 6px;
+  background: #fff;
+  color: #222;
+}
+.popup-vista-colppy .colppy-iva-total { color: #6f42c1; }
+.popup-vista-colppy .colppy-archivos {
+  border: 1px solid #ddd;
+  padding: 10px;
+  min-height: 72px;
+}
+.popup-vista-colppy .colppy-archivos span { display: block; color: #6f42c1; margin-bottom: 8px; }
+.popup-vista-colppy .colppy-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px 14px;
+  background: #fff;
+}
+.popup-vista-colppy .colppy-repetir { background: #2e9e44; color: #fff; border-color: #2e9e44; }
+.popup-vista-colppy .colppy-acciones .primario { background: #6f42c1; border-color: #6f42c1; color: #fff; }
+.popup-factura-colppy .colppy-archivos {
+  border: 1px solid #ddd;
+  padding: 10px;
+  min-height: 92px;
+}
+.popup-factura-colppy .colppy-archivos span { display: block; color: #6f42c1; margin-bottom: 8px; }
+.popup-factura-colppy .colppy-adjuntar {
+  background: #fff;
+  color: #6f42c1;
+  border: 1px solid #6f42c1;
+}
+.popup-factura-colppy .colppy-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.popup-factura-colppy .colppy-acciones .primario { background: #6f42c1; border-color: #6f42c1; color: #fff; }
+.popup-factura-colppy .colppy-acciones .primario.actualizando { min-width: 132px; }
+.popup-factura-colppy .colppy-acciones .primario.actualizando .actualizar-logo {
+  filter: brightness(0) invert(1);
+}
+.popup-factura-colppy .colppy-error { color: #b42318; margin: 10px 14px 0; }
+.popup-factura-colppy .colppy-cargando { margin: 16px 14px; }
+@media (max-width: 760px) {
+  .popup-factura-colppy .colppy-grilla,
+  .popup-factura-colppy .colppy-totales { grid-template-columns: 1fr; }
+  .popup-factura-colppy label { white-space: normal; flex-wrap: wrap; }
+}
 .luces-gastos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .luces-gastos .boton.activo { outline: 2px solid var(--accent, #3d8bfd); }
 .luces-gastos .filtro-empresa { display: inline-flex; align-items: center; gap: 6px; }

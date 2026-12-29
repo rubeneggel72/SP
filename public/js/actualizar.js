@@ -24,7 +24,7 @@
     return Boolean(boton && boton.textContent.trim() === 'Actualizar' && form.getAttribute('method') !== 'dialog');
   }
 
-  function preparar(boton) {
+  function preparar(boton, etiqueta) {
     boton.dataset.texto = boton.dataset.texto || boton.textContent.trim();
     boton.classList.add('actualizando');
     boton.disabled = true;
@@ -32,7 +32,7 @@
     boton.replaceChildren();
 
     const texto = document.createElement('span');
-    texto.textContent = 'Actualizando';
+    texto.textContent = etiqueta || 'Actualizando';
 
     const marca = document.createElement('span');
     marca.className = 'actualizar-marca';

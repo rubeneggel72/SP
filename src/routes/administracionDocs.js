@@ -14,6 +14,9 @@ const { formatPrecio } = require('../lib/format');
 const { enlazarGastosArca, urlsArcaDe, claveDe, elegir } = require('../lib/enlaceArca');
 const { enlazarGastosColppy } = require('../lib/enlaceColppy');
 const { sincronizarColppy, completarIvasColppy } = require('../lib/colppy');
+const { borradorDeCaptura, altaDesdeCaptura, vistaColppy } = require('../lib/facturaColppy');
+const { vistaArca, actualizarRecibidas } = require('../lib/arca');
+const { terminarActualizacion } = require('../lib/actualizar');
 
 const router = express.Router();
 const PAGE = 20;
@@ -193,6 +196,57 @@ function fechaIso(valor) {
   return `${ar[3]}-${ar[2].padStart(2, '0')}-${ar[1].padStart(2, '0')}`;
 }
 
+function mesActualGastos() {
+  const hoy = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  const [anio, mes] = hoy.split('-');
+  const ultimo = new Date(Number(anio), Number(mes), 0).getDate();
+  return {
+    desde: `${anio}-${mes}-01`,
+    hasta: `${anio}-${mes}-${String(ultimo).padStart(2, '0')}`,
+  };
+}
+
+function rangoPedidoGastos(query) {
+  const tieneDesde = Object.prototype.hasOwnProperty.call(query || {}, 'desde');
+  const tieneHasta = Object.prototype.hasOwnProperty.call(query || {}, 'hasta');
+  if (!tieneDesde && !tieneHasta) return mesActualGastos();
+  let desde = fechaIso(query.desde);
+  let hasta = fechaIso(query.hasta);
+  if (desde && hasta && desde > hasta) {
+    const tmp = desde;
+    desde = hasta;
+    hasta = tmp;
+  }
+  return { desde, hasta };
+}
+
+function fechaLocalIso(iso, finDia) {
+  const partes = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!partes) return null;
+  return finDia
+    ? new Date(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]), 23, 59, 59, 999)
+    : new Date(Number(partes[1]), Number(partes[2]) - 1, Number(partes[3]));
+}
+
+function filtroFechaOrden(desde, hasta) {
+  if (!desde && !hasta) return null;
+  const fechaOrden = {};
+  const inicio = fechaLocalIso(desde, false);
+  const fin = fechaLocalIso(hasta, true);
+  if (inicio) fechaOrden.$gte = inicio;
+  if (fin) fechaOrden.$lte = fin;
+  return Object.keys(fechaOrden).length ? { fechaOrden } : null;
+}
+
+function digitosCuit(valor) {
+  return String(valor || '').replace(/\D/g, '');
+}
+
 function cuitVista(valor) {
   const digitos = String(valor || '').replace(/\D/g, '');
   if (digitos.length === 11) return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
@@ -365,28 +419,129 @@ function completarConArca(fila, doc) {
   return fila;
 }
 
+router.get('/administracion/gastos/colppy/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  try {
+    const borrador = await borradorDeCaptura(req.params.id);
+    res.json(borrador);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'No se pudo armar la factura de Colppy.' });
+  }
+}));
+
+router.post('/administracion/gastos/colppy/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  try {
+    const resultado = await altaDesdeCaptura(req.params.id, req.body || {});
+    res.json(resultado);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Colppy no pudo guardar la factura.' });
+  }
+}));
+
+router.get('/administracion/gastos/vista/arca/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  try {
+    res.json(await vistaArca(req.params.id));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'No se pudo leer el comprobante de ARCA.' });
+  }
+}));
+
+router.get('/administracion/gastos/vista/colppy/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  try {
+    res.json(await vistaColppy(req.params.id));
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'No se pudo leer la factura de Colppy.' });
+  }
+}));
+
+router.get('/administracion/gastos/vista/sputnik/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  const doc = await Captura.findById(req.params.id).lean();
+  if (!doc) return res.status(404).json({ error: 'No está ese documento.' });
+  const importes = importesFactura(doc);
+  res.json({
+    id: String(doc._id),
+    archivo: `/capturas/${doc._id}/archivo`,
+    fechaFactura: doc.fechaFactura || '',
+    tipo: doc.tipoComprobante || (doc.tipoFactura ? `Factura ${doc.tipoFactura}` : ''),
+    razonSocial: doc.razonSocial || '',
+    cuit: doc.cuit || '',
+    numero: doc.numero || '',
+    condicionIva: doc.condicionIva || '',
+    neto: importes.neto,
+    iva: importes.iva,
+    otrosImpuestos: importes.otrosImpuestos,
+    total: importes.total,
+    usuario: doc.usuario || '',
+  });
+}));
+
+router.post('/administracion/gastos/actualizar', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  const errores = [];
+  try {
+    await actualizarRecibidas();
+  } catch (err) {
+    errores.push(err.message || 'ARCA no pudo actualizar.');
+  }
+  try {
+    await sincronizarColppy({ forzar: true });
+    await completarIvasColppy();
+  } catch (err) {
+    errores.push(err.message || 'Colppy no pudo actualizar.');
+  }
+  await enlazarGastosArca();
+  await enlazarGastosColppy();
+  if (errores.length) {
+    const error = new Error(errores.join(' '));
+    error.status = 502;
+    throw error;
+  }
+  const volver = String(req.body.volver || '');
+  const destino = volver.startsWith('/administracion/gastos') ? volver : '/administracion/gastos';
+  return terminarActualizacion(req, res, destino);
+}));
+
 router.get('/administracion/gastos', requireSeccion('administracion'), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
-  const desde = fechaIso(req.query.desde);
-  const hasta = fechaIso(req.query.hasta);
+  const { desde, hasta } = rangoPedidoGastos(req.query);
   const luces = String(req.query.luz || '').split(',').map((item) => item.trim()).filter((item) => item === 'arca' || item === 'spnk' || item === 'cppy');
+  const porCargar = String(req.query.cargar || '') === '1';
   const empresas = empresasDe(req.query);
   const empresa = empresas.join(',');
   const filtros = leerFiltrosGastos(req.query);
   const col = COLUMNAS_GASTOS.some(([clave]) => clave === req.query.col) ? req.query.col : 'fecha';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
-  await enlazarGastosArca();
-  try {
-    await sincronizarColppy();
-    await completarIvasColppy();
-    await enlazarGastosColppy();
-  } catch (err) {
-    console.error('Colppy: no se pudieron actualizar las facturas de compra.');
+  const lecturaLiviana = req.query.page != null && String(req.query.page) !== '';
+  if (!lecturaLiviana) {
+    await enlazarGastosArca();
+    try {
+      await sincronizarColppy();
+      await completarIvasColppy();
+      await enlazarGastosColppy();
+    } catch (err) {
+      console.error('Colppy: no se pudieron actualizar las facturas de compra.');
+    }
   }
-  const [scans, arca, colppy, cuits] = await Promise.all([
-    Captura.find(filtroGastos('')).select('-imagen').lean(),
-    ComprobanteArca.find({ tipo: 'recibidas' }).lean(),
-    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).lean(),
+  const scans = await Captura.find(filtroGastos('')).select('-imagen').lean();
+  const rango = filtroFechaOrden(desde, hasta);
+  const idsArca = [...new Set(scans.map((doc) => String(doc.arcaId || '')).filter((id) => /^[a-f0-9]{24}$/i.test(id)))];
+  const idsColppy = [...new Set(scans.map((doc) => String(doc.colppyId || '')).filter((id) => /^[a-f0-9]{24}$/i.test(id)))];
+  const cuitsScan = [...new Set(scans.map((doc) => digitosCuit(doc.cuit)).filter((cuit) => cuit.length === 11))];
+  const extraArca = [];
+  const extraColppy = [];
+  if (idsArca.length) extraArca.push({ _id: { $in: idsArca } });
+  if (idsColppy.length) extraColppy.push({ _id: { $in: idsColppy } });
+  if (cuitsScan.length) {
+    extraArca.push({ cuit: { $in: cuitsScan } });
+    extraColppy.push({ cuit: { $in: cuitsScan } });
+  }
+  const filtroArca = { tipo: 'recibidas' };
+  const filtroColppy = { tipo: { $ne: 'emitidas' } };
+  if (rango) {
+    filtroArca.$or = [rango, ...extraArca];
+    filtroColppy.$or = [rango, ...extraColppy];
+  }
+  const [arca, colppy, cuits] = await Promise.all([
+    ComprobanteArca.find(filtroArca).lean(),
+    ComprobanteColppy.find(filtroColppy).lean(),
     cuitsEmpresas(),
   ]);
   const urls = await urlsArcaDe(arca.map((doc) => String(doc._id)));
@@ -451,6 +606,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     if (luces.includes('arca') && !(fila.arcaId || fila.arcaUrl)) return false;
     if (luces.includes('spnk') && !fila._id) return false;
     if (luces.includes('cppy') && !fila.colppyId) return false;
+    if (porCargar && !(fila._id && fila.arcaUrl && !fila.colppyId)) return false;
     if (empresas.length && !empresas.includes(fila.empresa)) return false;
     if (!terminos.length) return true;
     const texto = fold([
@@ -491,10 +647,12 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   const paginas = Math.max(1, Math.ceil(total / PAGE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
   const filas = filtradas.slice((pagina - 1) * PAGE, pagina * PAGE);
-  const extra = { desde, hasta, luz: luces.join(','), empresa, col: col === 'fecha' && dir === 'desc' ? '' : col, dir: col === 'fecha' && dir === 'desc' ? '' : dir };
+  const extra = { desde, hasta, luz: luces.join(','), empresa, cargar: porCargar ? '1' : '', col: col === 'fecha' && dir === 'desc' ? '' : col, dir: col === 'fecha' && dir === 'desc' ? '' : dir };
   COLUMNAS_GASTOS.forEach(([clave]) => {
     if (filtros[clave]) extra[`f_${clave}`] = filtros[clave];
   });
+  if (q) extra.q = q;
+  const volverGastos = `/administracion/gastos?${new URLSearchParams(extra).toString()}`;
   res.render('administracion-docs', {
     title: 'Gastos',
     seccion: 'gastos',
@@ -504,12 +662,14 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     totalEtiqueta: 'Neto real',
     ruta: '/administracion/gastos',
     volver: '',
+    volverGastos,
     columnasGastos: true,
     filas,
     q,
     desde,
     hasta,
     luces,
+    porCargar,
     empresa,
     empresas,
     filtros,
