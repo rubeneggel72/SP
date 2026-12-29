@@ -233,11 +233,16 @@ async function guardarAdelanto(pendiente, quien) {
   }
   const asignado = await User.findById(pendiente.usuarioId).select('nombre email').lean();
   if (!asignado) return { error: 'No encontré a esa persona. Escribí el nombre de nuevo.' };
-  await crearReciboAdelanto(paginas, {
-    id: String(asignado._id),
-    nombre: asignado.nombre || '',
-    email: asignado.email || '',
-  }, pendiente.monto, usuarioCorto(quien));
+  try {
+    await crearReciboAdelanto(paginas, {
+      id: String(asignado._id),
+      nombre: asignado.nombre || '',
+      email: asignado.email || '',
+    }, pendiente.monto, usuarioCorto(quien));
+  } catch (err) {
+    if (err && err.status === 400) return { error: err.message };
+    throw err;
+  }
   return { texto: `Subido correctamente. Quedó en Viáticos de ${asignado.nombre || asignado.email}.` };
 }
 

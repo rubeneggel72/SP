@@ -11,6 +11,9 @@ const {
   claseDeTipo,
   crearCapturaPaginas,
   leerPaginasCaptura,
+  corregirLecturaEmpresa,
+  documentoYaCargado,
+  avisoDocumentoExiste,
   cargarOrdenDetectada,
   cargarRemitoDetectado,
   etiquetaTipo,
@@ -391,10 +394,16 @@ async function guardarDocumento(pendiente, usuario) {
     ? { id: pendiente.asignadoId, nombre: pendiente.asignadoNombre || '', email: '' }
     : usuarioCaptura(usuario);
   const subio = usuarioCaptura(usuario);
-  const doc = await crearCapturaPaginas(tipo, imagen.paginas, asignado, clase, {
-    lectura: pendiente.lectura || null,
-    subio,
-  });
+  let doc;
+  try {
+    doc = await crearCapturaPaginas(tipo, imagen.paginas, asignado, clase, {
+      lectura: pendiente.lectura || null,
+      subio,
+    });
+  } catch (err) {
+    if (err && err.status === 400) return { error: err.message };
+    throw err;
+  }
   let carga = null;
   if (doc.clase === 'proveedores') {
     carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
@@ -484,9 +493,15 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
   }
   const leido = await leerDocumento(actual);
   if (leido.error) return { texto: leido.error };
+  const tipoLeido = tipoDe(actual.tipoDoc);
+  const lectura = corregirLecturaEmpresa(leido.lectura, tipoLeido);
+  if (await documentoYaCargado(tipoLeido, lectura)) {
+    await limpiarPendiente(telefonoCanon, actual);
+    return { texto: avisoDocumentoExiste(tipoLeido) };
+  }
   const corto = usuarioCaptura(usuario);
   actual.paso = 'confirmar';
-  actual.lectura = leido.lectura;
+  actual.lectura = lectura;
   actual.asignadoId = corto.id;
   actual.asignadoNombre = corto.nombre || corto.email || 'esa persona';
   await guardarPendiente(telefonoCanon, actual);

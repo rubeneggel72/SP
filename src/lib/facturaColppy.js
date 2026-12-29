@@ -193,11 +193,51 @@ async function ultimaFacturaProveedor(idProveedor) {
   return ComprobanteColppy.findOne({ tipo: { $ne: 'emitidas' }, idProveedor: String(idProveedor) }).sort({ fechaOrden: -1 }).lean();
 }
 
-async function facturaYaCargada(cuit, numeroFactura) {
-  const clave = claveDe(cuit, numeroFactura);
-  if (!clave) return null;
-  const docs = await ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).select('cuit comprobante').lean();
-  return docs.find((doc) => claveDe(doc.cuit, doc.comprobante) === clave) || null;
+function clavesDeFactura(cuit, numeros) {
+  return [...new Set((numeros || []).map((numero) => claveDe(cuit, numero)).filter(Boolean))];
+}
+
+function errorYaExiste() {
+  const error = new Error('Esa factura ya existe.');
+  error.status = 400;
+  return error;
+}
+
+async function facturaYaCargada(cuit, numeros, exceptoId) {
+  const claves = clavesDeFactura(cuit, numeros);
+  if (!claves.length) return false;
+  const [colppy, scans] = await Promise.all([
+    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).select('cuit comprobante').lean(),
+    Captura.find({
+      tipo: 'factura',
+      colppyId: { $nin: [null, ''] },
+      ...(exceptoId ? { _id: { $ne: exceptoId } } : {}),
+    }).select('cuit numero').lean(),
+  ]);
+  if (colppy.some((doc) => claves.includes(claveDe(doc.cuit, doc.comprobante)))) return true;
+  return scans.some((doc) => claves.includes(claveDe(doc.cuit, doc.numero)));
+}
+
+async function facturaEnColppy(idEmpresa, cuit, numeros, idProveedor) {
+  const claves = clavesDeFactura(cuit, numeros);
+  if (!idEmpresa || !claves.length) return false;
+  try {
+    const filas = await listarTodo('FacturaCompra', 'listar_facturasCompra', idEmpresa, { order: { field: ['idFactura'], order: 'desc' } });
+    return filas.some((fila) => {
+      const numero = String(fila.nroFactura || '').trim();
+      const cuitFila = soloDigitos(fila.CUIT || fila.cuit);
+      if (cuitFila) return claves.includes(claveDe(cuitFila, numero));
+      return Boolean(idProveedor && String(fila.idProveedor || '') === String(idProveedor) && claves.includes(claveDe(cuit, numero)));
+    });
+  } catch (err) {
+    return false;
+  }
+}
+
+async function asegurarFacturaNueva(scan, numeros, idEmpresa, idProveedor) {
+  if (scan.colppyId) throw errorYaExiste();
+  if (await facturaYaCargada(scan.cuit, numeros, scan._id)) throw errorYaExiste();
+  if (await facturaEnColppy(idEmpresa, scan.cuit, numeros, idProveedor)) throw errorYaExiste();
 }
 
 async function borradorDeCaptura(id) {
@@ -207,20 +247,13 @@ async function borradorDeCaptura(id) {
     error.status = 404;
     throw error;
   }
-  if (scan.colppyId) {
-    const error = new Error('Esa factura ya está en Colppy.');
-    error.status = 400;
-    throw error;
-  }
-  const ya = await facturaYaCargada(scan.cuit, scan.numero);
-  if (ya) {
-    const error = new Error('Esa factura ya está en Colppy.');
-    error.status = 400;
-    throw error;
-  }
   const arca = scan.arcaId ? await ComprobanteArca.findById(scan.arcaId).lean() : null;
   const importes = importesFactura(scan);
   const idEmpresa = await idEmpresaColppy();
+  await asegurarFacturaNueva(scan, [
+    scan.numero,
+    arca && (arca.comprobante || `${arca.puntoVenta || ''}-${arca.numero || ''}`),
+  ], idEmpresa);
   const proveedorLista = await proveedorPorCuit(idEmpresa, scan.cuit);
   if (!proveedorLista) {
     const error = new Error('Ese proveedor no está en Colppy.');
@@ -333,6 +366,13 @@ async function altaDesdeCaptura(id, body) {
   const fechaPago = fechaIso((body && body.fechaPago) || borrador.fechaPago);
   const punto = digitosFijos((body && body.puntoVenta) || borrador.puntoVenta, 5);
   const nro = digitosFijos((body && body.numero) || borrador.numero, 8);
+  const scanActual = await Captura.findById(id).lean();
+  if (!scanActual) {
+    const error = new Error('No está esa factura.');
+    error.status = 404;
+    throw error;
+  }
+  await asegurarFacturaNueva(scanActual, [`${punto}-${nro}`, scanActual.numero], borrador.idEmpresa, borrador.idProveedor);
   const netoGravado = numero(body && body.netoGravado) != null ? numero(body.netoGravado) : netoDeItems(items);
   const totalIva = numero(body && body.totalIva) != null ? numero(body.totalIva) : ivaDeItems(items);
   const percepcionIva = numero(body && body.percepcionIva) || 0;

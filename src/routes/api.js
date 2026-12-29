@@ -559,11 +559,17 @@ router.post('/adelantos', requireUser, recibirFoto, asyncRoute(async (req, res) 
     : null;
   if (!usuario) return res.status(400).json({ error: 'Esa persona no es un usuario de Sputnik.' });
   if (monto == null) return res.status(400).json({ error: 'Indicá el monto.' });
-  const doc = await crearReciboAdelanto([req.file.buffer], {
-    id: String(usuario._id),
-    nombre: usuario.nombre || '',
-    email: usuario.email || '',
-  }, monto, req.session.user);
+  let doc;
+  try {
+    doc = await crearReciboAdelanto([req.file.buffer], {
+      id: String(usuario._id),
+      nombre: usuario.nombre || '',
+      email: usuario.email || '',
+    }, monto, req.session.user);
+  } catch (err) {
+    if (err && err.status === 400) return res.status(400).json({ error: err.message });
+    throw err;
+  }
   res.json(capturaDe(doc));
 }));
 
@@ -575,7 +581,13 @@ router.post('/documentos', requireUser, recibirFoto, asyncRoute(async (req, res)
   if (tipo === 'factura' && !clase) return res.status(400).json({ error: 'Elegí Servicios, Proveedores, Gastos, Viáticos o Recupero IVA.' });
   if (tipo === 'remito' && !clase) return res.status(400).json({ error: 'Elegí De proveedor o Común.' });
   if (!req.file) return res.status(400).json({ error: 'Falta la foto.' });
-  const doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);
+  let doc;
+  try {
+    doc = await crearCaptura(tipo, req.file.buffer, req.session.user, clase);
+  } catch (err) {
+    if (err && err.status === 400) return res.status(400).json({ error: err.message });
+    throw err;
+  }
   const json = capturaDe(doc);
   if (doc.clase === 'proveedores') {
     const carga = await cargarOrdenDetectada(doc, req.session.user);

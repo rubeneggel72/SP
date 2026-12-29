@@ -15,7 +15,7 @@ const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
 const { formatDia, formatPrecio, IVA_OPCIONES } = require('./format');
 const { sumarUso } = require('./usoGrok');
-const { enlazarGastosArca } = require('./enlaceArca');
+const { enlazarGastosArca, claveDe } = require('./enlaceArca');
 
 const RAIZ = path.resolve(__dirname, '../../data/documentos');
 const ANCHO = 1240;
@@ -468,6 +468,26 @@ function corregirLecturaEmpresa(lectura, tipo) {
     else salida.razonSocial = '';
   }
   return salida;
+}
+
+function avisoDocumentoExiste(tipo) {
+  if (tipo === 'remito') return 'Ese remito ya existe.';
+  if (tipo === 'cheque') return 'Ese cheque ya existe.';
+  return 'Esa factura ya existe.';
+}
+
+async function documentoYaCargado(tipo, lectura) {
+  const clave = claveDe(lectura && lectura.cuit, lectura && lectura.numero);
+  if (!tipo || !clave) return false;
+  const docs = await Captura.find({ tipo }).select('cuit numero').lean();
+  return docs.some((doc) => claveDe(doc.cuit, doc.numero) === clave);
+}
+
+async function asegurarDocumentoNuevo(tipo, lectura) {
+  if (!(await documentoYaCargado(tipo, lectura))) return;
+  const error = new Error(avisoDocumentoExiste(tipo));
+  error.status = 400;
+  throw error;
 }
 
 function itemsDe(valor) {
@@ -1121,6 +1141,7 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     lectura = juntarLecturas(lecturas);
   }
   lectura = corregirLecturaEmpresa(lectura, tipo);
+  await asegurarDocumentoNuevo(tipo, lectura);
   const junta = await apilarPaginas(unicas);
   const imagen = await guardarImagenLista(tipo, junta);
   const subio = extra && extra.subio;
@@ -1156,12 +1177,13 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
   const normalizadas = [];
   for (const pagina of lista) normalizadas.push(await normalizar(pagina));
   const unicas = await paginasUnicas(normalizadas);
+  const lecturas = [];
+  for (const pagina of unicas) lecturas.push(await leerFactura(pagina.buffer));
+  const lectura = corregirLecturaEmpresa(juntarLecturas(lecturas), 'factura');
+  await asegurarDocumentoNuevo('factura', lectura);
   const junta = await apilarPaginas(unicas);
   const imagen = await guardarImagenLista('factura', junta);
   const nombre = asignado && (asignado.nombre || asignado.email) || '';
-  const lecturas = [];
-  for (const pagina of unicas) lecturas.push(await leerFactura(pagina.buffer));
-  const lectura = juntarLecturas(lecturas);
   const doc = {
     tipo: 'factura',
     clase: 'reciboadelanto',
@@ -2020,6 +2042,9 @@ module.exports = {
   crearCaptura,
   crearCapturaPaginas,
   leerPaginasCaptura,
+  corregirLecturaEmpresa,
+  documentoYaCargado,
+  avisoDocumentoExiste,
   crearReciboAdelanto,
   cambiarAdelanto,
   cambiarPatente,
