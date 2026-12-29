@@ -31,6 +31,7 @@ const {
 } = require('../lib/pagoContabilidad');
 const { enviarAdjunto } = require('../lib/adjuntos');
 const { recibirAdjunto } = require('../lib/subirAdjunto');
+const { listarProveedores, detalleProveedor } = require('../lib/contabilidad2');
 
 const PAGE_SIZE = 20;
 const FILTROS = [
@@ -286,6 +287,30 @@ router.get('/administracion/contabilidad', requireSeccion('contabilidad'), async
     paginacion: paginar(pagina, paginas, q, extra),
     claseCuerpo: 'lista-fit',
   });
+}));
+
+router.get('/administracion/contabilidad-2', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  let proveedores = [];
+  let aviso = '';
+  try {
+    proveedores = await listarProveedores();
+  } catch (err) {
+    aviso = mensajeError(err, 'No se pudieron leer los proveedores de Colppy.');
+  }
+  res.render('contabilidad2', {
+    title: 'Contabilidad 2',
+    seccion: 'contabilidad2',
+    proveedores,
+    aviso,
+  });
+}));
+
+router.get('/administracion/contabilidad-2/proveedores/:id', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    return res.json(await detalleProveedor(req.params.id));
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo leer el proveedor.') });
+  }
 }));
 
 router.get('/administracion/contabilidad/:id', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {

@@ -94,6 +94,7 @@ const CAMPOS_LINEA = [
   'name',
   'product_uom_qty',
   'qty_delivered',
+  'qty_to_deliver',
   'qty_invoiced',
   'price_unit',
   'discount',
@@ -253,6 +254,9 @@ function armarLinea(linea) {
     cantidad: Number(linea.product_uom_qty) || 0,
     cantidadTexto: textoNumero(linea.product_uom_qty),
     entregada: Number(linea.qty_delivered) || 0,
+    porEntregar: linea.qty_to_deliver == null || linea.qty_to_deliver === false
+      ? Math.max(0, Math.round(((Number(linea.product_uom_qty) || 0) - (Number(linea.qty_delivered) || 0)) * 1000) / 1000)
+      : Number(linea.qty_to_deliver) || 0,
     facturada,
     precio: Number(linea.price_unit) || 0,
     precioTexto: textoNumero(linea.price_unit),

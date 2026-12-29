@@ -857,8 +857,11 @@ table.datos th .etiqueta-lupa { text-transform: none; letter-spacing: 0; }
   align-items: center;
 }
 .barra-compra .acciones form,
-.barra-compra .acciones > a { flex: 0 0 auto; white-space: nowrap; }
+.barra-compra .acciones > a,
+.barra-compra .acciones > button,
+.barra-compra .acciones > .estado-prod { flex: 0 0 auto; white-space: nowrap; }
 .barra-compra .acciones form { margin: 0; }
+.ficha label .estado-prod { align-self: flex-start; }
 .pasos-compra { display: flex; flex-wrap: wrap; gap: 6px; }
 .pasos-compra span {
   background: var(--superficie);
@@ -1812,9 +1815,12 @@ dialog.panel.popup-factura-colppy.popup-pago-colppy {
 }
 .popup-pago-colppy .pago-colppy-resumen label {
   display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   font-size: 0.82rem;
+  margin-bottom: 0;
 }
 .popup-pago-colppy .pago-colppy-resumen input,
 .popup-pago-colppy .pago-colppy-resumen select {
@@ -1825,6 +1831,36 @@ dialog.panel.popup-factura-colppy.popup-pago-colppy {
   color: var(--ink);
   max-width: min(420px, 100%);
 }
+.popup-pago-colppy .pago-colppy-ret-linea {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.popup-pago-colppy .pago-colppy-ret-linea label {
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: center;
+  min-width: 0;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+.popup-pago-colppy .pago-colppy-ret-linea select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+  max-width: none;
+}
+.popup-pago-colppy .pago-colppy-ret-linea input {
+  width: 110px;
+  flex: 0 0 110px;
+  max-width: 110px;
+  height: 30px;
+  box-sizing: border-box;
+}
 .popup-pago-colppy .pago-colppy-calcular,
 .popup-pago-colppy .colppy-agregar {
   background: var(--logo);
@@ -1834,6 +1870,13 @@ dialog.panel.popup-factura-colppy.popup-pago-colppy {
   padding: 6px 18px;
   cursor: pointer;
   width: auto;
+  flex: 0 0 auto;
+  align-self: center;
+}
+.popup-pago-colppy .pago-colppy-ret-linea .pago-colppy-calcular {
+  height: 30px;
+  padding: 0 14px;
+  line-height: 30px;
 }
 .popup-pago-colppy .pago-colppy-link,
 .popup-pago-colppy .pago-colppy-listado {
@@ -1940,6 +1983,10 @@ dialog.panel.popup-factura-colppy.popup-pago-colppy {
   .popup-factura-colppy .colppy-grilla,
   .popup-factura-colppy .colppy-totales { grid-template-columns: 1fr; }
   .popup-factura-colppy label { white-space: normal; flex-wrap: wrap; }
+  .popup-pago-colppy .pago-colppy-ret-linea label {
+    white-space: nowrap;
+    flex-wrap: nowrap;
+  }
 }
 .luces-gastos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .luces-gastos .boton.activo { outline: 2px solid var(--accent, #3d8bfd); }
@@ -4846,4 +4893,68 @@ dialog.panel::backdrop { animation: fondo-entra 0.2s ease; }
 }
 @media (max-width: 980px) {
   body.con-actividad .avisos-vivos { right: 22px; }
+}
+.conta2 {
+  display: grid;
+  grid-template-columns: minmax(460px, 0.95fr) minmax(0, 1.25fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.conta2-lista,
+.conta2-detalle {
+  min-width: 0;
+  padding: 12px;
+}
+.conta2-lista-cabeza,
+.conta2-detalle-cabeza {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.conta2 h2 { margin: 0; font-size: 1.05rem; }
+.conta2-estados,
+.conta2-solapas,
+.conta2-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.conta2-buscar { margin: 0; }
+.conta2-tabla {
+  max-height: min(68vh, 720px);
+  overflow: auto;
+}
+.conta2 table.datos { width: 100%; table-layout: auto; }
+.conta2-lista table.datos th,
+.conta2-lista table.datos td { white-space: nowrap; }
+.conta2-lista .recorte { display: inline-block; max-width: 190px; vertical-align: bottom; }
+.conta2-detalle table.datos { min-width: 920px; }
+.conta2-detalle table.datos th,
+.conta2-detalle table.datos td { white-space: nowrap; }
+.conta2-lista table.datos th:last-child,
+.conta2-lista table.datos td:last-child { min-width: 110px; }
+.conta2-proveedor { cursor: pointer; }
+.conta2-proveedor[hidden] { display: none; }
+.conta2-proveedor.elegido td { background: var(--fila-hover); }
+.conta2-ficha {
+  margin-top: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+.conta2-acciones { margin-top: 12px; }
+.conta2-acciones .pago-sin-pagar {
+  background: var(--logo);
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.conta2-acciones .pago-sin-pagar[hidden] { display: none; }
+@media (max-width: 980px) {
+  .conta2 { grid-template-columns: 1fr; }
+  .conta2-tabla { max-height: 360px; }
 }

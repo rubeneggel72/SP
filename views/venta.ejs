@@ -226,7 +226,7 @@
   <div class="tabla-wrap compra-lineas">
     <% const verDespachado = Boolean(verPrecios || despachar); %>
     <% const puedeQuitar = Boolean(orden.puedeAgregar && !orden.consulta); %>
-    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 2 : (verDespachado ? 1 : 0)) + (puedeQuitar ? 1 : 0); %>
+    <% const colsLinea = (verPrecios ? 20 : 12) + (despachar ? 3 : (verDespachado ? 2 : 0)) + (puedeQuitar ? 1 : 0); %>
     <% const colsOcultas = colsLinea - 6; %>
     <table class="datos lineas-venta<%= despachar ? ' con-despacho' : '' %><%= orden.requiereIva ? ' mostrar-iva' : '' %>" data-cols="<%= colsLinea %>" data-cols-ocultas="<%= colsOcultas %>">
       <colgroup>
@@ -244,6 +244,7 @@
         <col style="width:4%">
         <col style="width:6%">
         <col style="width:6%">
+        <col style="width:5%">
         <col style="width:6%">
         <% } else { %>
         <col style="width:<%= verPrecios ? 26 : 38 %>%">
@@ -273,6 +274,7 @@
         <% } %>
         <% if (verDespachado) { %>
         <col style="width:6%">
+        <col style="width:5%">
         <% } %>
         <% } %>
       </colgroup>
@@ -321,6 +323,7 @@
           <% } %>
           <% if (verDespachado) { %>
           <th class="num" title="Cantidad ya despachada">Despachado</th>
+          <th class="num" title="Cantidad pendiente de entrega">Pend.</th>
           <% } %>
           <% if (despachar) { %>
           <th class="col-despacho">A despachar</th>
@@ -460,13 +463,14 @@
               </td>
               <% } %>
               <% if (verDespachado) { %>
-              <td class="num"><%= formatCantidad(linea.despachado || 0) %></td>
+              <td class="num"><%= formatCantidad(linea.entregada || 0) %></td>
+              <td class="num"><%= formatCantidad(linea.porEntregar || 0) %></td>
               <% } %>
               <% if (despachar) { %>
               <td class="col-despacho">
-                <% if (linea.productoId && linea.pendiente > 0) { %>
+                <% if (linea.productoId && linea.porEntregar > 0) { %>
                   <span class="despacho-acciones">
-                    <input class="linea-num" type="text" inputmode="decimal" name="cantidad" form="despacho-<%= linea.id %>" data-pendiente="<%= linea.pendiente %>" placeholder="<%= String(linea.pendiente).replace('.', ',') %>" aria-label="Cantidad a despachar de <%= linea.producto %>">
+                    <input class="linea-num" type="text" inputmode="decimal" name="cantidad" form="despacho-<%= linea.id %>" data-pendiente="<%= linea.porEntregar %>" placeholder="<%= String(linea.porEntregar).replace('.', ',') %>" aria-label="Cantidad a despachar de <%= linea.producto %>">
                     <button class="primario" type="submit" form="despacho-<%= linea.id %>">Despachar</button>
                   </span>
                   <input type="hidden" name="lineaId" value="<%= linea.id %>" form="despacho-<%= linea.id %>">
@@ -595,6 +599,7 @@
             <td></td>
             <td></td>
             <% if (puedeQuitar) { %><td></td><% } %>
+            <% if (verDespachado) { %><td></td><td></td><% } %>
           </tr>
           <tr class="fila-detalle" hidden>
             <td colspan="<%= colsOcultas %>" data-colspan-linea>
@@ -656,7 +661,7 @@
 <% } %>
 <% if (despachar) { %>
   <% orden.lineas.forEach(function (linea) { %>
-    <% if (!linea.tipo && linea.productoId && linea.pendiente > 0) { %>
+    <% if (!linea.tipo && linea.productoId && linea.porEntregar > 0) { %>
       <form id="despacho-<%= linea.id %>" method="post" action="/ventas/<%= orden.id %>/despachar"></form>
     <% } %>
   <% }) %>

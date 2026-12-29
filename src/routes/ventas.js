@@ -1081,6 +1081,7 @@ router.post('/ventas/:id/despachar', requireAlgunaSeccion(['stock']), asyncRoute
   const ya = (await despachadoPorLinea(id)).get(lineaId) || 0;
   const total = Math.round((Number(linea && linea.cantidad) || 0) * 1000) / 1000;
   const pendiente = Math.round((total - ya) * 1000) / 1000;
+  const porEntregar = Math.round((Number(linea && linea.porEntregar) || 0) * 1000) / 1000;
   if (!linea || !linea.productoId) {
     avisar(req, 'error', 'Esa línea no se puede despachar.');
     return res.redirect(volver);
@@ -1089,7 +1090,7 @@ router.post('/ventas/:id/despachar', requireAlgunaSeccion(['stock']), asyncRoute
     avisar(req, 'error', 'Indicá cuánto despachás.');
     return res.redirect(volver);
   }
-  if (pedida - total > 0.0001 || pedida - pendiente > 0.0001) {
+  if (pedida - total > 0.0001 || pedida - pendiente > 0.0001 || pedida - porEntregar > 0.0001) {
     avisar(req, 'error', 'No podés despachar más que la cantidad pendiente.');
     return res.redirect(volver);
   }

@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=422">
+  <link rel="stylesheet" href="/css/app.css?v=429">
   <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
   <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
@@ -159,9 +159,10 @@
         <% if (nav.administracion || nav.contabilidad) { %>
         <div class="menu">
           <% if (nav.administracion) { %>
-          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' || seccion === 'gastos' || seccion === 'viaticos' || seccion === 'recuperoiva' || seccion === 'reciboadelanto' || seccion === 'arca' || seccion === 'colppy' || seccion === 'compras-admin' || seccion === 'ventas-admin' ? ' activo' : '' %>">Administración</span>
+          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'contabilidad2' || seccion === 'clientes' || seccion === 'gastos' || seccion === 'viaticos' || seccion === 'recuperoiva' || seccion === 'reciboadelanto' || seccion === 'arca' || seccion === 'colppy' || seccion === 'compras-admin' || seccion === 'ventas-admin' ? ' activo' : '' %>">Administración</span>
           <% } else { %>
           <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
+          <a class="<%= seccion === 'contabilidad2' ? 'activo' : '' %>" href="/administracion/contabilidad-2">Contabilidad 2</a>
           <% } %>
           <% if (nav.administracion) { %>
           <div class="submenu">
@@ -176,6 +177,7 @@
             <button type="button" class="arca-abrir<%= seccion === 'colppy' ? ' activo' : '' %>" id="colppy-abrir">COLPPY</button>
             <% if (nav.contabilidad) { %>
             <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
+            <a class="<%= seccion === 'contabilidad2' ? 'activo' : '' %>" href="/administracion/contabilidad-2">Contabilidad 2</a>
             <% } %>
           </div>
           <% } %>

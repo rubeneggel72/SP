@@ -1,0 +1,266 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>Contabilidad 2</h1>
+    <p class="ayuda">Proveedores de Colppy. Elegí uno para ver las facturas adeudadas.</p>
+  </div>
+</div>
+<% if (aviso) { %>
+  <div class="flash error"><%= aviso %></div>
+<% } %>
+<section class="conta2" id="conta2">
+  <aside class="panel conta2-lista">
+    <div class="conta2-lista-cabeza">
+      <h2>Lista de proveedores</h2>
+      <div class="conta2-estados" role="tablist" aria-label="Estado del proveedor">
+        <button type="button" class="primario" data-activo="1">Activos</button>
+        <button type="button" class="boton" data-activo="0">Inactivos</button>
+      </div>
+      <label class="conta2-buscar">Buscar proveedor
+        <input type="search" id="conta2-buscar" placeholder="Nombre, razón social, email o CUIT" autocomplete="off">
+      </label>
+    </div>
+    <div class="tabla-wrap conta2-tabla">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Razón social</th>
+            <th class="num">Saldo</th>
+          </tr>
+        </thead>
+        <tbody id="conta2-proveedores">
+          <% if (!proveedores.length) { %>
+            <tr><td colspan="3" class="vacio"><%= aviso || 'No hay proveedores en Colppy.' %></td></tr>
+          <% } %>
+          <% proveedores.forEach(function (proveedor) { %>
+            <tr class="conta2-proveedor" tabindex="0"
+              data-id="<%= proveedor.id %>"
+              data-activo="<%= proveedor.activo ? '1' : '0' %>"
+              data-busca="<%= [proveedor.nombre, proveedor.razonSocial, proveedor.email, proveedor.cuit].join(' ').toLowerCase() %>">
+              <td><span class="recorte" title="<%= proveedor.nombre %>"><%= proveedor.nombre || '—' %></span></td>
+              <td><span class="recorte" title="<%= proveedor.razonSocial %>"><%= proveedor.razonSocial || '—' %></span></td>
+              <td class="num"><%= formatPrecio(proveedor.saldo) %></td>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  </aside>
+  <section class="panel conta2-detalle">
+    <div class="conta2-detalle-cabeza">
+      <h2 id="conta2-nombre">Elegí un proveedor</h2>
+      <div class="conta2-solapas" role="tablist" aria-label="Datos del proveedor">
+        <button type="button" class="primario" data-solapa="adeudadas">Facturas adeudadas</button>
+        <button type="button" class="boton" data-solapa="cuenta">Cuenta proveedor</button>
+        <button type="button" class="boton" data-solapa="general">Información general</button>
+        <button type="button" class="boton" data-solapa="otra">Otra información</button>
+      </div>
+    </div>
+    <p class="ayuda" id="conta2-ayuda">Facturas adeudadas al proveedor.</p>
+    <p class="flash error" id="conta2-error" hidden></p>
+    <div class="tabla-wrap conta2-tabla" id="conta2-grilla">
+      <table class="datos">
+        <thead>
+          <tr>
+            <th>Nro. comprobante</th>
+            <th>Tipo</th>
+            <th>Fecha pago</th>
+            <th>Descripción</th>
+            <th class="num">Valor ME</th>
+            <th class="num">Total</th>
+            <th class="num">Pagado</th>
+            <th class="num">Saldo</th>
+            <th class="num">Saldo acumulado</th>
+          </tr>
+        </thead>
+        <tbody id="conta2-comprobantes">
+          <tr><td colspan="9" class="vacio">Elegí un proveedor de la lista.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="ficha conta2-ficha" id="conta2-ficha" hidden></div>
+    <div class="conta2-acciones">
+      <button type="button" class="primario pago-sin-pagar" id="conta2-pagar" hidden>Agregar pago</button>
+    </div>
+  </section>
+</section>
+<%- include('partials/pago-colppy') %>
+<script>
+(() => {
+  const raiz = document.getElementById('conta2');
+  if (!raiz) return;
+  const buscar = document.getElementById('conta2-buscar');
+  const cuerpoProv = document.getElementById('conta2-proveedores');
+  const cuerpoComp = document.getElementById('conta2-comprobantes');
+  const nombre = document.getElementById('conta2-nombre');
+  const ayuda = document.getElementById('conta2-ayuda');
+  const error = document.getElementById('conta2-error');
+  const grilla = document.getElementById('conta2-grilla');
+  const ficha = document.getElementById('conta2-ficha');
+  const pagar = document.getElementById('conta2-pagar');
+  const plata = (valor) => {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '—';
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  let activo = '1';
+  let solapa = 'adeudadas';
+  let detalle = null;
+  const mostrarError = (texto) => {
+    error.hidden = !texto;
+    error.textContent = texto || '';
+  };
+  const filasProveedor = () => Array.from(cuerpoProv.querySelectorAll('.conta2-proveedor'));
+  const filtrar = () => {
+    const q = String(buscar.value || '').trim().toLowerCase();
+    filasProveedor().forEach((fila) => {
+      const okActivo = fila.dataset.activo === activo;
+      const okBusca = !q || String(fila.dataset.busca || '').includes(q);
+      fila.hidden = !(okActivo && okBusca);
+    });
+  };
+  const pintarComprobantes = (filas) => {
+    cuerpoComp.innerHTML = '';
+    if (!filas.length) {
+      cuerpoComp.innerHTML = '<tr><td colspan="9" class="vacio">No hay comprobantes en esta solapa.</td></tr>';
+      return;
+    }
+    filas.forEach((fila) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td></td><td></td><td></td><td></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td><td class="num"></td>';
+      const celdas = tr.children;
+      celdas[0].textContent = fila.numero || '—';
+      celdas[1].textContent = fila.tipo || '—';
+      celdas[2].textContent = fila.fecha || '—';
+      celdas[3].textContent = fila.descripcion || '—';
+      celdas[4].textContent = fila.valorMe == null ? '' : plata(fila.valorMe);
+      celdas[5].textContent = plata(fila.total);
+      celdas[6].textContent = plata(fila.pagado);
+      celdas[7].textContent = plata(fila.saldo);
+      celdas[8].textContent = plata(fila.acumulado);
+      cuerpoComp.appendChild(tr);
+    });
+  };
+  const campo = (etiqueta, valor) => {
+    const label = document.createElement('label');
+    label.textContent = etiqueta;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.value = valor || '—';
+    label.appendChild(input);
+    return label;
+  };
+  const pintarFicha = (proveedor, otra) => {
+    ficha.innerHTML = '';
+    const datos = otra
+      ? [
+        ['Condición IVA', proveedor.condicionIva],
+        ['Condición de pago', proveedor.condicionPago],
+        ['Ret. Ganancias', proveedor.retGanancias],
+        ['IVA', proveedor.porcentajeIva ? proveedor.porcentajeIva + '%' : ''],
+        ['Cuenta contable', proveedor.planCuenta],
+        ['Banco', proveedor.banco],
+        ['CBU', proveedor.cbu],
+        ['Nro. de cuenta', proveedor.cuenta],
+        ['Estado', proveedor.activo ? 'Activo' : 'Inactivo'],
+      ]
+      : [
+        ['Nombre', proveedor.nombre],
+        ['Razón social', proveedor.razonSocial],
+        ['CUIT', proveedor.cuit],
+        ['Email', proveedor.email],
+        ['Teléfono', proveedor.telefono],
+        ['Dirección', proveedor.direccion],
+        ['Ciudad', proveedor.ciudad],
+        ['Provincia', proveedor.provincia],
+        ['Saldo', plata(proveedor.saldo)],
+      ];
+    datos.forEach(([etiqueta, valor]) => ficha.appendChild(campo(etiqueta, valor)));
+  };
+  const pintarSolapa = () => {
+    raiz.querySelectorAll('[data-solapa]').forEach((boton) => {
+      const on = boton.dataset.solapa === solapa;
+      boton.classList.toggle('primario', on);
+      boton.classList.toggle('boton', !on);
+    });
+    if (!detalle) return;
+    const esGrilla = solapa === 'adeudadas' || solapa === 'cuenta';
+    grilla.hidden = !esGrilla;
+    ficha.hidden = esGrilla;
+    if (solapa === 'adeudadas') {
+      ayuda.textContent = 'Facturas adeudadas al proveedor.';
+      pintarComprobantes(detalle.adeudadas || []);
+    } else if (solapa === 'cuenta') {
+      ayuda.textContent = 'Comprobantes de compra del proveedor.';
+      pintarComprobantes(detalle.cuenta || []);
+    } else if (solapa === 'general') {
+      ayuda.textContent = 'Datos generales del proveedor.';
+      pintarFicha(detalle.proveedor, false);
+    } else {
+      ayuda.textContent = 'Datos comerciales, impositivos y bancarios.';
+      pintarFicha(detalle.proveedor, true);
+    }
+  };
+  const elegir = async (fila) => {
+    filasProveedor().forEach((item) => item.classList.toggle('elegido', item === fila));
+    nombre.textContent = fila.querySelector('td').textContent.trim() || 'Proveedor';
+    mostrarError('');
+    pagar.hidden = true;
+    cuerpoComp.innerHTML = '<tr><td colspan="9" class="vacio">Cargando comprobantes…</td></tr>';
+    try {
+      const res = await fetch(`/administracion/contabilidad-2/proveedores/${encodeURIComponent(fila.dataset.id)}`, { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo leer el proveedor.');
+      detalle = data;
+      nombre.textContent = (data.proveedor && (data.proveedor.nombre || data.proveedor.razonSocial)) || nombre.textContent;
+      const facturas = (data.adeudadas || []).map((item) => ({
+        numero: item.numero,
+        tipo: item.tipoOdoo || 'in_invoice',
+        fecha: item.fecha,
+        total: item.total,
+        saldo: item.saldo,
+      }));
+      pagar.dataset.contacto = (data.proveedor && (data.proveedor.razonSocial || data.proveedor.nombre)) || '';
+      pagar.dataset.tipo = 'in_invoice';
+      pagar.dataset.facturas = JSON.stringify(facturas);
+      pagar.hidden = false;
+      pintarSolapa();
+    } catch (err) {
+      detalle = null;
+      mostrarError(err.message || 'No se pudo leer el proveedor.');
+      cuerpoComp.innerHTML = '<tr><td colspan="9" class="vacio">No se pudieron leer los comprobantes.</td></tr>';
+    }
+  };
+  raiz.querySelectorAll('[data-activo]').forEach((boton) => {
+    boton.addEventListener('click', () => {
+      activo = boton.dataset.activo;
+      raiz.querySelectorAll('[data-activo]').forEach((item) => {
+        const on = item === boton;
+        item.classList.toggle('primario', on);
+        item.classList.toggle('boton', !on);
+      });
+      filtrar();
+    });
+  });
+  raiz.querySelectorAll('[data-solapa]').forEach((boton) => {
+    boton.addEventListener('click', () => {
+      solapa = boton.dataset.solapa;
+      pintarSolapa();
+    });
+  });
+  buscar.addEventListener('input', filtrar);
+  filasProveedor().forEach((fila) => {
+    fila.addEventListener('click', () => elegir(fila));
+    fila.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        elegir(fila);
+      }
+    });
+  });
+  filtrar();
+})();
+</script>
+<%- include('partials/footer') %>

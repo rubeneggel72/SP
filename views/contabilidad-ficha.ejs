@@ -13,7 +13,17 @@
 <% } %>
 <div class="barra-compra">
   <div class="acciones">
-    <% if (movimiento.puedePublicar) { %>
+    <% if (movimiento.puedePagar) { %>
+      <button type="button" class="primario pago-sin-pagar"
+        data-contacto="<%= movimiento.contacto || '' %>"
+        data-numero="<%= movimiento.numero || 'Borrador' %>"
+        data-tipo="<%= movimiento.tipo || '' %>"
+        data-fecha="<%= movimiento.fecha ? formatDia(movimiento.fecha) : '' %>"
+        data-total="<%= movimiento.total == null ? '' : movimiento.total %>"
+        data-saldo="<%= movimiento.residual == null ? '' : movimiento.residual %>">Pagar</button>
+    <% } else if (movimiento.pagoEtiqueta === 'Pagado') { %>
+      <span class="estado-prod completado">Pagado</span>
+    <% } else if (movimiento.puedePublicar) { %>
       <form method="post" action="/administracion/contabilidad/<%= movimiento.id %>/accion" onsubmit="return confirm('¿Publicar este comprobante?')">
         <input type="hidden" name="accion" value="publicar">
         <button class="primario" type="submit">Publicar</button>
@@ -33,7 +43,7 @@
     <% } %>
   </div>
 </div>
-<form class="panel carga" method="post" action="/administracion/contabilidad/<%= movimiento.id %>/guardar">
+<form class="panel carga ficha-plana" method="post" action="/administracion/contabilidad/<%= movimiento.id %>/guardar">
   <div class="ficha">
     <label>Tipo
       <input type="text" value="<%= movimiento.tipoEtiqueta %>" readonly>
@@ -64,7 +74,11 @@
         <input type="date" name="vencimiento" value="<%= movimiento.vencimientoDia %>" <%= movimiento.editable ? '' : 'readonly' %>>
       </label>
       <label>Pago
-        <input type="text" value="<%= movimiento.pagoEtiqueta || '—' %>" readonly>
+        <% if (movimiento.pagoEtiqueta === 'Pagado') { %>
+          <span class="estado-prod completado">Pagado</span>
+        <% } else { %>
+          <input type="text" value="<%= movimiento.pagoEtiqueta || '—' %>" readonly>
+        <% } %>
       </label>
     <% } %>
     <label>Total
@@ -131,4 +145,7 @@
   <% } %>
 </form>
 <script src="/js/proveedores.js?v=2"></script>
+<% if (movimiento.puedePagar) { %>
+  <%- include('partials/pago-colppy') %>
+<% } %>
 <%- include('partials/footer') %>

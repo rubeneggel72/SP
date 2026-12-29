@@ -1,0 +1,466 @@
+<dialog class="panel popup-factura-colppy popup-pago-colppy" id="popup-pago-colppy">
+  <div class="colppy-cabeza">
+    <h2 id="pago-colppy-titulo">Ingresar pago</h2>
+    <button type="button" class="colppy-cerrar" id="pago-colppy-cerrar" aria-label="Cerrar">×</button>
+  </div>
+  <p class="pago-colppy-error" id="pago-colppy-error" hidden></p>
+  <form id="form-pago-colppy">
+    <div class="pago-colppy-cabecera">
+      <label class="colppy-nro">Nro. O/P:<span><input type="text" name="puntoOp" maxlength="4" value="" readonly><i>-</i><input type="text" name="numeroOp" maxlength="8" readonly></span></label>
+      <label class="pago-colppy-fecha">Fecha pago:
+        <span>
+          <input type="text" name="fechaPago" maxlength="10" placeholder="dd/mm/aaaa" autocomplete="off" inputmode="numeric">
+          <input type="date" id="pago-colppy-fecha-cal" tabindex="-1" aria-label="Elegir fecha de pago">
+        </span>
+      </label>
+      <label>Estado:
+        <select name="estado">
+          <option>Aprobado</option>
+        </select>
+      </label>
+      <label class="ancho">Descripción:<input type="text" name="descripcion"></label>
+    </div>
+    <div class="colppy-items pago-colppy-facturas">
+      <h3>Facturas impagas</h3>
+      <div class="tabla-wrap">
+        <table class="datos">
+          <thead>
+            <tr>
+              <th>Aplicar</th>
+              <th>Nro. factura</th>
+              <th>Tipo</th>
+              <th>Fecha pago</th>
+              <th>RG</th>
+              <th>Total factura</th>
+              <th>Aplicado</th>
+              <th>Saldo anterior</th>
+              <th>Este Pago</th>
+              <th>Saldo</th>
+            </tr>
+          </thead>
+          <tbody id="pago-colppy-facturas"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="pago-colppy-resumen">
+      <label>Total Este Pago<input type="text" name="totalEstePago" value="0,00" readonly></label>
+      <label>Saldo Facturas:<input type="text" name="saldoFacturas" value="0,00" readonly></label>
+      <div class="pago-colppy-ret-linea">
+        <label>Ret. Ganancias 1:
+          <select name="retGanancias" id="pago-colppy-retencion"><option value=""></option></select>
+        </label>
+        <button type="button" class="pago-colppy-calcular" id="pago-colppy-calcular">Calcular</button>
+        <input type="text" name="retGananciasImporte" value="0,00" aria-label="Importe de retención de ganancias">
+      </div>
+      <label class="pago-colppy-link">Retenciones IIBB<input type="text" name="retIibb" value="0,00"></label>
+      <label>(+)Anticipo:<input type="text" name="anticipo" value="0,00"></label>
+      <label>(-)Descuentos:<input type="text" name="descuentos" value="0,00"></label>
+      <label>(+)Intereses:<input type="text" name="intereses" value="0,00"></label>
+      <label class="pago-colppy-link">Diferencia de Cambio:<input type="text" name="diferenciaCambio" value="0,00" readonly></label>
+      <label>Total a Pagar:<input type="text" name="totalPagar" value="0,00" readonly></label>
+    </div>
+    <div class="colppy-items pago-colppy-medios">
+      <h3>Medios de Pago</h3>
+      <div class="tabla-wrap">
+        <table class="datos">
+          <thead>
+            <tr>
+              <th>Medio de pago</th>
+              <th>Origen Fondo</th>
+              <th>Número</th>
+              <th>Fecha pago</th>
+              <th>Importe</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="pago-colppy-medios"></tbody>
+        </table>
+      </div>
+      <div class="pago-colppy-medios-pie">
+        <button type="button" class="boton colppy-agregar" id="pago-colppy-agregar">Agregar 3 líneas</button>
+      </div>
+    </div>
+    <div class="pago-colppy-pie">
+      <label>Total Pagado:<input type="text" name="totalPagado" value="0,00" readonly></label>
+    </div>
+    <section class="actividad-adjuntos pago-adjuntos" id="pago-adjuntos">
+      <h3>Adjuntos</h3>
+      <div class="adjuntos-grilla">
+        <button type="button" class="adjunto-mas" id="pago-adjunto-mas" aria-label="Subir adjunto" title="Subir adjunto">+</button>
+        <div id="pago-adjuntos-lista" class="adjuntos-lista"></div>
+      </div>
+      <input type="file" id="pago-adjunto-archivo" multiple hidden>
+      <p id="pago-adjuntos-error" class="actividad-error" role="status"></p>
+      <div class="adjuntos-soltar" id="pago-adjuntos-soltar" hidden>Soltar</div>
+    </section>
+    <div class="colppy-acciones pago-colppy-acciones">
+      <button type="button" class="boton" id="pago-colppy-guardar" disabled>Guardar</button>
+      <button type="button" class="boton" id="pago-colppy-imprimir" disabled>Guardar e imprimir</button>
+      <button type="button" class="boton primario" id="pago-colppy-cancelar">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="dlg-adjunto-borrar" class="panel">
+  <h2>Confirmar</h2>
+  <p class="ayuda">¿Borrar este adjunto?</p>
+  <div class="acciones-top">
+    <button class="boton borrar" type="button" id="adjunto-borrar-si">Borrar</button>
+    <button class="boton" type="button" id="adjunto-borrar-no">Cancelar</button>
+  </div>
+</dialog>
+<script src="/js/pago-adjuntos.js?v=2"></script>
+<script>
+(() => {
+  const dialogo = document.getElementById('popup-pago-colppy');
+  if (!dialogo) return;
+  const titulo = document.getElementById('pago-colppy-titulo');
+  const cuerpoFacturas = document.getElementById('pago-colppy-facturas');
+  const cuerpoMedios = document.getElementById('pago-colppy-medios');
+  const form = document.getElementById('form-pago-colppy');
+  const error = document.getElementById('pago-colppy-error');
+  const guardar = document.getElementById('pago-colppy-guardar');
+  const imprimir = document.getElementById('pago-colppy-imprimir');
+  const plata = (valor) => {
+    const n = Number(valor);
+    if (!Number.isFinite(n)) return '0,00';
+    return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  };
+  const numeroDe = (valor) => {
+    const n = Number(String(valor || '').replace(/\./g, '').replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const fechaCorta = (texto) => String(texto || '').replace(/\//g, '-');
+  const hoyIso = () => {
+    const hoy = new Date();
+    const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+    const dia = String(hoy.getDate()).padStart(2, '0');
+    return `${hoy.getFullYear()}-${mes}-${dia}`;
+  };
+  const fechaEs = (iso) => {
+    const partes = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!partes) return '';
+    return `${partes[3]}/${partes[2]}/${partes[1]}`;
+  };
+  const fechaCal = document.getElementById('pago-colppy-fecha-cal');
+  const ponerFechaPago = (iso) => {
+    const valor = iso || hoyIso();
+    fechaCal.value = valor;
+    form.fechaPago.value = fechaEs(valor);
+  };
+  const tipoCorto = (tipo) => (tipo === 'out_refund' || tipo === 'in_refund' ? 'NC' : 'FAC');
+  const mostrarError = (texto) => {
+    error.hidden = !texto;
+    error.textContent = texto || '';
+  };
+  const filasFactura = () => Array.from(cuerpoFacturas.querySelectorAll('tr'));
+  const recalcular = () => {
+    let totalEste = 0;
+    let saldoFacturas = 0;
+    filasFactura().forEach((tr) => {
+      const saldoAnterior = Number(tr.dataset.saldo) || 0;
+      const este = Math.max(0, numeroDe(tr.querySelector('[name="estePago"]').value));
+      totalEste += este;
+      saldoFacturas += Math.max(0, saldoAnterior - este);
+    });
+    const retenciones = numeroDe(form.retGananciasImporte.value) + numeroDe(form.retIibb.value);
+    const totalPagar = totalEste - retenciones + numeroDe(form.anticipo.value) - numeroDe(form.descuentos.value) + numeroDe(form.intereses.value) + numeroDe(form.diferenciaCambio.value);
+    let totalPagado = 0;
+    cuerpoMedios.querySelectorAll('[name="importeMedio"]').forEach((campo) => {
+      totalPagado += numeroDe(campo.value);
+    });
+    form.totalEstePago.value = plata(totalEste);
+    form.saldoFacturas.value = plata(saldoFacturas);
+    form.totalPagar.value = plata(totalPagar);
+    form.totalPagado.value = plata(totalPagado);
+    const listo = totalPagar > 0;
+    guardar.disabled = !listo;
+    imprimir.disabled = !listo;
+  };
+  const marcarFila = (tr, marcado) => {
+    const saldoAnterior = Number(tr.dataset.saldo) || 0;
+    const check = tr.querySelector('[name="aplicar"]');
+    const este = tr.querySelector('[name="estePago"]');
+    const saldo = tr.querySelector('.pago-saldo');
+    check.checked = marcado;
+    este.value = marcado ? plata(saldoAnterior) : '0,00';
+    saldo.textContent = marcado ? '0,00' : plata(saldoAnterior);
+    recalcular();
+  };
+  const filaFactura = (factura) => {
+    const total = Number(factura.total) || 0;
+    const saldo = Number(factura.saldo) || 0;
+    const aplicado = total - saldo;
+    const tr = document.createElement('tr');
+    tr.dataset.saldo = String(saldo);
+    tr.innerHTML = `
+      <td><input type="checkbox" name="aplicar"></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td></td>
+      <td><input type="text" name="estePago" value="0,00"></td>
+      <td class="pago-saldo"></td>
+    `;
+    const celdas = tr.children;
+    celdas[1].textContent = factura.numero || 'Borrador';
+    celdas[2].textContent = tipoCorto(factura.tipo);
+    celdas[3].textContent = fechaCorta(factura.fecha);
+    celdas[5].textContent = plata(total);
+    celdas[6].textContent = plata(aplicado);
+    celdas[7].textContent = plata(saldo);
+    celdas[9].textContent = plata(saldo);
+    tr.querySelector('[name="aplicar"]').addEventListener('change', (event) => {
+      marcarFila(tr, event.target.checked);
+    });
+    tr.querySelector('[name="estePago"]').addEventListener('input', () => {
+      const saldoAnterior = Number(tr.dataset.saldo) || 0;
+      const este = Math.min(saldoAnterior, Math.max(0, numeroDe(tr.querySelector('[name="estePago"]').value)));
+      tr.querySelector('[name="aplicar"]').checked = este > 0;
+      tr.querySelector('.pago-saldo').textContent = plata(Math.max(0, saldoAnterior - este));
+      recalcular();
+    });
+    return tr;
+  };
+  const pintarFacturas = (facturas) => {
+    cuerpoFacturas.innerHTML = '';
+    facturas.forEach((factura) => cuerpoFacturas.appendChild(filaFactura(factura)));
+    recalcular();
+  };
+  const filaMedio = () => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><select name="medioPago"><option>Seleccionar medio de pago</option><option>Transferencia</option><option>Efectivo</option><option>Cheque</option><option>Tarjeta</option></select></td>
+      <td><input type="text" name="origenFondo"></td>
+      <td><input type="text" name="numeroMedio"></td>
+      <td><input type="text" name="fechaMedio"></td>
+      <td><input type="text" name="importeMedio" value="0,00"></td>
+      <td><button type="button" class="pago-colppy-quitar" aria-label="Quitar línea">×</button></td>
+    `;
+    tr.querySelector('.pago-colppy-quitar').addEventListener('click', () => {
+      tr.remove();
+      recalcular();
+    });
+    tr.querySelector('[name="importeMedio"]').addEventListener('input', recalcular);
+    return tr;
+  };
+  const agregarMedios = (cantidad) => {
+    for (let i = 0; i < cantidad; i += 1) cuerpoMedios.appendChild(filaMedio());
+  };
+  let ordenId = '';
+  let contactoActual = '';
+  let guardado = false;
+  const pintarRetenciones = (filas) => {
+    const select = form.retGanancias;
+    const actual = select.value;
+    select.innerHTML = '<option value=""></option>';
+    (filas || []).forEach((fila) => {
+      const opcion = document.createElement('option');
+      opcion.value = fila.codigo || '';
+      opcion.textContent = fila.descripcion || '';
+      select.appendChild(opcion);
+    });
+    if (actual) select.value = actual;
+  };
+  const cargarDatosPago = async () => {
+    form.puntoOp.value = '';
+    form.numeroOp.value = '';
+    form.puntoOp.readOnly = true;
+    form.numeroOp.readOnly = true;
+    try {
+      const res = await fetch('/administracion/contabilidad/pago-datos', { headers: { Accept: 'application/json' } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'No se pudo leer el próximo número de orden de pago.');
+      form.puntoOp.value = data.puntoOp || '';
+      form.numeroOp.value = data.numeroOp || '';
+      pintarRetenciones(data.retenciones);
+    } catch (err) {
+      mostrarError(err.message || 'No se pudo leer el próximo número de orden de pago.');
+    }
+  };
+  const datosGuardar = () => ({
+    id: ordenId,
+    contacto: contactoActual,
+    fechaPago: form.fechaPago.value,
+    estadoPago: form.estado.value,
+    descripcion: form.descripcion.value,
+    retGanancias: form.retGanancias.value,
+    retGananciasImporte: form.retGananciasImporte.value,
+    retIibb: form.retIibb.value,
+    anticipo: form.anticipo.value,
+    descuentos: form.descuentos.value,
+    intereses: form.intereses.value,
+    diferenciaCambio: form.diferenciaCambio.value,
+    facturas: filasFactura().map((tr) => ({
+      numero: tr.children[1].textContent,
+      tipo: tr.children[2].textContent,
+      fecha: tr.children[3].textContent,
+      total: tr.children[5].textContent,
+      aplicado: tr.children[6].textContent,
+      saldoAnterior: tr.children[7].textContent,
+      estePago: tr.querySelector('[name="estePago"]').value,
+      saldo: tr.querySelector('.pago-saldo').textContent,
+      aplicar: tr.querySelector('[name="aplicar"]').checked,
+    })),
+    medios: Array.from(cuerpoMedios.querySelectorAll('tr')).map((tr) => ({
+      medioPago: tr.querySelector('[name="medioPago"]').value,
+      origenFondo: tr.querySelector('[name="origenFondo"]').value,
+      numero: tr.querySelector('[name="numeroMedio"]').value,
+      fecha: tr.querySelector('[name="fechaMedio"]').value,
+      importe: tr.querySelector('[name="importeMedio"]').value,
+    })),
+  });
+  const descartarBorrador = async () => {
+    if (!ordenId || guardado) return;
+    const id = ordenId;
+    ordenId = '';
+    if (window.SputnikPagoAdjuntos) window.SputnikPagoAdjuntos.usar('');
+    try {
+      await fetch(`/administracion/contabilidad/pagos/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json' },
+      });
+    } catch (err) {
+      // El borrador queda oculto si no se pudo descartar.
+    }
+  };
+  const cerrar = async () => {
+    mostrarError('');
+    await descartarBorrador();
+    dialogo.close();
+  };
+  const validar = () => {
+    const aplicadas = filasFactura().filter((tr) => tr.querySelector('[name="aplicar"]').checked);
+    if (!aplicadas.length && numeroDe(form.anticipo.value) <= 0) {
+      mostrarError('Marcá una factura impaga.');
+      return false;
+    }
+    if (numeroDe(form.totalPagado.value) <= 0) {
+      mostrarError('Cargá un medio de pago.');
+      return false;
+    }
+    if (Math.abs(numeroDe(form.totalPagado.value) - numeroDe(form.totalPagar.value)) > 0.009) {
+      mostrarError('El total pagado tiene que coincidir con el total a pagar.');
+      return false;
+    }
+    mostrarError('');
+    return true;
+  };
+  document.querySelectorAll('.pago-sin-pagar').forEach((boton) => {
+    boton.addEventListener('click', async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const contacto = boton.dataset.contacto || '';
+      const total = Number(boton.dataset.total);
+      const saldo = Number(boton.dataset.saldo);
+      let propias = null;
+      if (boton.dataset.facturas) {
+        try { propias = JSON.parse(boton.dataset.facturas); } catch (err) { propias = null; }
+      }
+      contactoActual = contacto;
+      ordenId = '';
+      guardado = false;
+      if (window.SputnikPagoAdjuntos) window.SputnikPagoAdjuntos.usar('');
+      titulo.textContent = contacto ? `Ingresar pago a ${contacto}` : 'Ingresar pago';
+      form.reset();
+      ponerFechaPago(hoyIso());
+      mostrarError('');
+      cargarDatosPago();
+      pintarFacturas(Array.isArray(propias) && propias.length ? propias : [{
+        numero: boton.dataset.numero || 'Borrador',
+        tipo: boton.dataset.tipo || '',
+        fecha: boton.dataset.fecha || '',
+        total,
+        saldo,
+      }]);
+      cuerpoMedios.innerHTML = '';
+      agregarMedios(3);
+      dialogo.showModal();
+      if (Array.isArray(propias)) return;
+      try {
+        const params = new URLSearchParams({ contacto, tipo: boton.dataset.tipo || '' });
+        const res = await fetch(`/administracion/contabilidad/impagas?${params}`, { headers: { Accept: 'application/json' } });
+        const data = await res.json();
+        if (Array.isArray(data.facturas) && data.facturas.length) pintarFacturas(data.facturas);
+      } catch (err) {
+        mostrarError('No se pudieron leer las facturas impagas.');
+      }
+    });
+  });
+  ['retGananciasImporte', 'retIibb', 'anticipo', 'descuentos', 'intereses'].forEach((nombre) => {
+    form[nombre].addEventListener('input', recalcular);
+  });
+  document.getElementById('pago-colppy-calcular').addEventListener('click', recalcular);
+  const abrirCalendarioPago = () => {
+    if (typeof fechaCal.showPicker !== 'function') return;
+    try { fechaCal.showPicker(); } catch (err) {}
+  };
+  form.fechaPago.addEventListener('click', abrirCalendarioPago);
+  fechaCal.addEventListener('click', abrirCalendarioPago);
+  fechaCal.addEventListener('change', () => {
+    if (fechaCal.value) form.fechaPago.value = fechaEs(fechaCal.value);
+  });
+  form.fechaPago.addEventListener('change', () => {
+    const partes = String(form.fechaPago.value || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (!partes) return;
+    const iso = `${partes[3]}-${partes[2].padStart(2, '0')}-${partes[1].padStart(2, '0')}`;
+    ponerFechaPago(iso);
+  });
+  document.getElementById('pago-colppy-agregar').addEventListener('click', () => agregarMedios(3));
+  const guardarOrden = async (imprimirDespues) => {
+    if (!validar()) return;
+    if (!form.numeroOp.value) {
+      mostrarError('No se pudo leer el próximo número de orden de pago.');
+      return;
+    }
+    guardar.disabled = true;
+    imprimir.disabled = true;
+    try {
+      const res = await fetch('/administracion/contabilidad/pagos', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify(datosGuardar()),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id) {
+        mostrarError(data.error || 'No se pudo guardar la orden de pago.');
+        recalcular();
+        return;
+      }
+      guardado = true;
+      ordenId = data.id;
+      const destino = `/administracion/contabilidad/pagos/${encodeURIComponent(data.id)}${imprimirDespues ? '?imprimir=1' : ''}`;
+      window.location.href = destino;
+    } catch (err) {
+      mostrarError('No se pudo guardar la orden de pago.');
+      recalcular();
+    }
+  };
+  guardar.addEventListener('click', () => { guardarOrden(false); });
+  imprimir.addEventListener('click', () => { guardarOrden(true); });
+  document.getElementById('pago-colppy-cerrar').addEventListener('click', cerrar);
+  document.getElementById('pago-colppy-cancelar').addEventListener('click', cerrar);
+  dialogo.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (event.target !== dialogo) return;
+    cerrar();
+  });
+  if (window.SputnikPagoAdjuntos) {
+    window.SputnikPagoAdjuntos.alPreparar(async () => {
+      if (ordenId) return ordenId;
+      const res = await fetch('/administracion/contabilidad/pagos/borrador', {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contacto: contactoActual }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.id) throw new Error(data.error || 'No se pudo preparar la orden de pago.');
+      ordenId = data.id;
+      window.SputnikPagoAdjuntos.usar(`/administracion/contabilidad/pagos/${encodeURIComponent(ordenId)}/adjuntos`);
+      return ordenId;
+    });
+  }
+})();
+</script>
