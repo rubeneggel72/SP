@@ -606,7 +606,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     if (luces.includes('arca') && !(fila.arcaId || fila.arcaUrl)) return false;
     if (luces.includes('spnk') && !fila._id) return false;
     if (luces.includes('cppy') && !fila.colppyId) return false;
-    if (porCargar && !(fila._id && fila.arcaUrl && !fila.colppyId)) return false;
+    if (porCargar && !(fila._id && !fila.colppyId)) return false;
     if (empresas.length && !empresas.includes(fila.empresa)) return false;
     if (!terminos.length) return true;
     const texto = fold([

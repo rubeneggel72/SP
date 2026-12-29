@@ -101,7 +101,7 @@
           <tr><td colspan="<%= columnas %>" class="vacio"><%= (q || (gastos && (desde || hasta || (typeof empresa !== 'undefined' && empresa) || (luces && luces.length) || (filtros && Object.keys(filtros).length)))) ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos en este apartado.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %><%= gastos ? ' gasto-fila' : '' %>" tabindex="0"<% if (gastos) { %> data-panel="1" data-scan="<%= fila._id || '' %>" data-arca="<%= fila.arcaId || '' %>" data-colppy="<%= fila.colppyId || '' %>" data-cargar="<%= fila._id && fila.arcaUrl && !fila.colppyId ? fila._id : '' %>"<% } else { %> data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>"<% } %>>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %><%= gastos ? ' gasto-fila' : '' %>" tabindex="0"<% if (gastos) { %> data-panel="1" data-scan="<%= fila._id || '' %>" data-arca="<%= fila.arcaId || '' %>" data-colppy="<%= fila.colppyId || '' %>" data-cargar="<%= fila._id && !fila.colppyId ? fila._id : '' %>"<% } else { %> data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>"<% } %>>
             <% if (gastos) { %>
               <td class="logo-col">
                 <% if (fila.empresa === 'ecu') { %>

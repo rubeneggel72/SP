@@ -207,11 +207,6 @@ async function borradorDeCaptura(id) {
     error.status = 404;
     throw error;
   }
-  if (!scan.arcaId) {
-    const error = new Error('Esa factura no está en ARCA.');
-    error.status = 400;
-    throw error;
-  }
   if (scan.colppyId) {
     const error = new Error('Esa factura ya está en Colppy.');
     error.status = 400;
@@ -223,7 +218,7 @@ async function borradorDeCaptura(id) {
     error.status = 400;
     throw error;
   }
-  const arca = await ComprobanteArca.findById(scan.arcaId).lean();
+  const arca = scan.arcaId ? await ComprobanteArca.findById(scan.arcaId).lean() : null;
   const importes = importesFactura(scan);
   const idEmpresa = await idEmpresaColppy();
   const proveedorLista = await proveedorPorCuit(idEmpresa, scan.cuit);
