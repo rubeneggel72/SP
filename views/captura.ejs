@@ -88,14 +88,22 @@
     <% } %>
     <% if (doc.tipo === 'factura') { %>
     <label>Neto<input type="text" name="neto" data-nombre="Neto" inputmode="decimal" value="<%= textoImporte(importes.neto) %>" <%= edita ? '' : 'readonly' %>></label>
-    <label>%IVA<input type="text" name="alicuotaIva" data-nombre="%IVA" inputmode="decimal" value="<%= doc.alicuotaIva == null ? '' : String(doc.alicuotaIva).replace('.', ',') %>" <%= edita ? '' : 'readonly' %>></label>
+    <% [0, 2.5, 10.5, 21, 27].forEach(function (alicuota) {
+      const importe = importeIvaAlicuota(doc, alicuota);
+      if (importe == null && !(doc.ivas && doc.ivas.length)) return;
+      if (importe == null) return;
+    %>
+    <label>IVA <%= String(alicuota).replace('.', ',') %>%<input type="text" value="<%= textoImporte(importe) %>" readonly></label>
+    <% }) %>
     <label>IVA<input type="text" name="iva" data-nombre="IVA" inputmode="decimal" value="<%= textoImporte(importes.iva) %>" <%= edita ? '' : 'readonly' %>></label>
     <label>Jurisd. IIBB<input type="text" name="jurisdiccionIibb" data-nombre="Jurisd. IIBB" value="<%= doc.jurisdiccionIibb || '' %>" <%= edita ? '' : 'readonly' %>></label>
     <label>Perc. IIBB<input type="text" name="percepcionIibb" data-nombre="Perc. IIBB" inputmode="decimal" value="<%= textoImporte(doc.percepcionIibb) %>" <%= edita ? '' : 'readonly' %>></label>
     <label>Perc. IVA<input type="text" name="percepcionIva" data-nombre="Perc. IVA" inputmode="decimal" value="<%= textoImporte(doc.percepcionIva) %>" <%= edita ? '' : 'readonly' %>></label>
     <label>Otros impuestos<input type="text" name="otrosImpuestos" data-nombre="Otros impuestos" inputmode="decimal" value="<%= textoImporte(importes.otrosImpuestos) %>" <%= edita ? '' : 'readonly' %>></label>
     <label>Total<input type="text" name="precio" data-nombre="Total" inputmode="decimal" value="<%= textoImporte(importes.total) %>" <%= edita ? '' : 'readonly' %>></label>
+    <% if (doc.muestraPatente) { %>
     <label>Patente<input type="text" name="patente" data-nombre="Patente" value="<%= doc.patente || '' %>" maxlength="12" autocomplete="off" spellcheck="false" <%= edita ? '' : 'readonly' %>></label>
+    <% } %>
     <% } else { %>
     <label><%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %><input type="text" name="precio" data-nombre="<%= doc.tipo === 'cheque' ? 'Importe' : 'Total' %>" inputmode="decimal" value="<%= textoImporte(doc.precio) %>" <%= edita ? '' : 'readonly' %>></label>
     <% } %>

@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const Ajuste = require('../models/Ajuste');
 const ComprobanteColppy = require('../models/ComprobanteColppy');
 const { rangoPorDefecto, parseFechaAr, formatFechaAr, ayerLocal } = require('./arca');
+const { IVA_OPCIONES } = require('./format');
 
 const URL_COLPPY = 'https://login.colppy.com/lib/frontera2/service.php';
 const CLAVES = {
@@ -265,6 +266,73 @@ async function guardarFacturas(empresa, idEmpresa, tipo, facturas, terceros, idT
   return ops.length;
 }
 
+function alicuotaRegistrada(valor) {
+  const n = Number(String(valor == null ? '' : valor).replace('%', '').replace(',', '.').trim());
+  if (!Number.isFinite(n)) return null;
+  return IVA_OPCIONES.find((opcion) => Math.abs(opcion - n) < 0.05) ?? null;
+}
+
+function alicuotaUnicaDe(neto, iva) {
+  if (neto == null || iva == null || !Number(neto)) return null;
+  const tasa = Math.round((Number(iva) / Number(neto)) * 10000) / 100;
+  return IVA_OPCIONES.find((opcion) => Math.abs(opcion - tasa) < 0.15) ?? null;
+}
+
+function ivasDeItems(items, totalIva) {
+  const mapa = new Map();
+  (items || []).forEach((item) => {
+    const tasa = alicuotaRegistrada(item && item.IVA);
+    const neto = numero(item && (item.subtotal != null ? item.subtotal : item.ImporteUnitario));
+    if (tasa == null || neto == null) return;
+    const previo = mapa.get(tasa) || { alicuota: tasa, neto: 0, importe: 0 };
+    previo.neto = Math.round((previo.neto + neto) * 100) / 100;
+    previo.importe = Math.round((previo.importe + (neto * tasa) / 100) * 100) / 100;
+    mapa.set(tasa, previo);
+  });
+  const ivas = [...mapa.values()].sort((a, b) => a.alicuota - b.alicuota);
+  if (!ivas.length) return [];
+  if (totalIva != null && ivas.length) {
+    const suma = Math.round(ivas.reduce((total, item) => total + item.importe, 0) * 100) / 100;
+    const diff = Math.round((Number(totalIva) - suma) * 100) / 100;
+    if (diff && Math.abs(diff) <= 0.05) {
+      const ultimo = ivas[ivas.length - 1];
+      ultimo.importe = Math.round((ultimo.importe + diff) * 100) / 100;
+    }
+  }
+  return ivas;
+}
+
+async function completarIvasColppy() {
+  const cred = await credenciales();
+  if (!cred.listas) return 0;
+  const docs = await ComprobanteColppy.find({
+    tipo: { $ne: 'emitidas' },
+    iva: { $nin: [null, 0] },
+    ivasBuscados: { $ne: true },
+    $or: [{ ivas: { $exists: false } }, { ivas: { $size: 0 } }],
+  }).select('idEmpresa idFactura neto iva').lean();
+  const pendientes = docs.filter((doc) => alicuotaUnicaDe(doc.neto, doc.iva) == null);
+  let hechos = 0;
+  for (let i = 0; i < pendientes.length; i += 4) {
+    const lote = pendientes.slice(i, i + 4);
+    await Promise.all(lote.map(async (doc) => {
+      try {
+        const json = await pedir('FacturaCompra', 'leer_facturacompra', {
+          idEmpresa: String(doc.idEmpresa),
+          idFactura: String(doc.idFactura),
+        });
+        const items = (json.response && json.response.itemsFactura) || [];
+        const ivas = ivasDeItems(items, doc.iva);
+        await ComprobanteColppy.updateOne({ _id: doc._id }, { $set: { ivas, ivasBuscados: true } });
+        if (ivas.length) hechos += 1;
+      } catch (err) {
+        // Si Colppy no lee esa factura, la fila sigue con el IVA total.
+      }
+    }));
+  }
+  return hechos;
+}
+
 async function sincronizarColppy({ forzar } = {}) {
   const cred = await credenciales();
   if (!cred.listas) return { ok: false, motivo: 'sin-credenciales', facturas: 0 };
@@ -352,5 +420,6 @@ module.exports = {
   guardarCredenciales,
   probarConexion,
   sincronizarColppy,
+  completarIvasColppy,
   listarComprobantesColppy,
 };

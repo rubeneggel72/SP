@@ -49,7 +49,7 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <% const importes = typeof columnasImportes !== 'undefined' && columnasImportes; %>
-  <% const columnas = gastos ? 17 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
+  <% const columnas = gastos ? 21 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
   <% function textoImporte(valor, moneda) {
     if (valor == null) return '—';
     return formatPrecio(valor) + (moneda ? ' ' + moneda : '');
@@ -134,7 +134,11 @@
               <td><%= fila.razonSocial || '—' %></td>
               <td><%= fila.condicionIva || '—' %></td>
               <td class="num"><%= textoImporte(fila.precioNeto, fila.moneda) %></td>
-              <td class="num"><%= fila.alicuotaIva == null ? '—' : String(fila.alicuotaIva).replace('.', ',') %></td>
+              <td class="num"><%= textoImporte(fila.iva0, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva25, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva105, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva21, fila.moneda) %></td>
+              <td class="num"><%= textoImporte(fila.iva27, fila.moneda) %></td>
               <td class="num"><%= textoImporte(fila.iva, fila.moneda) %></td>
               <td><%= fila.jurisdiccionIibb || '—' %></td>
               <td class="num"><%= textoImporte(fila.percepcionIibb, fila.moneda) %></td>

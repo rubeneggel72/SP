@@ -13,7 +13,7 @@ const { subirFactura, olvidarCompras } = require('./compras');
 const { publicarChatter } = require('./chatter');
 const Contacto = require('../models/Contacto');
 const { fold, termRegex } = require('./texto');
-const { formatDia, formatPrecio } = require('./format');
+const { formatDia, formatPrecio, IVA_OPCIONES } = require('./format');
 const { sumarUso } = require('./usoGrok');
 const { enlazarGastosArca } = require('./enlaceArca');
 
@@ -375,6 +375,56 @@ function alicuotaDe(valor) {
   return Math.round(n * 100) / 100;
 }
 
+function alicuotaRegistrada(valor) {
+  const n = alicuotaDe(valor);
+  if (n == null) return null;
+  const hallada = IVA_OPCIONES.find((opcion) => Math.abs(opcion - n) < 0.05);
+  return hallada == null ? n : hallada;
+}
+
+function ivasDe(leido, alicuota, iva) {
+  const mapa = new Map();
+  const lista = Array.isArray(leido && leido.ivas) ? leido.ivas : [];
+  lista.forEach((item) => {
+    const tasa = alicuotaRegistrada(item && (item.alicuota != null ? item.alicuota : (item.porcentaje != null ? item.porcentaje : item.alicuotaIva)));
+    const importe = precioDe(item && (item.importe != null ? item.importe : (item.iva != null ? item.iva : item.monto)));
+    if (tasa == null || importe == null) return;
+    const previo = mapa.get(tasa) || { alicuota: tasa, neto: null, importe: 0 };
+    previo.importe = Math.round((previo.importe + importe) * 100) / 100;
+    const neto = precioDe(item && (item.neto != null ? item.neto : item.netoSinIva));
+    if (neto != null) previo.neto = Math.round(((previo.neto || 0) + neto) * 100) / 100;
+    mapa.set(tasa, previo);
+  });
+  if (!mapa.size) {
+    const tasa = alicuotaRegistrada(alicuota);
+    const importe = precioDe(iva);
+    if (tasa != null && importe != null) mapa.set(tasa, { alicuota: tasa, neto: null, importe });
+  }
+  return [...mapa.values()].sort((a, b) => a.alicuota - b.alicuota);
+}
+
+function ivaDeLista(ivas) {
+  if (!Array.isArray(ivas) || !ivas.length) return null;
+  return Math.round(ivas.reduce((suma, item) => suma + (Number(item && item.importe) || 0), 0) * 100) / 100;
+}
+
+function alicuotaUnicaDe(neto, iva) {
+  if (neto == null || iva == null || !Number(neto)) return null;
+  const tasa = Math.round((Number(iva) / Number(neto)) * 10000) / 100;
+  return IVA_OPCIONES.find((opcion) => Math.abs(opcion - tasa) < 0.15) ?? null;
+}
+
+function importeIvaAlicuota(doc, alicuota) {
+  const lista = Array.isArray(doc && doc.ivas) ? doc.ivas : [];
+  const hallado = lista.find((item) => Number(item && item.alicuota) === Number(alicuota));
+  if (hallado && hallado.importe != null) return hallado.importe;
+  if (lista.length) return null;
+  if (doc && Number(doc.alicuotaIva) === Number(alicuota) && doc.iva != null) return doc.iva;
+  const unica = alicuotaUnicaDe(doc && (doc.neto != null ? doc.neto : doc.precioNeto), doc && doc.iva);
+  if (unica != null && Number(unica) === Number(alicuota) && doc.iva != null) return doc.iva;
+  return null;
+}
+
 function condicionIvaDe(valor) {
   const texto = textoCorto(valor, 60);
   const plano = fold(texto);
@@ -709,12 +759,13 @@ function promptLectura(tipo) {
   }
   return [
     'Leé esta factura o tique argentino.',
-    'Respondé solo un JSON con las claves fechaFactura, tipoComprobante, razonSocial, cuit, numero, tipoFactura, condicionIva, ordenCompra, items, precio, netoSinIva, alicuotaIva, iva, jurisdiccionIibb, percepcionIibb, percepcionIva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
+    'Respondé solo un JSON con las claves fechaFactura, tipoComprobante, razonSocial, cuit, numero, tipoFactura, condicionIva, ordenCompra, items, precio, netoSinIva, alicuotaIva, iva, ivas, jurisdiccionIibb, percepcionIibb, percepcionIva, impuestosInternos, otrosImpuestos, otrosImpuestosNacionales, percepciones y moneda.',
     'fechaFactura es la fecha de la factura, día/mes/año, como 26/12/2026. Si no se lee, vacío.',
     'tipoComprobante es el tipo impreso, como Factura A, Nota de Crédito B o Tique Factura A. Si no se lee, vacío.',
     'tipoFactura es la letra grande del comprobante: A, B, C, E, M o T. En facturas y tiques argentinos esa letra está siempre en grande, arriba. Devolvé solo la letra. Si no se lee, vacío.',
     'condicionIva es la condición frente al IVA del emisor, como Responsable Inscripto, Monotributo, Exento o Consumidor Final. Si no figura, vacío.',
-    'alicuotaIva es el porcentaje de IVA, número como 21 o 10.5. Si hay varias alícuotas, devolvé la principal. Si no figura, null.',
+    'ivas es una lista con cada IVA que figure en la factura. Cada elemento tiene alicuota, neto e importe. alicuota es 0, 2.5, 10.5, 21 o 27. neto es la base de esa alícuota si figura, si no null. importe es el IVA de esa alícuota. Buscá todas: una misma factura puede tener 2 o más IVA, por ejemplo 21 y 10.5. No juntes alícuotas distintas en un solo renglón. Si hay una sola, igual devolvé la lista con ese único IVA. Si no figura ninguno, una lista vacía.',
+    'alicuotaIva es el porcentaje de IVA si hay una sola alícuota. Si hay varias, null. Si no figura, null.',
     'jurisdiccionIibb es la jurisdicción de la percepción de ingresos brutos. Si dice IIBB BS. AS, IIBB Buenos Aires o 902, devolvé Buenos Aires. Si dice otra provincia junto a IIBB, devolvé esa provincia. Si no figura, vacío.',
     'percepcionIibb es solo la percepción de ingresos brutos. Número con punto decimal. Si no figura, null.',
     'percepcionIva es solo la percepción de IVA. Número con punto decimal. Si no figura, null.',
@@ -726,7 +777,7 @@ function promptLectura(tipo) {
     'precio es el TOTAL a pagar, número con punto decimal y sin separador de miles.',
     'netoSinIva es el TOTAL NETO SIN IVA o el neto gravado, sin IVA y sin conceptos no gravados. Si no figura, null.',
     'La suma de netoSinIva, iva y los otros impuestos o conceptos no gravados tiene que dar el precio total. Si no da, hay un importe duplicado: no sumes otra vez un total que ya incluye sus renglones.',
-    'iva es el importe de IVA del comprobante, número con punto decimal y sin separador de miles. Si hay varios IVA, sumalos. Si figura ALICUOTA con un importe, ese importe es el IVA. Si el pie dice IVA contenido, usá ese importe. Si no figura, null.',
+    'iva es el importe total de IVA del comprobante, número con punto decimal y sin separador de miles. Si hay varios IVA, sumalos. Esa suma tiene que coincidir con la suma de los importes de ivas. Si figura ALICUOTA con un importe, ese importe es el IVA de esa alícuota. Si el pie dice IVA contenido, usá ese importe. Si no figura, null.',
     'impuestosInternos es el renglón impuestos internos o impuesto interno a nivel item. Número con punto decimal y sin separador de miles. Si no figura, null.',
     'otrosImpuestos es solo el renglón otros impuestos. No pongas ahí el IVA, los impuestos internos, el pie ni el importe total de otros tributos. Si no figura, null.',
     'otrosImpuestosNacionales es el total impreso de otros impuestos nacionales indirectos o el importe total otros tributos. Si no figura, null.',
@@ -751,6 +802,7 @@ function lecturaErrorVacia(mensaje) {
     fechaFactura: '',
     condicionIva: '',
     alicuotaIva: null,
+    ivas: [],
     jurisdiccionIibb: '',
     percepcionIibb: null,
     percepcionIva: null,
@@ -826,7 +878,8 @@ async function leerFactura(buffer, tipo) {
       tipoComprobante: clase === 'factura' ? textoCorto(leido.tipoComprobante || leido.tipo_comprobante, 40) : '',
       fechaFactura: clase === 'factura' ? fechaFacturaDe(leido.fechaFactura || leido.fecha || leido.fecha_factura) : '',
       condicionIva: clase === 'factura' ? condicionIvaDe(leido.condicionIva || leido.condicion_iva) : '',
-      alicuotaIva: clase === 'factura' ? alicuotaDe(leido.alicuotaIva != null ? leido.alicuotaIva : (leido.alicuota != null ? leido.alicuota : leido.porcentajeIva)) : null,
+      alicuotaIva: clase === 'factura' ? alicuotaRegistrada(leido.alicuotaIva != null ? leido.alicuotaIva : (leido.alicuota != null ? leido.alicuota : leido.porcentajeIva)) : null,
+      ivas: clase === 'factura' ? ivasDe(leido, leido.alicuotaIva != null ? leido.alicuotaIva : (leido.alicuota != null ? leido.alicuota : leido.porcentajeIva), leido.iva) : [],
       jurisdiccionIibb: clase === 'factura' ? jurisdiccionDe(leido.jurisdiccionIibb || leido.jurisdiccion) : '',
       percepcionIibb: clase === 'factura' ? precioDe(leido.percepcionIibb != null ? leido.percepcionIibb : leido.percIibb) : null,
       percepcionIva: clase === 'factura' ? precioDe(leido.percepcionIva != null ? leido.percepcionIva : leido.percIva) : null,
@@ -840,6 +893,10 @@ async function leerFactura(buffer, tipo) {
       moneda: String(leido.moneda || '').replace(/\s+/g, '').trim().slice(0, 8).toUpperCase(),
     }, clase);
     if (clase !== 'factura') return leida;
+    if (leida.ivas && leida.ivas.length) {
+      if (leida.iva == null) leida.iva = ivaDeLista(leida.ivas);
+      leida.alicuotaIva = leida.ivas.length === 1 ? leida.ivas[0].alicuota : null;
+    }
     const importes = importesFactura(leida);
     return {
       ...leida,
@@ -882,7 +939,7 @@ function textoBusqueda(doc) {
 }
 
 function lecturaVacia() {
-  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', tipoFactura: '', tipoComprobante: '', fechaFactura: '', condicionIva: '', alicuotaIva: null, jurisdiccionIibb: '', percepcionIibb: null, percepcionIva: null, ordenCompra: '', ordenEntrega: '', items: [], precio: null, neto: null, iva: null, otrosImpuestos: null, moneda: '' };
+  return { lectura: '', lecturaError: '', razonSocial: '', cliente: '', cuit: '', numero: '', tipoFactura: '', tipoComprobante: '', fechaFactura: '', condicionIva: '', alicuotaIva: null, ivas: [], jurisdiccionIibb: '', percepcionIibb: null, percepcionIva: null, ordenCompra: '', ordenEntrega: '', items: [], precio: null, neto: null, iva: null, otrosImpuestos: null, moneda: '' };
 }
 
 function juntarLecturas(lecturas) {
@@ -902,6 +959,7 @@ function juntarLecturas(lecturas) {
       if (!salida.fechaFactura && leida.fechaFactura) salida.fechaFactura = leida.fechaFactura;
       if (!salida.condicionIva && leida.condicionIva) salida.condicionIva = leida.condicionIva;
       if (salida.alicuotaIva == null && leida.alicuotaIva != null) salida.alicuotaIva = leida.alicuotaIva;
+      if (leida.ivas && leida.ivas.length > ((salida.ivas && salida.ivas.length) || 0)) salida.ivas = leida.ivas;
       if (!salida.jurisdiccionIibb && leida.jurisdiccionIibb) salida.jurisdiccionIibb = leida.jurisdiccionIibb;
       if (leida.percepcionIibb != null) salida.percepcionIibb = leida.percepcionIibb;
       if (leida.percepcionIva != null) salida.percepcionIva = leida.percepcionIva;
@@ -921,6 +979,10 @@ function juntarLecturas(lecturas) {
     }
   });
   salida.items = items;
+  if (salida.ivas && salida.ivas.length) {
+    if (salida.iva == null) salida.iva = ivaDeLista(salida.ivas);
+    salida.alicuotaIva = salida.ivas.length === 1 ? salida.ivas[0].alicuota : null;
+  }
   if (salida.iva != null || salida.neto != null || salida.otrosImpuestos != null) {
     const importes = importesFactura(salida);
     salida.neto = importes.neto;
@@ -1075,7 +1137,7 @@ async function crearCapturaPaginas(tipo, paginas, usuario, clase, extra) {
     subidoPor: subio && (subio.nombre || subio.email) || '',
     ...lectura,
   };
-  if (tipo === 'factura' && !doc.patente) doc.patente = await patenteDeUsuario(doc.usuarioId);
+  if (tipo === 'factura' && !doc.patente && esFacturaCombustible(doc)) doc.patente = await patenteDeUsuario(doc.usuarioId);
   doc.texto = textoBusqueda(doc);
   doc.imagen = imagen.buffer;
   const creado = await Captura.create(doc);
@@ -1121,6 +1183,7 @@ async function crearReciboAdelanto(paginas, asignado, monto, subio) {
     fechaFactura: lectura.fechaFactura || '',
     condicionIva: lectura.condicionIva || '',
     alicuotaIva: lectura.alicuotaIva == null ? null : lectura.alicuotaIva,
+    ivas: lectura.ivas || [],
     jurisdiccionIibb: lectura.jurisdiccionIibb || '',
     percepcionIibb: lectura.percepcionIibb == null ? null : lectura.percepcionIibb,
     percepcionIva: lectura.percepcionIva == null ? null : lectura.percepcionIva,
@@ -1152,6 +1215,19 @@ function patenteDe(valor) {
   return String(valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
 }
 
+function esFacturaCombustible(doc) {
+  const partes = [
+    doc && doc.razonSocial,
+    doc && doc.texto,
+    ...((doc && doc.items) || []).map((item) => item && item.descripcion),
+  ];
+  const plano = fold(partes.filter(Boolean).join(' '));
+  return /\b(nafta|gasoil|diesel|gnc|combustible|combustibles|infinia|quantium|eurodiesel|vpower)\b/.test(plano)
+    || /\bgas\s*oil\b/.test(plano)
+    || /\beuro\s*diesel\b/.test(plano)
+    || /\bv[\s-]*power\b/.test(plano);
+}
+
 async function patenteDeUsuario(usuarioId) {
   if (!/^[a-f0-9]{24}$/i.test(String(usuarioId || ''))) return '';
   const user = await User.findById(usuarioId).select('patente').lean();
@@ -1159,7 +1235,7 @@ async function patenteDeUsuario(usuarioId) {
 }
 
 async function completarPatente(doc) {
-  if (!doc || doc.tipo !== 'factura' || doc.patente) return doc;
+  if (!doc || doc.tipo !== 'factura' || doc.patente || !esFacturaCombustible(doc)) return doc;
   const patente = await patenteDeUsuario(doc.usuarioId);
   if (patente) doc.patente = patente;
   return doc;
@@ -1949,6 +2025,9 @@ module.exports = {
   cambiarPatente,
   guardarDatos,
   patenteDe,
+  esFacturaCombustible,
+  importeIvaAlicuota,
+  alicuotaUnicaDe,
   tipoFacturaDe,
   patenteDeUsuario,
   completarPatente,

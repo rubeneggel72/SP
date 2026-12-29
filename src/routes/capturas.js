@@ -5,7 +5,7 @@ const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { fold, terminosBusqueda, termRegex } = require('../lib/texto');
 const Captura = require('../models/Captura');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, guardarDatos, precioDe, importesFactura, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles, completarPatente, COLUMNAS_DOCUMENTO, leerFiltrosDocumento, filtrarDocumentos, valoresFiltroDocumento, compararDocumentos } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, sugerencias, cargarOrdenDetectada, borrarCaptura, asegurarImagen, cambiarClase, cambiarAdelanto, cambiarPatente, guardarDatos, precioDe, importesFactura, puedeVerCaptura, puedeAbrirCaptura, puedeAsignarRemito, puedeAsignarFactura, ordenParaRemito, ordenParaFactura, guardarAsignacionFactura, asignarRemitoAOrden, quitarRemitoDeOrden, juntarVisibles, completarPatente, esFacturaCombustible, importeIvaAlicuota, COLUMNAS_DOCUMENTO, leerFiltrosDocumento, filtrarDocumentos, valoresFiltroDocumento, compararDocumentos } = require('../lib/capturas');
 const User = require('../models/User');
 const { subirFactura, olvidarCompras } = require('../lib/compras');
 const { urlsArcaDe } = require('../lib/enlaceArca');
@@ -180,6 +180,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
   }
   const extra = await sugerencias(doc);
   await completarPatente(doc);
+  doc.muestraPatente = Boolean(doc.patente) || esFacturaCombustible(doc);
   const usuarios = (doc.clase === 'viaticos' || doc.clase === 'reciboadelanto')
     ? await User.find().select('nombre email').sort({ nombre: 1, email: 1 }).lean()
     : [];
@@ -190,6 +191,7 @@ router.get('/capturas/:id', requireUser, asyncRoute(async (req, res) => {
     seccion: 'capturas',
     doc,
     importes: importesFactura(doc),
+    importeIvaAlicuota,
     puedeEditar: puedeVerCaptura(req.session.user, doc),
     puedeAsignarRemito: puedeAsignarRemito(req.session.user, doc),
     puedeAsignarFactura: puedeAsignarFactura(req.session.user, doc),

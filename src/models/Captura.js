@@ -21,6 +21,14 @@ const capturaSchema = new mongoose.Schema(
     fechaFactura: { type: String, default: '' },
     condicionIva: { type: String, default: '' },
     alicuotaIva: { type: Number, default: null },
+    ivas: {
+      type: [{
+        alicuota: { type: Number, default: null },
+        neto: { type: Number, default: null },
+        importe: { type: Number, default: null },
+      }],
+      default: [],
+    },
     jurisdiccionIibb: { type: String, default: '' },
     percepcionIibb: { type: Number, default: null },
     percepcionIva: { type: Number, default: null },

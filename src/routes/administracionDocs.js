@@ -9,11 +9,11 @@ const ComprobanteColppy = require('../models/ComprobanteColppy');
 const Captura = require('../models/Captura');
 const Ajuste = require('../models/Ajuste');
 const User = require('../models/User');
-const { etiquetaTipo, etiquetaClase, etiquetaCategoria, importesFactura } = require('../lib/capturas');
+const { etiquetaTipo, etiquetaClase, etiquetaCategoria, importesFactura, importeIvaAlicuota, alicuotaUnicaDe } = require('../lib/capturas');
 const { formatPrecio } = require('../lib/format');
 const { enlazarGastosArca, urlsArcaDe, claveDe, elegir } = require('../lib/enlaceArca');
 const { enlazarGastosColppy } = require('../lib/enlaceColppy');
-const { sincronizarColppy } = require('../lib/colppy');
+const { sincronizarColppy, completarIvasColppy } = require('../lib/colppy');
 
 const router = express.Router();
 const PAGE = 20;
@@ -119,9 +119,12 @@ function importesGasto(doc) {
   const netoReal = total != null && iva != null
     ? Math.round((total - iva) * 100) / 100
     : null;
-  const alicuota = doc && doc.alicuotaIva != null
-    ? doc.alicuotaIva
-    : (precioNeto && iva != null ? Math.round((iva / precioNeto) * 10000) / 100 : null);
+  const varias = Array.isArray(doc && doc.ivas) && doc.ivas.length > 1;
+  const alicuota = varias
+    ? null
+    : (doc && doc.alicuotaIva != null
+      ? doc.alicuotaIva
+      : alicuotaUnicaDe(precioNeto, iva));
   return {
     ...doc,
     precio: total,
@@ -130,9 +133,26 @@ function importesGasto(doc) {
     otrosImpuestos,
     netoReal,
     alicuotaIva: alicuota,
+    iva0: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 0),
+    iva25: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 2.5),
+    iva105: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 10.5),
+    iva21: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 21),
+    iva27: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 27),
     tipoVista: (doc && doc.tipoComprobante) || (doc && doc.tipoFactura ? `Factura ${doc.tipoFactura}` : ''),
     sumaNetoReal: doc && doc.clase !== 'recuperoiva',
   };
+}
+
+function completarIvasFila(fila) {
+  const varias = Array.isArray(fila.ivas) && fila.ivas.length > 1;
+  if (!varias && fila.alicuotaIva == null) fila.alicuotaIva = alicuotaUnicaDe(fila.precioNeto, fila.iva);
+  const base = { ...fila, neto: fila.precioNeto, iva: fila.iva, alicuotaIva: fila.alicuotaIva };
+  fila.iva0 = importeIvaAlicuota(base, 0);
+  fila.iva25 = importeIvaAlicuota(base, 2.5);
+  fila.iva105 = importeIvaAlicuota(base, 10.5);
+  fila.iva21 = importeIvaAlicuota(base, 21);
+  fila.iva27 = importeIvaAlicuota(base, 27);
+  return fila;
 }
 
 function sumaNetoReal(filas) {
@@ -153,7 +173,11 @@ const COLUMNAS_GASTOS = [
   ['razon', 'Razón Social', false],
   ['condicion', 'Condición IVA', false],
   ['neto', 'Neto', true],
-  ['alicuota', '%IVA', true],
+  ['iva0', 'IVA 0%', true],
+  ['iva25', 'IVA 2,5%', true],
+  ['iva105', 'IVA 10,5%', true],
+  ['iva21', 'IVA 21%', true],
+  ['iva27', 'IVA 27%', true],
   ['iva', 'IVA', true],
   ['jurisdiccion', 'Jurisd. IIBB', false],
   ['percIibb', 'Perc. IIBB', true],
@@ -191,7 +215,11 @@ function valorGasto(fila, col) {
   if (col === 'razon') return fila.razonSocial || '—';
   if (col === 'condicion') return fila.condicionIva || '—';
   if (col === 'neto') return textoImporteGasto(fila.precioNeto);
-  if (col === 'alicuota') return fila.alicuotaIva == null ? '—' : String(fila.alicuotaIva).replace('.', ',');
+  if (col === 'iva0') return textoImporteGasto(fila.iva0);
+  if (col === 'iva25') return textoImporteGasto(fila.iva25);
+  if (col === 'iva105') return textoImporteGasto(fila.iva105);
+  if (col === 'iva21') return textoImporteGasto(fila.iva21);
+  if (col === 'iva27') return textoImporteGasto(fila.iva27);
   if (col === 'iva') return textoImporteGasto(fila.iva);
   if (col === 'jurisdiccion') return fila.jurisdiccionIibb || '—';
   if (col === 'percIibb') return textoImporteGasto(fila.percepcionIibb);
@@ -267,6 +295,7 @@ function filaColppy(doc) {
     condicionIva: '',
     precioNeto: doc.neto == null ? null : doc.neto,
     alicuotaIva: null,
+    ivas: Array.isArray(doc.ivas) ? doc.ivas : [],
     iva: doc.iva == null ? null : doc.iva,
     jurisdiccionIibb: '',
     percepcionIibb: doc.percepcionIibb == null ? null : doc.percepcionIibb,
@@ -286,6 +315,7 @@ function completarConColppy(fila, doc) {
   if (!fila.razonSocial && doc.razonSocial) fila.razonSocial = doc.razonSocial;
   if (fila.precioNeto == null && doc.neto != null) fila.precioNeto = doc.neto;
   if (fila.iva == null && doc.iva != null) fila.iva = doc.iva;
+  if ((!fila.ivas || !fila.ivas.length) && Array.isArray(doc.ivas) && doc.ivas.length) fila.ivas = doc.ivas;
   if (fila.percepcionIibb == null && doc.percepcionIibb != null) fila.percepcionIibb = doc.percepcionIibb;
   if (fila.percepcionIva == null && doc.percepcionIva != null) fila.percepcionIva = doc.percepcionIva;
   if (fila.precio == null && doc.total != null) fila.precio = doc.total;
@@ -311,6 +341,7 @@ function filaArca(doc, url) {
     condicionIva: '',
     precioNeto: null,
     alicuotaIva: null,
+    ivas: [],
     iva: null,
     jurisdiccionIibb: '',
     percepcionIibb: null,
@@ -347,6 +378,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   await enlazarGastosArca();
   try {
     await sincronizarColppy();
+    await completarIvasColppy();
     await enlazarGastosColppy();
   } catch (err) {
     console.error('Colppy: no se pudieron actualizar las facturas de compra.');
@@ -399,17 +431,17 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
       fila.fechaFactura = `${partes[2]}/${partes[1]}/${partes[0]}`;
     }
     tomarColppy(fila);
-    todos.push(fila);
+    todos.push(completarIvasFila(fila));
   });
   arca.forEach((doc) => {
     if (usados.has(String(doc._id))) return;
     const fila = filaArca(doc, urls.get(String(doc._id)) || '');
     tomarColppy(fila);
-    todos.push(fila);
+    todos.push(completarIvasFila(fila));
   });
   colppy.forEach((doc) => {
     if (usadosColppy.has(String(doc._id))) return;
-    todos.push(filaColppy(doc));
+    todos.push(completarIvasFila(filaColppy(doc)));
   });
 
   const terminos = terminosBusqueda(q);

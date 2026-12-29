@@ -17,6 +17,7 @@ const {
   etiquetaClase,
   etiquetaCategoria,
   patenteDeUsuario,
+  esFacturaCombustible,
 } = require('./capturas');
 
 const CARPETA = path.resolve(__dirname, '../../data/whatsapp-docs');
@@ -215,13 +216,21 @@ async function preguntaConfirmarDoc(pendiente) {
     if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
     if (pendiente.tipoDoc === 'factura') {
       lineas.push(`Neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-      lineas.push(`%IVA: ${lectura.alicuotaIva == null ? '—' : String(lectura.alicuotaIva).replace('.', ',')}`);
+      if (lectura.ivas && lectura.ivas.length) {
+        lectura.ivas.forEach((item) => {
+          lineas.push(`IVA ${String(item.alicuota).replace('.', ',')}%: ${item.importe == null ? '—' : formatPrecio(item.importe)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+        });
+      } else {
+        lineas.push(`%IVA: ${lectura.alicuotaIva == null ? '—' : String(lectura.alicuotaIva).replace('.', ',')}`);
+      }
       lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
       lineas.push(`Jurisd. IIBB: ${lectura.jurisdiccionIibb || '—'}`);
       lineas.push(`Perc. IIBB: ${lectura.percepcionIibb == null ? '—' : formatPrecio(lectura.percepcionIibb)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
       lineas.push(`Perc. IVA: ${lectura.percepcionIva == null ? '—' : formatPrecio(lectura.percepcionIva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-      const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
-      lineas.push(`Patente: ${patente || '—'}`);
+      if (esFacturaCombustible(lectura)) {
+        const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
+        lineas.push(`Patente: ${patente || '—'}`);
+      }
     }
     if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
       lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);

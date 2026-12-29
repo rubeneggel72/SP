@@ -1333,7 +1333,7 @@ body.lista-fit .tabla-wrap,
 body.lista-fit .tabla-wrap.alta { overflow: hidden; max-height: none; }
 body.lista-fit table.datos { width: 100%; table-layout: fixed; }
 body.lista-fit .tabla-wrap.tabla-gastos { overflow: auto; }
-body.lista-fit table.datos.tabla-gastos { table-layout: auto; min-width: 1540px; }
+body.lista-fit table.datos.tabla-gastos { table-layout: auto; min-width: 1880px; }
 table.tabla-gastos .luz-stock {
   display: inline-block;
   width: 10px;

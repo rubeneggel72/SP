@@ -16,6 +16,15 @@ const comprobanteSchema = new mongoose.Schema(
     razonSocial: { type: String, default: '' },
     neto: { type: Number, default: null },
     iva: { type: Number, default: null },
+    ivas: {
+      type: [{
+        alicuota: { type: Number, default: null },
+        neto: { type: Number, default: null },
+        importe: { type: Number, default: null },
+      }],
+      default: [],
+    },
+    ivasBuscados: { type: Boolean, default: false },
     percepcionIibb: { type: Number, default: null },
     percepcionIva: { type: Number, default: null },
     total: { type: Number, default: null },
