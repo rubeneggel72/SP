@@ -160,27 +160,53 @@ function espacioActividad() {
   altoNavActividad();
 }
 
+let cerrandoActividad = false;
+function reducidoActividad() {
+  return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function abrirActividad() {
+  const panel = document.getElementById('panel-actividad');
+  cerrandoActividad = false;
+  panel.classList.remove('cerrando');
+  panel.hidden = false;
+  if (!reducidoActividad()) {
+    panel.classList.remove('entra');
+    void panel.offsetWidth;
+    panel.classList.add('entra');
+  }
+}
+
 function cerrarActividad() {
   const panel = document.getElementById('panel-actividad');
   const boton = document.getElementById('btn-actividad');
-  panel.hidden = true;
-  boton.setAttribute('aria-expanded', 'false');
-  boton.classList.remove('activo');
-  espacioActividad();
+  if (panel.hidden || cerrandoActividad) return;
+  const terminar = () => {
+    panel.hidden = true;
+    panel.classList.remove('entra', 'cerrando');
+    boton.setAttribute('aria-expanded', 'false');
+    boton.classList.remove('activo');
+    espacioActividad();
+    cerrandoActividad = false;
+  };
+  if (reducidoActividad()) return terminar();
+  cerrandoActividad = true;
+  panel.classList.remove('entra');
+  panel.classList.add('cerrando');
+  window.setTimeout(terminar, 180);
 }
 
 document.getElementById('btn-actividad').addEventListener('click', () => {
   const panel = document.getElementById('panel-actividad');
   const boton = document.getElementById('btn-actividad');
   const abrir = panel.hidden;
-  panel.hidden = !abrir;
-  boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
-  boton.classList.toggle('activo', abrir);
+  if (abrir) abrirActividad();
+  else return cerrarActividad();
+  boton.setAttribute('aria-expanded', 'true');
+  boton.classList.add('activo');
   espacioActividad();
-  if (abrir) {
-    cargarActividad();
-    document.getElementById('actividad-texto').focus();
-  }
+  cargarActividad();
+  document.getElementById('actividad-texto').focus();
 });
 
 document.getElementById('actividad-cerrar').addEventListener('click', cerrarActividad);

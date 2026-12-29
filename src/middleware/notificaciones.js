@@ -12,7 +12,7 @@ async function cargarNotificaciones(req, res, next) {
     const destinatario = String(req.session.user.id);
     const enCampana = { destinatario, enCampana: { $ne: false } };
     const [lista, nuevas] = await Promise.all([
-      Notificacion.find(enCampana).sort({ createdAt: -1 }).limit(15).lean(),
+      Notificacion.find(enCampana).sort({ createdAt: -1 }).lean(),
       Notificacion.countDocuments({ ...enCampana, leida: false }),
     ]);
     await aplicarPerfilEnAvisos(lista);

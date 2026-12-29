@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=407">
+  <link rel="stylesheet" href="/css/app.css?v=412">
   <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
   <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
@@ -204,6 +204,7 @@
             <% if (notificacionesNuevas) { %><span class="campana-punto"></span><% } %>
           </button>
           <div class="campana-panel" hidden>
+            <div id="campana-lista">
             <% if (!notificaciones.length) { %>
               <p class="campana-vacia">No hay notificaciones.</p>
             <% } %>
@@ -221,6 +222,7 @@
                 </span>
               </a>
             <% }) %>
+            </div>
             <div class="campana-pie">
               <% if (notificaciones.length) { %>
                 <form method="post" action="/notificaciones/campana">

@@ -269,9 +269,9 @@ html:not([data-tema="oscuro"]) .tema-sol { display: none; }
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: min(320px, calc(100vw - 24px));
-  max-height: 360px;
-  overflow: auto;
+  width: min(360px, calc(100vw - 24px));
+  max-height: none;
+  overflow: visible;
   padding: 6px;
   background: var(--superficie);
   color: var(--ink);
@@ -287,11 +287,11 @@ html:not([data-tema="oscuro"]) .tema-sol { display: none; }
   text-decoration: none;
 }
 .campana-panel a:hover { background: var(--header); }
-.campana-panel strong { display: block; font-size: 0.88rem; font-weight: 650; }
-.campana-panel .aviso-texto span { display: block; margin-top: 2px; color: var(--muted); font-size: 0.82rem; }
+.campana-panel strong { display: block; font-size: 0.88rem; font-weight: 650; white-space: normal; }
+.campana-panel .aviso-texto span { display: block; margin-top: 2px; color: var(--muted); font-size: 0.82rem; white-space: normal; }
 .aviso-item,
-.campana-panel a.aviso-item { display: flex; align-items: center; gap: 10px; }
-.aviso-texto { min-width: 0; }
+.campana-panel a.aviso-item { display: flex; align-items: flex-start; gap: 10px; }
+.aviso-texto { min-width: 0; white-space: normal; }
 .aviso-texto time { display: block; margin-top: 6px; color: var(--muted); font-size: 0.82rem; }
 .aviso-rol { text-align: center; width: 140px; }
 .aviso-rol input { width: 18px; height: 18px; }
@@ -1352,6 +1352,19 @@ tr.gasto-sub td {
   color: var(--ink);
   padding: 10px 12px;
 }
+tr.gasto-sub .gasto-subpanel {
+  opacity: 0;
+  transform: translateY(-10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+tr.gasto-sub.abierto .gasto-subpanel {
+  opacity: 1;
+  transform: none;
+}
+tr.gasto-sub.cerrando .gasto-subpanel {
+  opacity: 0;
+  transform: translateY(-8px);
+}
 .gasto-subpanel { display: flex; flex-direction: column; gap: 10px; color: var(--ink); }
 .gasto-subpanel .ayuda { color: var(--muted); }
 .gasto-subpanel .cargar-colppy { align-self: flex-start; }
@@ -1395,6 +1408,7 @@ tr.gasto-sub td {
   padding: 12px;
   border: 1px solid var(--line);
 }
+.vista-sputnik .captura-abrir { width: 180px; }
 .vista-sputnik img { width: 180px; height: auto; background: var(--superficie); }
 .vista-sputnik dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; margin: 0; }
 .vista-sputnik dt { color: var(--muted); }
@@ -1490,6 +1504,34 @@ dialog.panel.popup-factura-colppy {
   overflow: auto;
   background: #f4f4f4;
   color: #222;
+}
+dialog.panel.popup-factura-colppy:not(.popup-vista-colppy)[open] {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  transform: translate(-50%, -50%);
+  animation: dialogo-colppy-entra 0.2s ease;
+}
+@keyframes dialogo-colppy-entra {
+  from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)); }
+  to { opacity: 1; transform: translate(-50%, -50%); }
+}
+dialog.popup-vista-colppy[open] {
+  animation: vista-gasto-entra 0.22s ease;
+}
+dialog.popup-vista-colppy.cerrando {
+  animation: vista-gasto-sale 0.18s ease forwards;
+}
+@keyframes vista-gasto-entra {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes vista-gasto-sale {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(10px); }
 }
 .popup-factura-colppy .colppy-cabeza {
   display: flex;
@@ -1716,9 +1758,21 @@ dialog.panel.popup-factura-colppy {
 .luces-gastos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .luces-gastos .boton.activo { outline: 2px solid var(--accent, #3d8bfd); }
 .luces-gastos .filtro-empresa { display: inline-flex; align-items: center; gap: 6px; }
-form.buscador label { display: inline-flex; align-items: center; gap: 6px; }
-form.buscador-gastos { flex-wrap: wrap; }
-form.buscador-gastos label input[type="date"] { flex: none; width: auto; }
+form.buscador label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+form.buscador-gastos { flex-wrap: wrap; align-items: center; }
+form.buscador-gastos label input[type="date"],
+form.buscador-gastos input[type="search"] {
+  flex: none;
+  height: 38px;
+  margin: 0;
+}
+form.buscador-gastos input[type="search"] { flex: 1; }
 .menu-filtro-busca { display: block; width: calc(100% - 16px); margin: 6px 8px; }
 body.lista-fit table.datos th { position: static; white-space: normal; line-height: 1.15; }
 body.lista-fit span.recorte,
@@ -3824,6 +3878,68 @@ body.chat-pagina main { width: calc(100% - 32px); max-width: none; margin-top: 1
   .chat-lado { max-height: 240px; }
   .chat-hilo { min-height: 480px; }
 }
+.avisos-vivos {
+  position: fixed;
+  right: 22px;
+  bottom: 90px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(340px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.avisos-vivos.sin-burbuja { bottom: 22px; }
+body.con-actividad .avisos-vivos { right: 402px; }
+.aviso-vivo {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: start;
+  padding: 12px 12px 12px 14px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(20, 36, 56, 0.22);
+  animation: aviso-vivo-entra 0.28s ease;
+}
+.aviso-vivo.saliendo { animation: aviso-vivo-sale 0.18s ease forwards; }
+.aviso-vivo a,
+.aviso-vivo button.aviso-vivo-abrir {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.aviso-vivo strong { display: block; font-size: 0.9rem; }
+.aviso-vivo span { display: block; margin-top: 3px; color: var(--muted); font-size: 0.82rem; white-space: normal; }
+.aviso-vivo .aviso-vivo-cerrar {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.aviso-vivo .aviso-vivo-cerrar:hover { background: var(--fila-hover); color: var(--ink); }
+@keyframes aviso-vivo-entra {
+  from { opacity: 0; transform: translate(16px, 12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes aviso-vivo-sale {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate(12px, 8px); }
+}
 .burbuja { position: fixed; right: 22px; bottom: 22px; z-index: 40; }
 .burbuja-panel[hidden] { display: none; }
 .burbuja-boton {
@@ -4396,9 +4512,95 @@ html:not([data-tema="oscuro"]) .top nav .submenu button.actualizando .actualizar
 @keyframes actualizar-check-trazo {
   to { stroke-dashoffset: 0; }
 }
+.primario, .boton, .texto,
+.burbuja-boton, .campana-boton, .tema, .dolar-boton,
+.actividad-gancho, .paginacion a, .chat-item,
+.top nav a, .top nav > .menu > .sin-destino,
+.who-mail, .who-rol, button.luz-stock, button.ojo-despiece,
+.campana-panel a, .aviso-vivo, .burbuja-contacto {
+  transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, color 0.16s ease, opacity 0.16s ease;
+}
+.primario:hover, .boton:hover, .burbuja-boton:hover, .paginacion a:hover {
+  transform: translateY(-1px);
+}
+.primario:active, .boton:active, .texto:active,
+.burbuja-boton:active, .campana-boton:active, .tema:active, .dolar-boton:active,
+.actividad-gancho:active, .paginacion a:active, button.luz-stock:active {
+  transform: translateY(1px) scale(0.98);
+}
+.burbuja-boton:hover { box-shadow: 0 10px 24px rgba(20, 40, 70, 0.34); }
+.campana-boton:hover, .tema:hover, .dolar-boton:hover { transform: translateY(-1px); }
+.campana.abierta .campana-panel,
+.dolar-nav:hover .dolar-panel, .dolar-nav:focus-within .dolar-panel,
+.menu:hover > .submenu, .menu:focus-within > .submenu, .menu.menu-actualizando > .submenu,
+.rol-menu.abierto > .submenu,
+.anido:hover > .submenu, .anido:focus-within > .submenu {
+  animation: panel-baja 0.18s ease;
+}
+.campana-panel.cerrando,
+.burbuja-panel.cerrando {
+  animation: panel-sube 0.16s ease forwards;
+}
+.burbuja-panel.entra { animation: panel-sube-entra 0.2s ease; }
+.actividad-panel.entra { animation: panel-lado 0.2s ease; }
+.actividad-panel.cerrando {
+  display: flex;
+  animation: panel-lado-sale 0.18s ease forwards;
+}
+dialog.panel[open]:not(.popup-vista-colppy):not(.popup-factura-colppy) { animation: dialogo-entra 0.2s ease; }
+dialog.panel::backdrop { animation: fondo-entra 0.2s ease; }
+.flash { animation: panel-baja 0.22s ease; }
+@keyframes panel-baja {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panel-sube {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(8px); }
+}
+@keyframes panel-sube-entra {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panel-lado {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes panel-lado-sale {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateX(10px); }
+}
+@keyframes dialogo-entra {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fondo-entra {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 @media (prefers-reduced-motion: reduce) {
   .actualizar-logo { animation: none; }
   button.actualizando.listo .actualizar-logo,
   button.actualizando.listo .actualizar-check,
   button.actualizando.listo .actualizar-check path { animation-duration: 0.01ms; animation-delay: 0s; }
+  tr.gasto-sub .gasto-subpanel,
+  dialog.popup-vista-colppy[open],
+  dialog.popup-vista-colppy.cerrando,
+  .aviso-vivo,
+  .aviso-vivo.saliendo,
+  .primario, .boton, .texto, .burbuja-boton, .campana-boton, .tema, .dolar-boton,
+  .actividad-gancho, .paginacion a, .chat-item, .top nav a,
+  .campana.abierta .campana-panel, .campana-panel.cerrando,
+  .burbuja-panel.entra, .burbuja-panel.cerrando,
+  .actividad-panel.entra, .actividad-panel.cerrando,
+  .dolar-nav:hover .dolar-panel, .menu:hover > .submenu, .rol-menu.abierto > .submenu,
+  dialog.panel[open], dialog.panel::backdrop, .flash {
+    animation: none; transition: none; transform: none; opacity: 1;
+  }
+  dialog.panel.popup-factura-colppy:not(.popup-vista-colppy)[open] {
+    transform: translate(-50%, -50%);
+  }
+}
+@media (max-width: 980px) {
+  body.con-actividad .avisos-vivos { right: 22px; }
 }

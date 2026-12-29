@@ -1,4 +1,8 @@
   </main>
+  <% if (typeof currentUser !== 'undefined' && currentUser && !simple) { %>
+  <div class="avisos-vivos<%= seccion === 'chat' ? ' sin-burbuja' : '' %>" id="avisos-vivos" aria-live="polite"></div>
+  <script src="/js/avisos.js?v=1"></script>
+  <% } %>
   <% if (typeof currentUser !== 'undefined' && currentUser && !simple && seccion !== 'chat') { %>
   <div class="burbuja" data-pendientes="<%= chatPendientes || 0 %>">
     <section class="burbuja-panel" hidden>
@@ -24,7 +28,7 @@
       <span class="campana-punto"<%= chatPendientes ? '' : ' hidden' %>></span>
     </button>
   </div>
-  <script src="/js/burbuja.js?v=2"></script>
+  <script src="/js/burbuja.js?v=4"></script>
   <% } %>
   <script>
     (function () {
@@ -73,15 +77,27 @@
       if (!caja) return;
       const boton = caja.querySelector('.campana-boton');
       const panel = caja.querySelector('.campana-panel');
+      let cerrando = false;
+      const reducido = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const cerrar = () => {
-        panel.hidden = true;
-        caja.classList.remove('abierta');
-        boton.setAttribute('aria-expanded', 'false');
+        if (panel.hidden || cerrando) return;
+        const terminar = () => {
+          panel.hidden = true;
+          panel.classList.remove('cerrando');
+          caja.classList.remove('abierta');
+          boton.setAttribute('aria-expanded', 'false');
+          cerrando = false;
+        };
+        if (reducido()) return terminar();
+        cerrando = true;
+        panel.classList.add('cerrando');
+        window.setTimeout(terminar, 160);
       };
       boton.addEventListener('click', (event) => {
         event.stopPropagation();
         const abrir = panel.hidden;
         if (!abrir) return cerrar();
+        panel.classList.remove('cerrando');
         panel.hidden = false;
         caja.classList.add('abierta');
         boton.setAttribute('aria-expanded', 'true');

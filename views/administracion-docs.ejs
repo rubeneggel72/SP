@@ -357,6 +357,13 @@
     </div>
   </div>
 </dialog>
+<dialog class="panel popup-foto" id="popup-foto-gastos" hidden>
+  <div class="actividad-cabeza">
+    <h2>Factura</h2>
+    <button type="button" class="texto" id="cerrar-foto-gastos" aria-label="Cerrar">×</button>
+  </div>
+  <img class="captura-grande" id="foto-gastos-grande" alt="Factura">
+</dialog>
 <script type="application/json" id="filtros-gastos-datos"><%- JSON.stringify({
   col: col,
   dir: dir,
@@ -743,21 +750,41 @@
   };
   const texto = (valor) => String(valor == null || valor === '' ? '—' : valor)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const espera = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+  const reducido = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let cierreSub = Promise.resolve();
   const cerrar = () => {
-    tabla.querySelectorAll('tr.gasto-sub').forEach((fila) => fila.remove());
-    tabla.querySelectorAll('tr.gasto-fila.abierta').forEach((fila) => fila.classList.remove('abierta'));
+    const hecho = cierreSub.then(async () => {
+      const subs = [...tabla.querySelectorAll('tr.gasto-sub')];
+      tabla.querySelectorAll('tr.gasto-fila.abierta').forEach((fila) => fila.classList.remove('abierta'));
+      if (!subs.length) return;
+      if (!reducido()) {
+        subs.forEach((fila) => {
+          fila.classList.remove('abierto');
+          fila.classList.add('cerrando');
+        });
+        await espera(200);
+      }
+      subs.forEach((fila) => fila.remove());
+    });
+    cierreSub = hecho;
+    return hecho;
   };
-  const abrirSub = (fila, mantener) => {
+  const abrirSub = async (fila, mantener) => {
+    await cierreSub;
     const actual = fila.nextElementSibling;
-    const misma = actual && actual.classList.contains('gasto-sub') ? actual : null;
+    const misma = actual && actual.classList.contains('gasto-sub') && !actual.classList.contains('cerrando') ? actual : null;
     if (misma && mantener) return misma.querySelector('.gasto-subpanel');
-    cerrar();
-    if (misma) return null;
+    const habiaMisma = Boolean(misma);
+    await cerrar();
+    if (habiaMisma && !mantener) return null;
     const sub = document.createElement('tr');
     sub.className = 'gasto-sub';
     sub.innerHTML = '<td colspan="21"><div class="gasto-subpanel"></div></td>';
     fila.after(sub);
     fila.classList.add('abierta');
+    if (reducido()) sub.classList.add('abierto');
+    else requestAnimationFrame(() => sub.classList.add('abierto'));
     return sub.querySelector('.gasto-subpanel');
   };
   const pintarCargar = (panel, fila) => {
@@ -784,7 +811,7 @@
       + '</tr></tbody></table></div>';
   };
   const pintarSputnik = (panel, datos) => {
-    panel.innerHTML = '<div class="vista-sputnik"><img src="' + texto(datos.archivo) + '" alt="Factura">'
+    panel.innerHTML = '<div class="vista-sputnik"><button type="button" class="captura-abrir ver-foto-sputnik" data-src="' + texto(datos.archivo) + '" aria-label="Ver la foto más grande"><img src="' + texto(datos.archivo) + '" alt="Factura"></button>'
       + '<dl>'
       + '<dt>Fecha</dt><dd>' + texto(datos.fechaFactura) + '</dd>'
       + '<dt>Tipo</dt><dd>' + texto(datos.tipo) + '</dd>'
@@ -848,6 +875,21 @@
       + '</div><div class="colppy-archivos"><span>Archivos</span></div></div></div></div>';
   };
   const vistaDialogo = document.getElementById('popup-vista-colppy');
+  const fotoDialogo = document.getElementById('popup-foto-gastos');
+  const fotoGrande = document.getElementById('foto-gastos-grande');
+  let vistaAbierta = null;
+  let pedidoVista = 0;
+  const cerrarFoto = () => {
+    if (!fotoDialogo) return;
+    if (fotoDialogo.open) fotoDialogo.close();
+    fotoDialogo.hidden = true;
+  };
+  const abrirFoto = (src) => {
+    if (!fotoDialogo || !fotoGrande || !src) return;
+    fotoGrande.src = src;
+    fotoDialogo.hidden = false;
+    if (typeof fotoDialogo.showModal === 'function') fotoDialogo.showModal();
+  };
   const ponerSelect = (id, valor) => {
     const campo = document.getElementById(id);
     campo.replaceChildren();
@@ -855,7 +897,7 @@
     opcion.textContent = valor || '';
     campo.appendChild(opcion);
   };
-  const abrirVistaColppy = async (id) => {
+  const abrirVistaColppy = async (id, pedido) => {
     const errorVista = document.getElementById('vista-colppy-error');
     errorVista.hidden = true;
     document.getElementById('vista-colppy-titulo').textContent = 'Factura';
@@ -864,6 +906,7 @@
     try {
       const res = await fetch('/administracion/gastos/vista/colppy/' + id, { headers: { Accept: 'application/json' } });
       const datos = await res.json();
+      if (pedido !== pedidoVista) return;
       if (!res.ok) throw new Error(datos.error || 'No se pudo abrir la factura de Colppy.');
       document.getElementById('vista-colppy-titulo').textContent = 'Factura de ' + (datos.razonSocial || '');
       document.getElementById('vista-fecha-contable').value = datos.fechaContable || '';
@@ -896,32 +939,91 @@
         cuerpo.appendChild(tr);
       });
     } catch (err) {
+      if (pedido !== pedidoVista) return;
       errorVista.hidden = false;
       errorVista.textContent = err.message || 'No se pudo abrir la factura de Colppy.';
     }
   };
-  const cerrarVistaColppy = () => { if (vistaDialogo.open) vistaDialogo.close(); };
-  document.getElementById('vista-colppy-cerrar').addEventListener('click', cerrarVistaColppy);
-  const ver = async (fila, vista, id) => {
-    if (vista === 'colppy') {
-      cerrar();
-      abrirVistaColppy(id);
+  const cerrarVistaColppy = () => new Promise((resolve) => {
+    if (!vistaDialogo.open) {
+      resolve();
       return;
     }
-    const panel = abrirSub(fila, true);
+    if (reducido()) {
+      vistaDialogo.close();
+      resolve();
+      return;
+    }
+    vistaDialogo.classList.add('cerrando');
+    window.setTimeout(() => {
+      vistaDialogo.classList.remove('cerrando');
+      if (vistaDialogo.open) vistaDialogo.close();
+      resolve();
+    }, 180);
+  });
+  const cerrarVistas = () => {
+    pedidoVista += 1;
+    vistaAbierta = null;
+    cerrarFoto();
+    return Promise.all([cerrar(), cerrarVistaColppy()]);
+  };
+  const mismaVista = (fila, vista, id) => vistaAbierta
+    && vistaAbierta.fila === fila
+    && vistaAbierta.vista === vista
+    && String(vistaAbierta.id) === String(id);
+  document.getElementById('vista-colppy-cerrar').addEventListener('click', () => { cerrarVistas(); });
+  vistaDialogo.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    cerrarVistas();
+  });
+  vistaDialogo.addEventListener('close', () => {
+    if (vistaAbierta && vistaAbierta.vista === 'colppy') vistaAbierta = null;
+  });
+  vistaDialogo.addEventListener('click', (event) => {
+    if (event.target === vistaDialogo) cerrarVistas();
+  });
+  if (fotoDialogo) {
+    fotoDialogo.addEventListener('close', () => { fotoDialogo.hidden = true; });
+    fotoDialogo.addEventListener('click', (event) => {
+      if (event.target === fotoDialogo) cerrarFoto();
+    });
+    document.getElementById('cerrar-foto-gastos').addEventListener('click', cerrarFoto);
+  }
+  const ver = async (fila, vista, id) => {
+    if (mismaVista(fila, vista, id)) {
+      await cerrarVistas();
+      return;
+    }
+    await cerrarVistas();
+    vistaAbierta = { fila, vista, id };
+    const pedido = pedidoVista;
+    if (vista === 'colppy') {
+      abrirVistaColppy(id, pedido);
+      return;
+    }
+    const panel = await abrirSub(fila, true);
     if (!panel) return;
     panel.innerHTML = '<p class="ayuda">Cargando…</p>';
     try {
       const res = await fetch('/administracion/gastos/vista/' + vista + '/' + id, { headers: { Accept: 'application/json' } });
       const datos = await res.json();
+      if (pedido !== pedidoVista) return;
       if (!res.ok) throw new Error(datos.error || 'No se pudo abrir el registro.');
       if (vista === 'arca') pintarArca(panel, datos);
       else pintarSputnik(panel, datos);
     } catch (err) {
+      if (pedido !== pedidoVista) return;
       panel.innerHTML = '<p class="colppy-error">' + texto(err.message || 'No se pudo abrir el registro.') + '</p>';
     }
   };
-  tabla.addEventListener('click', (event) => {
+  tabla.addEventListener('click', async (event) => {
+    const foto = event.target.closest('.ver-foto-sputnik');
+    if (foto) {
+      event.preventDefault();
+      event.stopPropagation();
+      abrirFoto(foto.dataset.src);
+      return;
+    }
     const luz = event.target.closest('.ver-luz');
     if (luz) {
       event.preventDefault();
@@ -933,7 +1035,9 @@
     if (event.target.closest('a, button, input, select, label')) return;
     const fila = event.target.closest('tr.gasto-fila');
     if (!fila || !fila.dataset.cargar) return;
-    const panel = abrirSub(fila);
+    await cerrarVistaColppy();
+    vistaAbierta = null;
+    const panel = await abrirSub(fila);
     if (panel) pintarCargar(panel, fila);
   });
 })();

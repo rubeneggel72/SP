@@ -122,6 +122,7 @@
 
   async function abrirHilo(item) {
     abierto = { tipo: item.tipo, id: item.id, nombre: item.nombre };
+    document.body.dataset.chatAbierto = `${item.tipo}:${item.id}`;
     try { sessionStorage.setItem('sputnik-chat', `${item.tipo}:${item.id}`); } catch (error) {}
     vistos = '';
     pintarQuien(item);
@@ -143,6 +144,7 @@
 
   function pintarLista() {
     abierto = null;
+    delete document.body.dataset.chatAbierto;
     form.hidden = true;
     contactos.hidden = true;
     volver.hidden = true;
@@ -168,17 +170,51 @@
       }).join('')}`).join('');
   }
 
+  const reducido = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let cerrando = false;
+
   async function mostrar() {
+    cerrando = false;
+    panel.classList.remove('cerrando');
     panel.hidden = false;
+    if (!reducido()) {
+      panel.classList.remove('entra');
+      void panel.offsetWidth;
+      panel.classList.add('entra');
+    }
     boton.setAttribute('aria-expanded', 'true');
     await cargarBandeja();
     pintarLista();
   }
 
   function cerrar() {
-    panel.hidden = true;
-    boton.setAttribute('aria-expanded', 'false');
+    if (panel.hidden || cerrando) return;
+    const terminar = () => {
+      panel.hidden = true;
+      panel.classList.remove('entra', 'cerrando');
+      boton.setAttribute('aria-expanded', 'false');
+      delete document.body.dataset.chatAbierto;
+      cerrando = false;
+    };
+    if (reducido()) return terminar();
+    cerrando = true;
+    panel.classList.remove('entra');
+    panel.classList.add('cerrando');
+    window.setTimeout(terminar, 160);
   }
+
+  window.SputnikChatAbrir = (tipo, id) => {
+    mostrar().then(() => {
+      if (tipo === 'con') {
+        const item = (bandeja.grupos || []).flatMap((grupo) => grupo.personas).find((fila) => fila.id === id)
+          || (bandeja.directos || []).find((fila) => fila.id === id);
+        if (item) return abrirHilo({ tipo: 'con', ...item });
+      }
+      const sector = (bandeja.sectores || []).find((fila) => fila.id === id);
+      if (sector) return abrirHilo({ tipo: 'sector', id: sector.id, nombre: sector.nombre, avatar: '', inicial: sector.nombre.charAt(0) });
+      return null;
+    }).catch((err) => { mensajes.innerHTML = `<p class="chat-vacio">${escapar(err.message)}</p>`; });
+  };
 
   boton.addEventListener('click', (event) => {
     event.stopPropagation();

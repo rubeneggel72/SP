@@ -73,23 +73,46 @@ if (panel && base) {
     altoNav();
   }
 
+  const reducido = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let cerrando = false;
+
+  function abrirPanel() {
+    cerrando = false;
+    panel.classList.remove('cerrando');
+    panel.hidden = false;
+    if (!reducido()) {
+      panel.classList.remove('entra');
+      void panel.offsetWidth;
+      panel.classList.add('entra');
+    }
+  }
+
   function cerrar() {
-    panel.hidden = true;
-    boton.setAttribute('aria-expanded', 'false');
-    boton.classList.remove('activo');
-    espacio();
+    if (panel.hidden || cerrando) return;
+    const terminar = () => {
+      panel.hidden = true;
+      panel.classList.remove('entra', 'cerrando');
+      boton.setAttribute('aria-expanded', 'false');
+      boton.classList.remove('activo');
+      espacio();
+      cerrando = false;
+    };
+    if (reducido()) return terminar();
+    cerrando = true;
+    panel.classList.remove('entra');
+    panel.classList.add('cerrando');
+    window.setTimeout(terminar, 180);
   }
 
   boton.addEventListener('click', () => {
     const abrir = panel.hidden;
-    panel.hidden = !abrir;
-    boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
-    boton.classList.toggle('activo', abrir);
+    if (abrir) abrirPanel();
+    else return cerrar();
+    boton.setAttribute('aria-expanded', 'true');
+    boton.classList.add('activo');
     espacio();
-    if (abrir) {
-      cargar();
-      document.getElementById('actividad-texto').focus();
-    }
+    cargar();
+    document.getElementById('actividad-texto').focus();
   });
 
   document.getElementById('actividad-cerrar').addEventListener('click', cerrar);

@@ -8,6 +8,7 @@ const { asyncRoute } = require('../lib/asyncRoute');
 const { avisar } = require('../lib/flash');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { aplicarPerfilEnAvisos } = require('../lib/perfil');
+const { textoNotificacion } = require('../lib/notificar');
 
 const PAGE_SIZE = 20;
 const router = express.Router();
@@ -44,6 +45,31 @@ function volver(req) {
   }
   return '/cotizaciones';
 }
+
+router.get('/notificaciones/recientes', requireUser, asyncRoute(async (req, res) => {
+  const destinatario = String(req.session.user.id);
+  const enCampana = { destinatario, enCampana: { $ne: false } };
+  const [lista, nuevas] = await Promise.all([
+    Notificacion.find(enCampana).sort({ createdAt: -1 }).lean(),
+    Notificacion.countDocuments({ ...enCampana, leida: false }),
+  ]);
+  await aplicarPerfilEnAvisos(lista);
+  res.json({
+    nuevas,
+    avisos: lista.map((aviso) => {
+      const quien = aviso.autorNombre || aviso.autorEmail || 'Alguien';
+      return {
+        id: String(aviso._id),
+        texto: textoNotificacion(aviso),
+        titulo: aviso.titulo || 'Sin título',
+        autorNombre: quien,
+        autorAvatar: aviso.autorAvatar || '',
+        autorInicial: quien.charAt(0).toUpperCase(),
+        leida: Boolean(aviso.leida),
+      };
+    }),
+  });
+}));
 
 router.post('/notificaciones/campana', requireUser, asyncRoute(async (req, res) => {
   await Notificacion.updateMany(
