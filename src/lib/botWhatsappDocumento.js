@@ -14,9 +14,6 @@ const {
   corregirLecturaEmpresa,
   documentoYaCargado,
   avisoDocumentoExiste,
-  separarDocumentos,
-  recortarDocumentos,
-  normalizar,
   cargarOrdenDetectada,
   cargarRemitoDetectado,
   etiquetaTipo,
@@ -72,22 +69,6 @@ function preguntaTipo(usuario) {
   ].join('\n');
 }
 
-function preguntaCantidad() {
-  return [
-    'Cuanto vas a escanear?',
-    'Individual',
-    'Varios',
-    'Respondé Individual o Varios. Si te confundiste, escribí volver.',
-  ].join('\n');
-}
-
-function leerCantidad(texto) {
-  const limpio = limpioDe(texto);
-  if (limpio === '1' || limpio === 'individual' || /\bindividual\b/.test(limpio) || limpio === 'uno' || limpio === 'sola' || limpio === 'solo') return 'individual';
-  if (limpio === '2' || limpio === 'varios' || limpio === 'varias' || /\bvarios\b/.test(limpio) || /\bvarias\b/.test(limpio)) return 'varios';
-  return '';
-}
-
 function preguntaClase(tipo) {
   if (tipo === 'factura') {
     return [
@@ -123,7 +104,7 @@ function leerTipo(texto) {
 
 function eligeAdelanto(pendiente, texto) {
   if (!pendiente) return false;
-  if (pendiente.paso === 'confirmar' || pendiente.paso === 'clase' || pendiente.paso === 'cantidad' || pendiente.paso === 'listo') return false;
+  if (pendiente.paso === 'confirmar' || pendiente.paso === 'clase') return false;
   if (pendiente.paso === 'tipo' || !pendiente.tipoDoc) return leerTipo(texto) === 'adelanto';
   return false;
 }
@@ -191,7 +172,6 @@ function sigueEscaneo(pendiente, texto) {
     if (esSi(texto)) return true;
     return limpio.split(' ').length <= 4;
   }
-  if (pendiente.paso === 'cantidad') return limpio.split(' ').length <= 3;
   if (pendiente.paso === 'listo') return Boolean(pendiente.archivo) && limpio.split(' ').length <= 3;
   if (pendiente.paso === 'clase') {
     if (pendiente.tipoDoc === 'factura') {
@@ -221,78 +201,65 @@ async function buscarUsuario(nombre) {
   return null;
 }
 
-async function lineasLectura(pendiente, lectura) {
-  const lineas = [];
-  lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
-  if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
-  lineas.push(`Número: ${lectura.numero || '—'}`);
-  if (pendiente.tipoDoc === 'factura') {
-    lineas.push(`Fecha Factura: ${lectura.fechaFactura || '—'}`);
-    lineas.push(`Tipo: ${lectura.tipoComprobante || lectura.tipoFactura || '—'}`);
-    lineas.push(`Condición IVA: ${lectura.condicionIva || '—'}`);
-  }
-  if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
-  if (pendiente.tipoDoc === 'remito') lineas.push(`Orden: ${lectura.ordenEntrega || '—'}`);
-  if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
-  if (pendiente.tipoDoc === 'factura') {
-    lineas.push(`Neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-    if (lectura.ivas && lectura.ivas.length) {
-      lectura.ivas.forEach((item) => {
-        lineas.push(`IVA ${String(item.alicuota).replace('.', ',')}%: ${item.importe == null ? '—' : formatPrecio(item.importe)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-      });
-    } else {
-      lineas.push(`%IVA: ${lectura.alicuotaIva == null ? '—' : String(lectura.alicuotaIva).replace('.', ',')}`);
-    }
-    lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-    lineas.push(`Jurisd. IIBB: ${lectura.jurisdiccionIibb || '—'}`);
-    lineas.push(`Perc. IIBB: ${lectura.percepcionIibb == null ? '—' : formatPrecio(lectura.percepcionIibb)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-    lineas.push(`Perc. IVA: ${lectura.percepcionIva == null ? '—' : formatPrecio(lectura.percepcionIva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-    if (esFacturaCombustible(lectura)) {
-      const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
-      lineas.push(`Patente: ${patente || '—'}`);
-    }
-  }
-  if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
-    lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-  }
-  if (lectura.lectura === 'error' || lectura.lectura === 'sin-clave') {
-    lineas.push(lectura.lecturaError || 'No se pudieron leer los datos.');
-  }
-  return lineas;
-}
-
 async function preguntaConfirmarDoc(pendiente) {
-  const lecturas = pendiente && pendiente.lecturas && pendiente.lecturas.length
-    ? pendiente.lecturas
-    : [pendiente && pendiente.lectura || {}];
-  const varios = lecturas.length > 1;
-  const lineas = [varios ? `Encontré ${lecturas.length} comprobantes. Antes de subirlos, confirmame esto.` : 'Antes de subirlo, confirmame esto.'];
+  const lectura = pendiente && pendiente.lectura || {};
+  const lineas = ['Antes de subirlo, confirmame esto.'];
   lineas.push(`Categoría: ${etiquetaCategoria(pendiente && pendiente.tipoDoc, pendiente && pendiente.clase)}`);
   if (pendiente && (pendiente.tipoDoc === 'factura' || pendiente.tipoDoc === 'remito' || pendiente.tipoDoc === 'cheque')) {
-    for (let i = 0; i < lecturas.length; i += 1) {
-      const lectura = lecturas[i] || {};
-      if (varios) {
-        lineas.push('');
-        lineas.push(`${i + 1}. ${lectura.razonSocial || '—'} · ${lectura.numero || 'sin número'} · ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
-        if (lectura.cuit) lineas.push(`CUIT: ${lectura.cuit}`);
-        if (lectura.yaExiste) lineas.push('Ese ya existe. No lo subo.');
-        else if (lectura.lectura === 'error' || lectura.lectura === 'sin-clave') lineas.push(lectura.lecturaError || 'No se pudieron leer los datos.');
+    lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Banco' : 'Razón social'}: ${lectura.razonSocial || '—'}`);
+    if (pendiente.tipoDoc !== 'cheque' || lectura.cuit) lineas.push(`CUIT: ${lectura.cuit || '—'}`);
+    lineas.push(`Número: ${lectura.numero || '—'}`);
+    if (pendiente.tipoDoc === 'factura') {
+      lineas.push(`Fecha Factura: ${lectura.fechaFactura || '—'}`);
+      lineas.push(`Tipo: ${lectura.tipoComprobante || lectura.tipoFactura || '—'}`);
+      lineas.push(`Condición IVA: ${lectura.condicionIva || '—'}`);
+    }
+    if (pendiente.clase === 'proveedores' || pendiente.clase === 'proveedor') lineas.push(`Orden de compra: ${lectura.ordenCompra || '—'}`);
+    if (pendiente.tipoDoc === 'remito') lineas.push(`Orden: ${lectura.ordenEntrega || '—'}`);
+    if (pendiente.tipoDoc === 'remito' && lectura.cliente) lineas.push(`Cliente: ${lectura.cliente}`);
+    if (pendiente.tipoDoc === 'factura') {
+      lineas.push(`Neto: ${lectura.neto == null ? '—' : formatPrecio(lectura.neto)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      if (lectura.ivas && lectura.ivas.length) {
+        lectura.ivas.forEach((item) => {
+          lineas.push(`IVA ${String(item.alicuota).replace('.', ',')}%: ${item.importe == null ? '—' : formatPrecio(item.importe)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+        });
       } else {
-        lineas.push(...await lineasLectura(pendiente, lectura));
+        lineas.push(`%IVA: ${lectura.alicuotaIva == null ? '—' : String(lectura.alicuotaIva).replace('.', ',')}`);
+      }
+      lineas.push(`IVA: ${lectura.iva == null ? '—' : formatPrecio(lectura.iva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Jurisd. IIBB: ${lectura.jurisdiccionIibb || '—'}`);
+      lineas.push(`Perc. IIBB: ${lectura.percepcionIibb == null ? '—' : formatPrecio(lectura.percepcionIibb)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      lineas.push(`Perc. IVA: ${lectura.percepcionIva == null ? '—' : formatPrecio(lectura.percepcionIva)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+      if (esFacturaCombustible(lectura)) {
+        const patente = lectura.patente || await patenteDeUsuario(pendiente.asignadoId);
+        lineas.push(`Patente: ${patente || '—'}`);
       }
     }
+    if (pendiente.tipoDoc !== 'remito' || lectura.precio != null) {
+      lineas.push(`${pendiente.tipoDoc === 'cheque' ? 'Importe' : 'Total'}: ${lectura.precio == null ? '—' : formatPrecio(lectura.precio)}${lectura.moneda ? ' ' + lectura.moneda : ''}`);
+    }
+    if (lectura.lectura === 'error' || lectura.lectura === 'sin-clave') {
+      lineas.push(lectura.lecturaError || 'No se pudieron leer los datos.');
+    }
   }
-  lineas.push(`${varios ? 'Los' : 'Lo'} vinculo a ${pendiente && pendiente.asignadoNombre || 'esa persona'}.`);
-  lineas.push(varios
-    ? 'Respondé sí para subirlos. Si son de otra persona, escribí el nombre. Si te confundiste, escribí volver.'
-    : 'Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si te confundiste, escribí volver.');
+  lineas.push(`Lo vinculo a ${pendiente && pendiente.asignadoNombre || 'esa persona'}.`);
+  lineas.push('Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si te confundiste, escribí volver.');
   return lineas.join('\n');
 }
 
 function listoParaGuardar(pendiente, texto) {
   if (!pendiente || esCancelar(texto) || esVolver(texto)) return false;
   if (pendiente.paso === 'confirmar') return false;
-  if (pendiente.paso === 'cantidad') return Boolean(leerCantidad(texto));
+  if (pendiente.paso === 'listo') return true;
+  if (pendiente.paso === 'tipo' || !pendiente.tipoDoc || pendiente.paso === 'otra') {
+    const tipo = leerTipo(texto);
+    if (!tipo || tipo === 'adelanto') return false;
+    if (tipo === 'cheque' || tipo === 'viaticos' || tipo === 'recuperoiva') return true;
+    return Boolean(claseNombrada(tipo, texto));
+  }
+  if (pendiente.paso === 'clase') {
+    return Boolean(leerClase(pendiente.tipoDoc, texto));
+  }
   return false;
 }
 
@@ -397,14 +364,6 @@ async function leerDocumento(pendiente) {
   }
   const tipo = tipoDe(pendiente.tipoDoc);
   try {
-    if (pendiente.cantidad === 'varios' && imagen.paginas.length === 1 && (tipo === 'factura' || tipo === 'remito' || tipo === 'cheque')) {
-      const partes = await separarDocumentos(imagen.paginas[0]);
-      if (partes.length > 1) {
-        const lecturas = [];
-        for (const parte of partes) lecturas.push(await leerPaginasCaptura(tipo, [parte.buffer]));
-        return { imagen, lecturas, cajas: partes.map((parte) => parte.caja) };
-      }
-    }
     const lectura = await leerPaginasCaptura(tipo, imagen.paginas);
     return { imagen, lectura };
   } catch (err) {
@@ -435,84 +394,39 @@ async function guardarDocumento(pendiente, usuario) {
     ? { id: pendiente.asignadoId, nombre: pendiente.asignadoNombre || '', email: '' }
     : usuarioCaptura(usuario);
   const subio = usuarioCaptura(usuario);
-  const varios = pendiente.cajas && pendiente.cajas.length > 1 && pendiente.lecturas && pendiente.lecturas.length > 1;
-  const paginas = [];
-  const lecturas = [];
-  if (varios) {
-    const pagina = await normalizar(imagen.paginas[0]);
-    const partes = await recortarDocumentos(pagina.buffer, pendiente.cajas);
-    if (partes.length !== pendiente.lecturas.length) return { error: 'No pude separar esos comprobantes. Mandá la foto de nuevo.' };
-    partes.forEach((parte, indice) => {
-      paginas.push(parte.buffer);
-      lecturas.push(pendiente.lecturas[indice]);
+  let doc;
+  try {
+    doc = await crearCapturaPaginas(tipo, imagen.paginas, asignado, clase, {
+      lectura: pendiente.lectura || null,
+      subio,
     });
-  } else {
-    paginas.push(...imagen.paginas);
-    lecturas.push(pendiente.lectura || null);
+  } catch (err) {
+    if (err && err.status === 400) return { error: err.message };
+    throw err;
   }
-  const subidos = [];
-  const repetidos = [];
-  for (let i = 0; i < paginas.length; i += 1) {
-    const lectura = lecturas[i];
-    if (lectura && lectura.yaExiste) {
-      repetidos.push(lectura);
-      continue;
+  let carga = null;
+  if (doc.clase === 'proveedores') {
+    carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
+  } else if (doc.tipo === 'remito') {
+    carga = doc.ordenCargadaId
+      ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero } }
+      : await cargarRemitoDetectado(doc);
+  }
+  let texto = `Subido correctamente. Quedó vinculado a ${asignado.nombre || asignado.email || 'esa persona'}.`;
+  if (doc.clase === 'proveedores' || doc.tipo === 'remito') {
+    if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
+      texto += `\nLa asocié a ${carga.elegida.numero}.`;
+    } else {
+      texto += '\nNo se pudo asignarle nada.';
     }
-    try {
-      const doc = await crearCapturaPaginas(tipo, varios ? [paginas[i]] : paginas, asignado, clase, {
-        lectura: lectura || null,
-        subio,
-      });
-      subidos.push(doc);
-    } catch (err) {
-      if (err && err.status === 400 && /ya existe/.test(err.message || '')) {
-        repetidos.push(lectura || {});
-        continue;
-      }
-      if (err && err.status === 400) return { error: err.message };
-      throw err;
-    }
-    if (!varios) break;
-  }
-  if (!subidos.length) {
-    return { error: repetidos.length > 1 ? 'Esos comprobantes ya existen.' : avisoDocumentoExiste(tipo) };
-  }
-  const lineas = [];
-  if (subidos.length === 1) {
-    lineas.push(`Subido correctamente. Quedó vinculado a ${asignado.nombre || asignado.email || 'esa persona'}.`);
-  } else {
-    lineas.push(`Subí ${subidos.length} comprobantes por separado. Quedaron vinculados a ${asignado.nombre || asignado.email || 'esa persona'}.`);
-  }
-  for (const doc of subidos) {
-    let carga = null;
-    if (doc.clase === 'proveedores') {
-      carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
-    } else if (doc.tipo === 'remito') {
-      carga = doc.ordenCargadaId
-        ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero } }
-        : await cargarRemitoDetectado(doc);
-    }
-    if (doc.clase === 'proveedores' || doc.tipo === 'remito') {
-      const nombre = doc.numero || doc.razonSocial || 'un comprobante';
-      if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
-        lineas.push(`${nombre}: lo asocié a ${carga.elegida.numero}.`);
-      } else if (subidos.length === 1) {
-        lineas.push('No se pudo asignarle nada.');
-      } else {
-        lineas.push(`${nombre}: no se pudo asignarle nada.`);
-      }
-    }
-  }
-  if (repetidos.length) {
-    lineas.push(repetidos.length === 1 ? 'Uno ya existía y no lo subí.' : `${repetidos.length} ya existían y no los subí.`);
   }
   if (imagen.total > imagen.usadas) {
-    lineas.push(`El PDF tenía ${imagen.total} páginas. Leí las primeras ${MAX_PAGINAS}.`);
+    texto += `\nEl PDF tenía ${imagen.total} páginas. Leí las primeras ${MAX_PAGINAS}.`;
   }
   if (pendiente.anterior) {
-    lineas.push('Sigue pendiente lo anterior. Si era una cotización, respondé CONFIRMAR o no.');
+    texto += '\nSigue pendiente lo anterior. Si era una cotización, respondé CONFIRMAR o no.';
   }
-  return { texto: lineas.join('\n'), doc: subidos[0], docs: subidos };
+  return { texto, doc };
 }
 
 async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
@@ -524,7 +438,7 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     return { texto: aviso };
   }
   if (esVolver(texto)) {
-    const actual = { ...pendiente, paso: 'tipo', tipoDoc: '', clase: '', cantidad: '', lectura: null, lecturas: null, cajas: null };
+    const actual = { ...pendiente, paso: 'tipo', tipoDoc: '', clase: '', lectura: null };
     await guardarPendiente(telefonoCanon, actual);
     return { texto: preguntaTipo(usuario) };
   }
@@ -549,12 +463,7 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     await guardarPendiente(telefonoCanon, actual);
     return { texto: await preguntaConfirmarDoc(actual) };
   }
-  if (actual.paso === 'cantidad') {
-    const cantidad = leerCantidad(texto);
-    if (!cantidad) return { texto: preguntaCantidad() };
-    actual.cantidad = cantidad;
-    actual.paso = 'listo';
-  } else if (actual.paso === 'tipo' || actual.paso === 'otra' || !actual.tipoDoc) {
+  if (actual.paso === 'tipo' || actual.paso === 'otra' || !actual.tipoDoc) {
     const tipo = leerTipo(texto);
     if (!tipo) return { texto: preguntaTipo(usuario) };
     if (tipo === 'adelanto') return { texto: preguntaTipo(usuario) };
@@ -582,44 +491,17 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
     await guardarPendiente(telefonoCanon, actual);
     return { texto: 'Mandame la foto o el PDF.' };
   }
-  if (!actual.cantidad) {
-    actual.paso = 'cantidad';
-    await guardarPendiente(telefonoCanon, actual);
-    return { texto: preguntaCantidad() };
-  }
   const leido = await leerDocumento(actual);
   if (leido.error) return { texto: leido.error };
   const tipoLeido = tipoDe(actual.tipoDoc);
-  const corto = usuarioCaptura(usuario);
-  if (leido.lecturas && leido.lecturas.length > 1) {
-    const lecturas = [];
-    for (const item of leido.lecturas) {
-      const lectura = corregirLecturaEmpresa(item, tipoLeido);
-      lectura.yaExiste = await documentoYaCargado(tipoLeido, lectura);
-      lecturas.push(lectura);
-    }
-    if (lecturas.every((lectura) => lectura.yaExiste)) {
-      await limpiarPendiente(telefonoCanon, actual);
-      return { texto: 'Esos comprobantes ya existen.' };
-    }
-    actual.paso = 'confirmar';
-    actual.lecturas = lecturas;
-    actual.cajas = leido.cajas;
-    actual.lectura = lecturas.find((lectura) => !lectura.yaExiste) || lecturas[0];
-    actual.asignadoId = corto.id;
-    actual.asignadoNombre = corto.nombre || corto.email || 'esa persona';
-    await guardarPendiente(telefonoCanon, actual);
-    return { texto: await preguntaConfirmarDoc(actual) };
-  }
   const lectura = corregirLecturaEmpresa(leido.lectura, tipoLeido);
   if (await documentoYaCargado(tipoLeido, lectura)) {
     await limpiarPendiente(telefonoCanon, actual);
     return { texto: avisoDocumentoExiste(tipoLeido) };
   }
+  const corto = usuarioCaptura(usuario);
   actual.paso = 'confirmar';
   actual.lectura = lectura;
-  actual.lecturas = null;
-  actual.cajas = null;
   actual.asignadoId = corto.id;
   actual.asignadoNombre = corto.nombre || corto.email || 'esa persona';
   await guardarPendiente(telefonoCanon, actual);
@@ -632,10 +514,8 @@ module.exports = {
   sigueEscaneo,
   preguntaTipo,
   preguntaClase,
-  preguntaCantidad,
   leerTipo,
   leerClase,
-  leerCantidad,
   eligeAdelanto,
   listoParaGuardar,
   recibirPdf: recibirArchivo,

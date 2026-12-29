@@ -274,6 +274,8 @@ async function atenderMensaje(mensaje) {
       if (recibido.error) {
         respuestaDoc = recibido.error;
       } else if (recibido.pendiente && recibido.pendiente.paso === 'listo' && recibido.pendiente.tipoDoc && recibido.pendiente.archivo) {
+        await enviarTexto(de, 'Leyendo...');
+        await registrar(registrado, mensaje, 'enviado', 'Leyendo...', 0);
         const seguido = await seguirDocumento(
           registrado.telefonoCanon,
           recibido.pendiente,
