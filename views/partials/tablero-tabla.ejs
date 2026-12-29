@@ -1,0 +1,27 @@
+<section class="panel tablero-grafico tablero-tabla<%= figura.indice != null ? ' abre' : '' %>"<% if (figura.indice != null) { %> data-figura="<%= figura.indice %>" title="Ver registros"<% } %>>
+  <% if (figura.titulo) { %><h2><%= figura.titulo %></h2><% } %>
+  <% if (figura.vacio || !figura.filas || !figura.filas.length) { %>
+    <p class="vacio">Sin datos para este período.</p>
+  <% } else { %>
+    <div class="tabla-wrap">
+      <table class="datos">
+        <thead>
+          <tr>
+            <% (figura.columnas || []).forEach(function (columna) { %>
+              <th><%= columna %></th>
+            <% }) %>
+          </tr>
+        </thead>
+        <tbody>
+          <% figura.filas.forEach(function (fila, i) { %>
+            <tr class="tablero-punto<%= i % 2 ? ' banda' : '' %>" data-punto="<%= i %>">
+              <% fila.forEach(function (celda) { %>
+                <td><%= celda %></td>
+              <% }) %>
+            </tr>
+          <% }) %>
+        </tbody>
+      </table>
+    </div>
+  <% } %>
+</section>

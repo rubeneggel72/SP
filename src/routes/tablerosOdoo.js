@@ -38,7 +38,11 @@ router.get('/tableros/:id/detalle', requireSeccion('tableros'), asyncRoute(async
     return res.status(400).json({ error: 'Pedido incompleto.' });
   }
   try {
-    const data = await detalleTablero(id, req.query.periodo, figura, punto, pagina);
+    const relaciones = {};
+    Object.keys(req.query || {}).forEach((clave) => {
+      if (clave.startsWith('r_')) relaciones[clave.slice(2)] = req.query[clave];
+    });
+    const data = await detalleTablero(id, req.query.periodo, figura, punto, pagina, relaciones);
     return res.json(data);
   } catch (err) {
     return res.status(err.status || 500).json({
@@ -52,7 +56,11 @@ router.get('/tableros/:id', requireSeccion('tableros'), asyncRoute(async (req, r
   if (!id) return res.redirect('/tableros');
   const grupos = await listarTableros();
   try {
-    const tablero = await abrirTablero(id, req.query.periodo);
+    const relaciones = {};
+    Object.keys(req.query || {}).forEach((clave) => {
+      if (clave.startsWith('r_')) relaciones[clave.slice(2)] = req.query[clave];
+    });
+    const tablero = await abrirTablero(id, req.query.periodo, relaciones);
     return res.render('tableros-odoo', {
       title: tablero.nombre || 'Tableros',
       seccion: 'tablero',

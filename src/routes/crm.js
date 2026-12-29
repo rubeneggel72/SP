@@ -11,6 +11,13 @@ const {
   leerFicha,
   guardarOportunidad,
   crearOportunidad,
+  buscarEmpresas,
+  datosEmpresaNueva,
+  provinciasDe,
+  guardarEmpresa,
+  pasarACotizacion,
+  borrarOportunidad,
+  renombrarEtapa,
 } = require('../lib/crm');
 
 const router = express.Router();
@@ -64,8 +71,12 @@ router.get('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => 
   } catch (err) {
     aviso = mensajeError(err, 'No se pudo leer el CRM.');
   }
+  const nuevaId = Number(req.query.nueva);
   const columnas = etapas.map((etapa) => {
     const tarjetas = oportunidades.filter((item) => item.etapaId === etapa.odooId);
+    if (Number.isInteger(nuevaId) && nuevaId > 0) {
+      tarjetas.sort((a, b) => Number(b.odooId === nuevaId) - Number(a.odooId === nuevaId));
+    }
     const ingreso = tarjetas.reduce((suma, tarjeta) => suma + (Number(tarjeta.ingreso) || 0), 0);
     return {
       ...etapa,
@@ -83,17 +94,63 @@ router.get('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => 
     columnas,
     total: oportunidades.length,
     aviso,
+    nuevaId: Number.isInteger(nuevaId) && nuevaId > 0 ? nuevaId : null,
   });
+}));
+
+router.get('/ventas/crm/empresas', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  try {
+    res.json(await buscarEmpresas(req.query.q));
+  } catch (err) {
+    res.status(err.status || 502).json([]);
+  }
+}));
+
+router.get('/ventas/crm/empresas/datos', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  try {
+    res.json(await datosEmpresaNueva({ nombre: req.query.nombre, duns: req.query.duns }));
+  } catch (err) {
+    res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudieron leer los datos de la empresa.') });
+  }
+}));
+
+router.get('/ventas/crm/empresas/provincias', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  try {
+    res.json(await provinciasDe(req.query.pais));
+  } catch (err) {
+    res.status(err.status || 502).json([]);
+  }
+}));
+
+router.post('/ventas/crm/empresas', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  try {
+    const empresa = await guardarEmpresa(req.body || {});
+    res.json({ ok: true, empresa });
+  } catch (err) {
+    res.status(err.status || 502).json({ ok: false, error: mensajeError(err, 'No se pudo guardar la empresa.') });
+  }
+}));
+
+router.post('/ventas/crm/columnas/:id', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  const id = idOpp(req.params.id);
+  if (!id) return res.status(404).json({ ok: false, error: 'Esa etapa no existe.' });
+  try {
+    const etapa = await renombrarEtapa(id, req.body && req.body.nombre);
+    return res.json({ ok: true, etapa });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: mensajeError(err, 'No se pudo cambiar el nombre.') });
+  }
 }));
 
 router.post('/ventas/crm', requireSeccion('crm'), asyncRoute(async (req, res) => {
   try {
-    await crearOportunidad(req.body);
+    const id = await crearOportunidad(req.body);
     avisar(req, 'ok', 'Se creó la oportunidad.');
+    return res.redirect(`/ventas/crm?nueva=${id}`);
   } catch (err) {
     avisar(req, 'error', mensajeError(err, 'No se pudo crear la oportunidad.'));
+    return res.redirect('/ventas/crm');
   }
-  return res.redirect('/ventas/crm');
 }));
 
 router.post('/ventas/crm/:id/etapa', requireSeccion('crm'), asyncRoute(async (req, res) => {
@@ -141,7 +198,34 @@ router.get('/ventas/crm/:id', requireSeccion('crm'), asyncRoute(async (req, res)
     oportunidad: ficha.oportunidad,
     etapas: ficha.etapas,
     vendedores: ficha.vendedores,
+    cotizacionId: ficha.cotizacionId,
   });
+}));
+
+router.post('/ventas/crm/:id/cotizacion', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  const id = idOpp(req.params.id);
+  if (!id) return res.redirect('/ventas/crm');
+  try {
+    const cotizacionId = await pasarACotizacion(id);
+    avisar(req, 'ok', 'La oportunidad pasó a cotización.');
+    return res.redirect(`/ventas/${cotizacionId}`);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo pasar la oportunidad a cotización.'));
+    return res.redirect(`/ventas/crm/${id}`);
+  }
+}));
+
+router.post('/ventas/crm/:id/borrar', requireSeccion('crm'), asyncRoute(async (req, res) => {
+  const id = idOpp(req.params.id);
+  if (!id) return res.redirect('/ventas/crm');
+  try {
+    await borrarOportunidad(id);
+    avisar(req, 'ok', 'Se borró la oportunidad.');
+    return res.redirect('/ventas/crm');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo borrar la oportunidad.'));
+    return res.redirect(`/ventas/crm/${id}`);
+  }
 }));
 
 router.post('/ventas/crm/:id', requireSeccion('crm'), asyncRoute(async (req, res) => {

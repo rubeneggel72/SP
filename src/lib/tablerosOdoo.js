@@ -1,5 +1,6 @@
 const { sesion, ejecutar, texto, fallo } = require('./odoo');
 const TableroOdoo = require('../models/TableroOdoo');
+const { esTableroLeads, armarTableroLeads, detalleLeads, ID_LEADS_ODOO } = require('./tableroLeads');
 
 const IDIOMA = { lang: 'es_419' };
 const PERIODOS = [
@@ -63,10 +64,74 @@ function dominioFecha(definicion, filtro, periodo) {
   const enlace = definicion.fieldMatching[filtro.id];
   if (!enlace || !enlace.chain) return [];
   const { inicio, fin } = rangoPeriodo(periodo, Number(enlace.offset) || 0);
-  return [
-    [enlace.chain, '>=', diaClave(inicio, false)],
-    [enlace.chain, '<=', diaClave(fin, true)],
+  const cierre = enlace.chain === 'date_deadline';
+  const desde = cierre ? diaClave(inicio, false).slice(0, 10) : diaClave(inicio, false);
+  const hasta = cierre ? diaClave(fin, true).slice(0, 10) : diaClave(fin, true);
+  const rango = [
+    [enlace.chain, '>=', desde],
+    [enlace.chain, '<=', hasta],
   ];
+  if (cierre) return ['|', [enlace.chain, '=', false], '&', rango[0], rango[1]];
+  return rango;
+}
+
+function usaFechaCierre(definicion) {
+  const params = (definicion && definicion.searchParams) || {};
+  const meta = (definicion && definicion.metaData) || {};
+  const grupos = (params.groupBy && params.groupBy.length ? params.groupBy : meta.groupBy) || [];
+  const dominio = dominioDe(params.domain);
+  const enDominio = dominio.some((item) => Array.isArray(item) && item[0] === 'date_deadline');
+  const enGrupo = grupos.some((grupo) => String(grupo).split(':')[0] === 'date_deadline');
+  return enDominio || enGrupo;
+}
+
+function sinFechaCierre(dominio) {
+  if (!Array.isArray(dominio) || !dominio.length) return [];
+  if (!dominio.some(esOperador)) {
+    return dominio.filter((item) => !(Array.isArray(item) && item[0] === 'date_deadline'));
+  }
+  if (dominio.every((item) => item === '&' || (Array.isArray(item) && item.length >= 3))) {
+    return dominio.filter((item) => Array.isArray(item) && item[0] !== 'date_deadline');
+  }
+  return dominio;
+}
+
+function pivotePorId(json, id) {
+  const pivots = (json && json.pivots) || {};
+  const clave = String(id);
+  if (pivots[clave]) return pivots[clave];
+  return Object.values(pivots).find((pivote) => String((pivote && (pivote.formulaId || pivote.id)) || '') === clave) || null;
+}
+
+function dominioRelacion(definicion, ctx) {
+  if (!definicion || !definicion.fieldMatching || !ctx || !ctx.relaciones) return [];
+  const partes = [];
+  Object.entries(ctx.relaciones).forEach(([id, valor]) => {
+    const enlace = definicion.fieldMatching[id];
+    if (!enlace || !enlace.chain || !valor) return;
+    if (enlace.type === 'many2many') partes.push([[enlace.chain, 'in', [valor]]]);
+    else partes.push([[enlace.chain, '=', valor]]);
+  });
+  return unirDominios(partes);
+}
+
+function dominioTablero(definicion, ctx) {
+  return unirDominios([
+    dominioFecha(definicion, ctx.filtroFecha, ctx.periodo),
+    dominioRelacion(definicion, ctx),
+  ]);
+}
+
+function numeroFlexible(valor) {
+  if (typeof valor === 'number') return valor;
+  const texto = String(valor == null ? '' : valor).trim();
+  if (!texto) return NaN;
+  const limpio = texto.replace(/\s/g, '');
+  const normal = limpio.includes(',') && !/\.\d/.test(limpio)
+    ? limpio.replace(/\./g, '').replace(',', '.')
+    : limpio.replace(/,/g, '');
+  const hallado = normal.match(/-?\d+(?:\.\d+)?/);
+  return hallado ? Number(hallado[0]) : NaN;
 }
 
 function esOperador(item) {
@@ -170,9 +235,20 @@ function etiquetasEje(lista) {
     });
   }
   return lista.map((item) => {
-    const texto = String(item);
-    return texto.length > 18 ? `${texto.slice(0, 17)}…` : texto;
+    const texto = String(item).replace(/^Oportunidad de\s+/i, '').trim();
+    return texto.length > 16 ? `${texto.slice(0, 15)}…` : texto;
   });
+}
+
+function indicesEtiqueta(n, maximo) {
+  if (n <= maximo) return Array.from({ length: n }, (_, i) => i);
+  const indices = [];
+  for (let i = 0; i < maximo; i += 1) {
+    const idx = Math.round((i * (n - 1)) / Math.max(maximo - 1, 1));
+    if (indices.length && idx - indices[indices.length - 1] < 2 && i !== maximo - 1) continue;
+    if (indices[indices.length - 1] !== idx) indices.push(idx);
+  }
+  return indices;
 }
 
 function xml(valor) {
@@ -231,6 +307,27 @@ const TEXTOS = {
   'Lead Time': 'Plazo de entrega',
   'Lines with negative stock': 'Líneas con existencias negativas',
   Map: 'Mapa',
+  '# Leads': 'Iniciativas',
+  ' days': ' días',
+  days: 'días',
+  Country: 'País',
+  Tag: 'Etiqueta',
+  Tags: 'Etiquetas',
+  'Lost Reason': 'Motivo de pérdida',
+  Medium: 'Medio',
+  Campaign: 'Campaña',
+  Source: 'Origen',
+  'Sales Team': 'Equipo de ventas',
+  Salesperson: 'Vendedor',
+  'Top Countries': 'Países principales',
+  'Top Tags': 'Etiquetas principales',
+  'Top Lost Reasons': 'Motivos de pérdida principales',
+  'Top Mediums': 'Medios principales',
+  'Top Campaigns': 'Campañas principales',
+  'Top Sources': 'Orígenes principales',
+  'Top Sales Teams': 'Equipos de ventas principales',
+  'Top Salespeople': 'Vendedores principales',
+  'Leads by Month': 'Iniciativas por mes',
   'Manufacturing Orders': 'Órdenes de fabricación',
   'Net profit margin': 'Margen de ganancia neta',
   'Non-billable Hours': 'Horas no facturables',
@@ -250,6 +347,10 @@ const TEXTOS = {
   'Quick ratio': 'Razón rápida',
   Receivables: 'Por cobrar',
   Revenue: 'Ingreso',
+  prorated_revenue: 'Ingreso',
+  expected_revenue: 'Ingreso',
+  create_date: 'Fecha',
+  date_deadline: 'Cierre',
   'Revenues by source': 'Ingresos por origen',
   'Share reserved stock Qty': 'Parte de existencias reservadas (cant.)',
   'Share reserved stock Value': 'Parte de existencias reservadas (valor)',
@@ -269,6 +370,11 @@ const TEXTOS = {
   'Top Customers': 'Mejores clientes',
   'Top Departments': 'Mejores departamentos',
   'Top Locations': 'Mejores ubicaciones',
+  'Expected Closing': 'Cierre esperado',
+  Pipeline: 'Embudo',
+  Stage: 'Etapa',
+  'Success (%)': 'Éxito (%)',
+  'Top Cities': 'Ciudades principales',
   'Top Opportunities': 'Mejores oportunidades',
   'Top Products': 'Mejores productos',
   'Total Revenue': 'Ingreso total',
@@ -397,7 +503,7 @@ function leerCelda(fuente, i) {
   return { v: `${fuente.slice(col, num)}${fuente.slice(num, j)}`.replace(/\$/g, '').toUpperCase(), i: j };
 }
 
-function crearContexto(uid, json, periodo) {
+function crearContexto(uid, json, periodo, relaciones) {
   const celdas = new Map();
   (json.sheets || []).forEach((hoja) => {
     Object.entries(hoja.cells || {}).forEach(([ref, valor]) => {
@@ -409,6 +515,7 @@ function crearContexto(uid, json, periodo) {
     json,
     celdas,
     periodo,
+    relaciones: relaciones || {},
     filtroFecha: (json.globalFilters || []).find((filtro) => filtro.type === 'date') || null,
     cache: new Map(),
     grupos: new Map(),
@@ -531,17 +638,70 @@ async function argumentos(p, ctx, hoja) {
 
 async function funcion(nombre, p, ctx, hoja) {
   const args = await argumentos(p, ctx, hoja);
-  if (nombre === '_t') return traducir(args[0] == null ? '' : String(args[0]));
+  if (nombre === '_t') {
+    const crudo = args[0] == null ? '' : String(args[0]);
+    return TEXTOS[crudo] || traducir(crudo);
+  }
   if (nombre === 'IFERROR') return args[0] == null || args[0] === '' ? (args.length > 1 ? args[1] : 0) : args[0];
   if (nombre === 'FORMAT.LARGE.NUMBER') return args[0];
   if (nombre === 'PIVOT.VALUE') return valorPivote(ctx, args);
+  if (nombre === 'ROUND') {
+    const n = Number(args[0]);
+    const dec = Number(args[1]) || 0;
+    if (!Number.isFinite(n)) return null;
+    const factor = 10 ** dec;
+    return Math.round(n * factor) / factor;
+  }
+  if (nombre === 'CONCATENATE' || nombre === 'CONCAT') {
+    return args.map((item) => (item == null || item === false ? '' : String(item))).join('');
+  }
+  if (nombre === 'ODOO.LIST') return valorLista(ctx, args, false);
+  if (nombre === 'ODOO.LIST.HEADER') return valorLista(ctx, args, true);
   return args.length === 1 ? args[0] : null;
+}
+
+async function filasLista(ctx, id) {
+  const clave = `lista:${id}`;
+  if (ctx.grupos.has(clave)) return ctx.grupos.get(clave);
+  const lista = ctx.json.lists && ctx.json.lists[String(id)];
+  if (!lista || !lista.model) {
+    const vacio = Promise.resolve([]);
+    ctx.grupos.set(clave, vacio);
+    return vacio;
+  }
+  const dominio = unirDominios([
+    dominioDe(lista.domain),
+    dominioTablero(lista, ctx),
+  ]);
+  const orden = (lista.orderBy || []).map((item) => `${item.name} ${item.asc ? 'asc' : 'desc'}`).join(', ');
+  const promesa = ejecutar(ctx.uid, lista.model, 'search_read', [dominio], {
+    fields: lista.columns || [],
+    limit: 80,
+    order: orden || 'id desc',
+    context: IDIOMA,
+  }).then((filas) => (Array.isArray(filas) ? filas : [])).catch(() => []);
+  ctx.grupos.set(clave, promesa);
+  return promesa;
+}
+
+async function valorLista(ctx, args, encabezado) {
+  if (encabezado) {
+    if (args[2] != null && args[2] !== '') return args[2];
+    return traducir(String(args[1] || ''));
+  }
+  const filas = await filasLista(ctx, args[0]);
+  const fila = filas[Number(args[1]) - 1];
+  if (!fila) return '';
+  const valor = fila[args[2]];
+  if (Array.isArray(valor)) return texto(valor);
+  if (valor == null || valor === false) return '';
+  return valor;
 }
 
 async function valorPivote(ctx, args) {
   const id = String(args[0]);
   const medida = String(args[1] || '__count');
-  const pivote = ctx.json.pivots && ctx.json.pivots[id];
+  const pivote = pivotePorId(ctx.json, id);
   if (!pivote || !pivote.model) return null;
   const pares = [];
   for (let i = 2; i + 1 < args.length; i += 2) {
@@ -551,7 +711,7 @@ async function valorPivote(ctx, args) {
   }
   const dominio = unirDominios([
     dominioDe(pivote.domain),
-    dominioFecha(pivote, ctx.filtroFecha, ctx.periodo),
+    dominioTablero(pivote, ctx),
     pares,
   ]);
   const clave = JSON.stringify([pivote.model, medida, dominio]);
@@ -576,18 +736,37 @@ async function consultar(uid, modelo, dominio, medidas, grupos) {
   }
 }
 
-async function serie(ctx, definicion, opciones) {
+async function agruparGrafico(ctx, definicion, medidas, gruposMax) {
   const params = definicion.searchParams || {};
   const meta = definicion.metaData || {};
   const modelo = meta.resModel;
-  const grupos = (params.groupBy && params.groupBy.length ? params.groupBy : meta.groupBy) || [];
-  const medida = meta.measure || '__count';
-  if (!modelo) return { modelo: '', dominio: [], etiquetas: [], puntos: [], series: [] };
-  const dominio = unirDominios([
+  let grupos = (params.groupBy && params.groupBy.length ? params.groupBy : meta.groupBy) || [];
+  if (!modelo) return { modelo: '', dominio: [], grupos, filas: [] };
+  let dominio = unirDominios([
     dominioDe(params.domain),
-    dominioFecha(definicion, ctx.filtroFecha, ctx.periodo),
+    dominioTablero(definicion, ctx),
   ]);
-  const filas = await consultar(ctx.uid, modelo, dominio, [medida], grupos.slice(0, 2));
+  let filas = await consultar(ctx.uid, modelo, dominio, medidas, grupos.slice(0, gruposMax));
+  if (!filas.length && usaFechaCierre(definicion)) {
+    grupos = grupos.map((grupo) => String(grupo).replace(/^date_deadline/, 'create_date'));
+    dominio = unirDominios([
+      sinFechaCierre(dominioDe(params.domain)),
+      dominioTablero(definicion, ctx),
+    ]);
+    filas = await consultar(ctx.uid, modelo, dominio, medidas, grupos.slice(0, gruposMax));
+  }
+  return { modelo, dominio, grupos, filas };
+}
+
+async function serie(ctx, definicion, opciones) {
+  const meta = definicion.metaData || {};
+  const medida = meta.measure || '__count';
+  const agrupado = await agruparGrafico(ctx, definicion, [medida], 2);
+  const modelo = agrupado.modelo;
+  const grupos = agrupado.grupos;
+  const dominio = agrupado.dominio;
+  const filas = agrupado.filas;
+  if (!modelo) return { modelo: '', dominio: [], etiquetas: [], puntos: [], series: [] };
   if (grupos.length >= 2) {
     const eje = new Map();
     filas.forEach((fila) => {
@@ -657,30 +836,41 @@ function grafico(tipo, titulo, datos, humanizar) {
   return pieza;
 }
 
-function lineasOBarras(modo, titulo, etiquetas, series, humanizar, conPuntos) {
+function lineasOBarras(modo, titulo, etiquetas, series, humanizar, conPuntos, opciones) {
+  const cortas = etiquetasEje(etiquetas);
+  const n = etiquetas.length;
+  const rotar = n > 3 && cortas.some((item) => String(item).length > 8);
+  const ejeDerecho = !!(opciones && opciones.ejeDerecho);
+  const sinEje = !!(opciones && opciones.sinEje);
   const ancho = 640;
-  const alto = 220;
+  const alto = rotar ? 268 : 220;
   const izq = 48;
-  const der = 12;
+  const der = ejeDerecho ? 44 : 12;
   const arriba = 16;
-  const abajo = 36;
+  const abajo = rotar ? 78 : 36;
   const valores = series.flatMap((serieItem) => serieItem.valores);
   const max = Math.max(...valores, 0);
   const tope = max <= 0 ? 1 : max * 1.1;
-  const n = etiquetas.length;
   const paso = (ancho - izq - der) / Math.max(n, 1);
   const yDe = (valor) => arriba + (alto - arriba - abajo) * (1 - (Number(valor) || 0) / tope);
   const base = alto - abajo;
   const colores = ['#3B6DA8', '#00A04A', '#E39A2D', '#DC6965', '#7A6BB5', '#2A9D8F'];
   let marcas = '';
-  const cortas = etiquetasEje(etiquetas);
-  const partes = Math.min(n, 6);
-  for (let i = 0; i < partes; i += 1) {
-    const idx = Math.round((i * (n - 1)) / Math.max(partes - 1, 1));
-    const x = izq + paso * idx + paso / 2;
-    marcas += `<text x="${x}" y="${alto - 14}" text-anchor="middle" font-size="11">${xml(cortas[idx])}</text>`;
+  if (!sinEje) {
+    const indices = rotar ? Array.from({ length: n }, (_, i) => i) : indicesEtiqueta(n, 6);
+    indices.forEach((idx) => {
+      const x = izq + paso * idx + paso / 2;
+      if (rotar) {
+        marcas += `<text x="${x}" y="${alto - 10}" text-anchor="end" font-size="10" transform="rotate(-40 ${x} ${alto - 10})">${xml(cortas[idx])}</text>`;
+      } else {
+        marcas += `<text x="${x}" y="${alto - 14}" text-anchor="middle" font-size="11">${xml(cortas[idx])}</text>`;
+      }
+    });
+    marcas += `<text x="${izq - 6}" y="${arriba + 8}" text-anchor="end" font-size="11">${xml(mostrar(tope, true))}</text>`;
+    if (ejeDerecho && opciones.topeDerecho != null) {
+      marcas += `<text x="${ancho - 6}" y="${arriba + 8}" text-anchor="end" font-size="11">${xml(mostrar(opciones.topeDerecho, true))}</text>`;
+    }
   }
-  marcas += `<text x="${izq - 6}" y="${arriba + 8}" text-anchor="end" font-size="11">${xml(mostrar(tope, true))}</text>`;
   let dibujo = '';
   if (modo === 'linea') {
     series.forEach((serieItem, s) => {
@@ -741,13 +931,15 @@ function torta(titulo, etiquetas, valores, puntos) {
 }
 
 async function filasRango(textoRango, ctx) {
-  const m = String(textoRango || '').match(/^(?:'([^']+)'|([^!]+))!(\$?[A-Z]+)\$?(\d+)(?::(\$?[A-Z]+))?/i);
+  const m = String(textoRango || '').match(/^(?:(?:'([^']+)'|([^'!]+))!)?(\$?[A-Z]+)\$?(\d+)/i);
   if (!m) return [];
-  const hoja = m[1] || m[2];
+  const hoja = m[1] || m[2] || 'Dashboard';
   const col = m[3].replace(/\$/g, '').toUpperCase();
   const desde = Number(m[4]);
   const filas = [];
   for (let fila = desde; fila < desde + 36; fila += 1) {
+    const cruda = String(ctx.celdas.get(`${hoja}!${col}${fila}`) || '');
+    if (/ODOO\.LIST\.HEADER/i.test(cruda)) continue;
     const antes = ctx.pistas.length;
     ctx.rastreando = true;
     const valor = await celda(hoja, `${col}${fila}`, ctx);
@@ -780,9 +972,14 @@ async function figuraCombo(figura, ctx) {
   const nombres = etiquetas.map((item) => item.valor);
   const barras = series.filter((serieItem) => serieItem.tipo !== 'linea');
   const lineas = series.filter((serieItem) => serieItem.tipo === 'linea');
-  const base = lineasOBarras('barra', titulo, nombres, barras.length ? barras : series, datos.humanize, true);
-  if (lineas.length && barras.length) {
-    const extra = lineasOBarras('linea', '', nombres, lineas, datos.humanize, false);
+  const hayLinea = lineas.length && barras.length;
+  const topeLinea = hayLinea ? Math.max(...lineas.flatMap((serieItem) => serieItem.valores), 0) : null;
+  const base = lineasOBarras('barra', titulo, nombres, barras.length ? barras : series, datos.humanize, true, hayLinea ? {
+    ejeDerecho: true,
+    topeDerecho: topeLinea,
+  } : null);
+  if (hayLinea) {
+    const extra = lineasOBarras('linea', '', nombres, lineas, datos.humanize, false, { sinEje: true, ejeDerecho: true });
     base.svg = base.svg.replace('</svg>', `${extra.svg.replace(/<\/?svg[^>]*>/g, '')}</svg>`);
   }
   const modelo = (pistasPorFila.flat().find((pista) => pista.modelo) || {}).modelo;
@@ -807,11 +1004,15 @@ async function figuraDe(figura, ctx) {
   if (tipo === 'scorecard') {
     ctx.pistas = [];
     ctx.rastreando = true;
-    const actual = Number(await resolverReferencia(datos.keyValue, ctx));
+    const crudo = await resolverReferencia(datos.keyValue, ctx);
+    const actual = numeroFlexible(crudo);
     const pistas = ctx.pistas.slice();
     ctx.rastreando = false;
     ctx.pistas = [];
-    const anterior = Number(await resolverReferencia(datos.baseline, ctx));
+    const baseCruda = await resolverReferencia(datos.baseline, ctx);
+    const anterior = numeroFlexible(baseCruda);
+    const esTasa = /tasa de cierre|close rate/i.test(titulo);
+    const porcentaje = (valor) => `${(valor * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%`;
     let detalle = '';
     let tono = '';
     if (datos.baselineMode === 'percentage' && Number.isFinite(actual) && Number.isFinite(anterior) && anterior !== 0) {
@@ -820,13 +1021,16 @@ async function figuraDe(figura, ctx) {
       tono = cambio >= 0 ? 'sube' : 'baja';
       if (datos.baselineDescr && datos.baselineDescr.text) detalle += ` ${frase(datos.baselineDescr.text)}`;
     } else if (Number.isFinite(anterior)) {
-      detalle = mostrar(anterior, true);
+      detalle = esTasa && Math.abs(anterior) <= 1 ? porcentaje(anterior) : (typeof baseCruda === 'string' && !Number.isFinite(Number(baseCruda)) ? baseCruda : mostrar(anterior, true));
       if (datos.baselineDescr && datos.baselineDescr.text) detalle += ` ${frase(datos.baselineDescr.text)}`;
     }
+    let valor = mostrar(actual, datos.humanize);
+    if (esTasa && Number.isFinite(actual) && Math.abs(actual) <= 1) valor = porcentaje(actual);
+    else if (typeof crudo === 'string' && crudo && !Number.isFinite(Number(String(crudo).replace(',', '.')))) valor = crudo;
     return {
       clase: 'kpi',
       titulo,
-      valor: mostrar(actual, datos.humanize),
+      valor,
       detalle,
       tono,
       fondo: colorFondo(datos.background),
@@ -851,6 +1055,18 @@ async function figuraDe(figura, ctx) {
     const defs = datos.chartDefinitions || {};
     const enlaces = datos.fieldMatching || {};
     for (const item of datos.items || []) {
+      if (item.type === 'carouselDataView') {
+        const base = Object.values(defs).find((definicion) => definicion && definicion.metaData && definicion.metaData.resModel) || Object.values(defs)[0];
+        if (!base) continue;
+        const data = Object.assign({}, base);
+        const chartId = Object.keys(defs).find((id) => defs[id] === base) || Object.keys(defs)[0];
+        if (!data.fieldMatching && chartId && enlaces[chartId]) data.fieldMatching = enlaces[chartId];
+        const tabla = data.metaData && data.metaData.resModel
+          ? await tablaDeGrafico(ctx, data, traducir(item.title || 'Top 10'), 10)
+          : await tablaDeLista(ctx, listaDeDefinicion(base, ctx), traducir(item.title || 'Top 10'), 10);
+        if (tabla) items.push(tabla);
+        continue;
+      }
       if (item.type !== 'chart' || !defs[item.chartId]) continue;
       const data = Object.assign({}, defs[item.chartId]);
       if (!data.fieldMatching && enlaces[item.chartId]) data.fieldMatching = enlaces[item.chartId];
@@ -923,6 +1139,202 @@ function barrasHorizontales(titulo, puntos, ordenar) {
   return { clase: 'grafico', titulo, svg: `<svg viewBox="0 0 560 ${alto}" role="img">${dibujo}</svg>`, vacio: false, puntos: filas };
 }
 
+function tituloFila(json, fila) {
+  const hoja = (json.sheets || []).find((item) => item.name === 'Dashboard') || (json.sheets || [])[0];
+  if (!hoja || fila == null) return '';
+  let titulo = '';
+  Object.entries(hoja.cells || {}).forEach(([ref, valor]) => {
+    if (titulo) return;
+    if (Number(String(ref).replace(/[A-Z]/gi, '')) !== Number(fila)) return;
+    const textoCelda = String(contenidoCelda(valor) || '');
+    const enlace = textoCelda.match(/^\[([^\]]+)\]/);
+    if (enlace) titulo = traducir(enlace[1]);
+  });
+  return titulo;
+}
+
+function tituloCelda(json, hoja, ref) {
+  const sheet = (json.sheets || []).find((item) => item.name === hoja);
+  if (!sheet) return '';
+  const contenido = contenidoCelda((sheet.cells || {})[ref]);
+  const textoCelda = String(contenido || '');
+  const enlace = textoCelda.match(/^\[([^\]]+)\]/);
+  return traducir(enlace ? enlace[1] : textoCelda);
+}
+
+function medidaNombre(medida) {
+  return traducir((medida && (medida.userDefinedName || medida.fieldName || medida.id)) || '');
+}
+
+function listaDeDefinicion(definicion, ctx) {
+  const rango = String((definicion && definicion.labelRange) || '');
+  const hallado = rango.match(/([A-Z]+)(\d+)/i);
+  if (!hallado) return null;
+  const hoja = (rango.match(/^(?:'([^']+)'|([^'!]+))!/) || [])[1] || (rango.match(/^(?:'([^']+)'|([^'!]+))!/) || [])[2] || 'Dashboard';
+  const cruda = String(ctx.celdas.get(`${hoja}!${hallado[1].toUpperCase()}${hallado[2]}`) || '');
+  const lista = cruda.match(/ODOO\.LIST(?:\.HEADER)?\(\s*(\d+)/i);
+  return lista ? lista[1] : null;
+}
+
+async function tablaDeLista(ctx, id, titulo, limite) {
+  if (!id) return null;
+  const lista = ctx.json.lists && ctx.json.lists[String(id)];
+  if (!lista || !lista.model) return null;
+  const filas = (await filasLista(ctx, id)).slice(0, limite || 10);
+  const columnas = ['name', 'stage_id', 'user_id', 'country_id', 'prorated_revenue', 'probability'];
+  const nombres = {
+    name: 'Oportunidad',
+    stage_id: 'Etapa',
+    user_id: 'Vendedor',
+    country_id: 'País',
+    prorated_revenue: 'Ingreso',
+    probability: 'Éxito (%)',
+  };
+  const dominio = unirDominios([
+    dominioDe(lista.domain),
+    dominioTablero(lista, ctx),
+  ]);
+  return {
+    clase: 'tabla',
+    titulo: titulo || 'Top 10',
+    columnas: columnas.map((campo) => nombres[campo]),
+    filas: filas.map((fila) => columnas.map((campo) => {
+      const valor = fila[campo];
+      if (campo === 'prorated_revenue' || campo === 'probability') return mostrar(valor, campo === 'prorated_revenue');
+      if (Array.isArray(valor)) return texto(valor) || 'Sin dato';
+      if (valor == null || valor === false || valor === '') return 'Sin dato';
+      return String(valor);
+    })),
+    vacio: !filas.length,
+    consulta: armarConsulta(titulo, lista.model, dominio, null),
+  };
+}
+
+async function tablaPivote(ctx, id, limite, titulo) {
+  const pivote = pivotePorId(ctx.json, id);
+  if (!pivote || !pivote.model) return null;
+  const fila = (pivote.rows && pivote.rows[0] && pivote.rows[0].fieldName) || '';
+  const medidas = (pivote.measures || []).map((medida) => medida.fieldName || medida.id || '__count');
+  if (!fila || !medidas.length) return null;
+  const dominio = unirDominios([
+    dominioDe(pivote.domain),
+    dominioTablero(pivote, ctx),
+  ]);
+  const grupos = await consultar(ctx.uid, pivote.model, dominio, medidas, [fila]);
+  const orden = pivote.sortedColumn && (pivote.sortedColumn.measure || pivote.sortedColumn.field);
+  let puntos = grupos.map((item) => ({
+    etiqueta: etiquetaGrupo(item, fila),
+    valores: medidas.map((medida) => numeroDe(item, medida) || 0),
+    dominio: Array.isArray(item.__domain) ? item.__domain : null,
+  }));
+  if (orden) {
+    const indice = Math.max(0, medidas.indexOf(orden));
+    puntos.sort((a, b) => b.valores[indice] - a.valores[indice]);
+  } else {
+    puntos.sort((a, b) => b.valores[0] - a.valores[0]);
+  }
+  puntos = puntos.slice(0, limite || 10);
+  return {
+    clase: 'tabla',
+    titulo: titulo || traducir(pivote.name || ''),
+    columnas: [traducir(pivote.name || fila)].concat((pivote.measures || []).map(medidaNombre)),
+    filas: puntos.map((punto) => [punto.etiqueta === '—' ? 'Sin dato' : punto.etiqueta].concat(punto.valores.map((valor) => mostrar(valor, true)))),
+    vacio: !puntos.length,
+    consulta: armarConsulta(titulo || pivote.name, pivote.model, dominio, puntos.map((punto) => ({
+      etiqueta: punto.etiqueta,
+      dominio: punto.dominio,
+    }))),
+  };
+}
+
+async function tablaDeGrafico(ctx, definicion, titulo, limite) {
+  const params = definicion.searchParams || {};
+  const meta = definicion.metaData || {};
+  const modelo = meta.resModel;
+  const grupos = (params.groupBy && params.groupBy.length ? params.groupBy : meta.groupBy) || [];
+  const medida = meta.measure || '__count';
+  if (!modelo || !grupos[0]) return null;
+  const medidas = medida === '__count' ? ['__count'] : ['__count', medida];
+  const agrupado = await agruparGrafico(ctx, definicion, medidas, 1);
+  const dominio = agrupado.dominio;
+  const filasGrupo = agrupado.filas;
+  const grupo = agrupado.grupos[0] || grupos[0];
+  let puntos = filasGrupo.map((item) => ({
+    etiqueta: etiquetaGrupo(item, grupo),
+    valores: medidas.map((nombre) => numeroDe(item, nombre) || 0),
+    dominio: Array.isArray(item.__domain) ? item.__domain : null,
+  }));
+  const indice = medidas.length - 1;
+  puntos = puntos.sort((a, b) => b.valores[indice] - a.valores[indice]).slice(0, limite || 10);
+  return {
+    clase: 'tabla',
+    titulo: titulo || 'Top 10',
+    columnas: [traducir(String(grupo).split(':')[0] === 'country_id' ? 'Country' : String(grupo).split(':')[0])].concat(medidas.map((nombre) => (nombre === '__count' ? 'Iniciativas' : traducir(nombre)))),
+    filas: puntos.map((punto) => [punto.etiqueta === '—' ? 'Sin dato' : punto.etiqueta].concat(punto.valores.map((valor) => mostrar(valor, true)))),
+    vacio: !puntos.length,
+    consulta: armarConsulta(titulo, modelo, dominio, puntos.map((punto) => ({
+      etiqueta: punto.etiqueta,
+      dominio: punto.dominio,
+    }))),
+  };
+}
+
+function pivotesDel(json) {
+  const lista = [];
+  (json.sheets || []).forEach((hoja) => {
+    if (hoja.name !== 'Dashboard' && (json.sheets || []).some((item) => item.name === 'Dashboard')) return;
+    Object.entries(hoja.cells || {}).forEach(([ref, valor]) => {
+      const contenido = String(contenidoCelda(valor) || '');
+      const hallado = contenido.match(/^=PIVOT\(\s*(\d+)\s*,\s*(\d+)/i);
+      if (!hallado) return;
+      const fila = Number(String(ref).replace(/[A-Z]/gi, '')) || 0;
+      const col = String(ref).replace(/[0-9]/g, '');
+      const arriba = `${col}${fila - 1}`;
+      lista.push({
+        id: Number(hallado[1]),
+        limite: Number(hallado[2]) || 10,
+        titulo: tituloCelda(json, hoja.name, arriba),
+        y: fila * 1000,
+        ancho: col === 'A' || col === 'E' ? 478 : 800,
+      });
+    });
+  });
+  return lista;
+}
+
+async function opcionesFiltro(uid, filtro) {
+  if (!filtro || filtro.type !== 'relation' || !filtro.modelName) return [];
+  try {
+    const filas = await ejecutar(uid, filtro.modelName, 'search_read', [[]], {
+      fields: ['name'],
+      limit: 300,
+      order: 'name asc',
+      context: IDIOMA,
+    });
+    return (filas || []).map((fila) => ({
+      id: fila.id,
+      nombre: texto(fila.name) || String(fila.id),
+    }));
+  } catch (err) {
+    return [];
+  }
+}
+
+function relacionesDe(valor) {
+  const salida = {};
+  if (!valor || typeof valor !== 'object') return salida;
+  Object.entries(valor).forEach(([clave, dato]) => {
+    const id = Number(dato);
+    if (clave && Number.isInteger(id) && id > 0) salida[clave] = id;
+  });
+  return salida;
+}
+
+function claveCache(id, periodo, relaciones) {
+  const partes = Object.keys(relaciones || {}).sort().map((clave) => `${clave}:${relaciones[clave]}`);
+  return `${Number(id)}|${periodo}|${partes.join(',')}`;
+}
+
 function enFilas(piezas) {
   const filas = [];
   piezas.forEach((pieza) => {
@@ -936,6 +1348,10 @@ function enFilas(piezas) {
       ultima.items.push(pieza);
     } else if ((pieza.clase === 'grafico' || pieza.clase === 'medidor') && (pieza.ancho || 800) < 760) {
       filas.push({ tipo: 'graficos', y: pieza.y, items: [pieza] });
+    } else if (pieza.clase === 'tabla' && ultima && ultima.tipo === 'tablas' && cerca && (pieza.ancho || 800) < 760) {
+      ultima.items.push(pieza);
+    } else if (pieza.clase === 'tabla' && (pieza.ancho || 800) < 760) {
+      filas.push({ tipo: 'tablas', y: pieza.y, items: [pieza] });
     } else {
       filas.push({ tipo: 'uno', y: pieza.y, item: pieza });
     }
@@ -1000,20 +1416,34 @@ async function listarTableros() {
       context: IDIOMA,
     });
     await guardarDefiniciones(filas);
-    return agrupar(filas.map((fila) => ({
+    return conLeads(agrupar(filas.map((fila) => ({
       id: fila.id,
       nombre: texto(fila.name),
       grupo: texto(fila.dashboard_group_id),
-    })));
+    }))));
   } catch (err) {
     const locales = await TableroOdoo.find({}).sort({ grupo: 1, secuencia: 1, odooId: 1 }).lean();
     if (!locales.length) throw (err.status ? err : fallo('No se pudieron leer los tableros de Odoo.', 502));
-    return agrupar(locales.map((fila) => ({
+    return conLeads(agrupar(locales.map((fila) => ({
       id: fila.odooId,
       nombre: fila.nombre,
       grupo: fila.grupo,
-    })));
+    }))));
   }
+}
+
+function conLeads(grupos) {
+  return grupos.map((grupo) => ({
+    ...grupo,
+    tableros: grupo.tableros.flatMap((item) => {
+      const nombre = String(item.nombre || '').trim().toLowerCase();
+      if (Number(item.id) !== 8 || (nombre !== 'leads' && nombre !== 'iniciativas')) return [item];
+      return [
+        { id: 8, nombre: 'Leads Sputnik' },
+        { id: ID_LEADS_ODOO, nombre: 'Leads Odoo/Sputnik' },
+      ];
+    }),
+  }));
 }
 
 const cacheClic = new Map();
@@ -1125,10 +1555,12 @@ async function listarRegistros(uid, modelo, dominio, titulo, pagina) {
   };
 }
 
-async function detalleTablero(id, periodoPedido, figura, punto, pagina) {
+async function detalleTablero(id, periodoPedido, figura, punto, pagina, relacionesPedido) {
+  if (await esTableroLeads(id)) return detalleLeads(id, periodoPedido, figura, punto, pagina, relacionesPedido || {});
   const periodo = periodoValido(periodoPedido);
-  const clave = `${Number(id)}|${periodo}`;
-  if (!cacheClic.has(clave)) await abrirTablero(id, periodo);
+  const relaciones = relacionesDe(relacionesPedido);
+  const clave = claveCache(id, periodo, relaciones);
+  if (!cacheClic.has(clave)) await abrirTablero(id, periodo, relaciones);
   const specs = cacheClic.get(clave) || [];
   const spec = specs[figura];
   if (!spec) throw fallo('No hay registros para este dato.', 404);
@@ -1144,9 +1576,12 @@ async function detalleTablero(id, periodoPedido, figura, punto, pagina) {
   return listarRegistros(uid, spec.modelo, dominio, titulo, pagina);
 }
 
-async function abrirTablero(id, periodoPedido) {
+async function abrirTablero(id, periodoPedido, relacionesPedido) {
+  if (await esTableroLeads(id)) return armarTableroLeads(id, periodoPedido, relacionesPedido || {});
+  const vistaId = Number(id);
+  const odooId = vistaId === ID_LEADS_ODOO ? 8 : vistaId;
   const uid = await sesion();
-  const filas = await ejecutar(uid, 'spreadsheet.dashboard', 'read', [[id], [
+  const filas = await ejecutar(uid, 'spreadsheet.dashboard', 'read', [[odooId], [
     'name', 'dashboard_group_id', 'sequence', 'spreadsheet_data', 'is_published',
   ]], { context: IDIOMA });
   const fila = filas[0];
@@ -1168,7 +1603,8 @@ async function abrirTablero(id, periodoPedido) {
   const json = JSON.parse(fila.spreadsheet_data || '{}');
   const filtro = (json.globalFilters || []).find((item) => item.type === 'date');
   const periodo = periodoValido(periodoPedido, filtro && filtro.defaultValue);
-  const ctx = crearContexto(uid, json, periodo);
+  const relaciones = relacionesDe(relacionesPedido);
+  const ctx = crearContexto(uid, json, periodo, relaciones);
   const figuras = figurasDel(json).sort((a, b) => ordenFigura(a) - ordenFigura(b));
   const piezas = [];
   const specs = [];
@@ -1176,8 +1612,13 @@ async function abrirTablero(id, periodoPedido) {
     try {
       const pieza = await figuraDe(figura, ctx);
       if (!pieza) continue;
+      const tituloPropio = figura.data && figura.data.title && figura.data.title.text;
+      if (!tituloPropio) {
+        const cercano = tituloFila(ctx.json, figura.row);
+        if (cercano) pieza.titulo = cercano;
+      }
       const y = posicion(figura, 'y');
-      const ancho = Number(figura.w) || 800;
+      const ancho = Number(figura.width || figura.w) || 800;
       if (pieza.clase === 'carrusel') {
         if (pieza.titulo) piezas.push({ clase: 'titulo', titulo: pieza.titulo, y, ancho });
         pieza.items.forEach((item) => {
@@ -1196,14 +1637,39 @@ async function abrirTablero(id, periodoPedido) {
       /* una figura no frena el tablero */
     }
   }
-  cacheClic.set(`${fila.id}|${periodo}`, specs);
+  for (const pivote of pivotesDel(json)) {
+    try {
+      const tabla = await tablaPivote(ctx, pivote.id, pivote.limite, pivote.titulo);
+      if (!tabla) continue;
+      tabla.y = pivote.y;
+      tabla.ancho = pivote.ancho;
+      marcar(tabla, specs);
+      piezas.push(tabla);
+    } catch (err) {
+      /* una tabla no frena el tablero */
+    }
+  }
+  piezas.sort((a, b) => (a.y || 0) - (b.y || 0));
+  const filtros = [];
+  for (const item of json.globalFilters || []) {
+    if (item.type !== 'relation') continue;
+    filtros.push({
+      id: item.id,
+      nombre: traducir(item.label || ''),
+      valor: relaciones[item.id] || '',
+      opciones: await opcionesFiltro(uid, item),
+    });
+  }
+  cacheClic.set(claveCache(vistaId, periodo, relaciones), specs);
   return {
-    id: fila.id,
-    nombre: texto(fila.name),
+    id: vistaId,
+    nombre: vistaId === ID_LEADS_ODOO ? 'Leads Odoo/Sputnik' : texto(fila.name),
     grupo: texto(fila.dashboard_group_id),
     periodo,
     periodos: PERIODOS,
     tienePeriodo: !!filtro,
+    filtros,
+    relaciones,
     filas: enFilas(piezas),
   };
 }

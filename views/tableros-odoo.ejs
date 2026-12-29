@@ -6,7 +6,7 @@
       <section>
         <strong><%= grupo.nombre %></strong>
         <% grupo.tableros.forEach(function (item) { %>
-          <a class="<%= tablero && tablero.id === item.id ? 'activo' : '' %>" href="/tableros/<%= item.id %><%= tablero && tablero.periodo ? '?periodo=' + tablero.periodo : '' %>"><%= item.nombre %></a>
+          <a class="<%= tablero && tablero.id === item.id ? 'activo' : '' %>" href="/tableros/<%= item.id %>"><%= item.nombre %></a>
         <% }) %>
       </section>
     <% }) %>
@@ -19,15 +19,27 @@
           <h1><%= tablero.nombre %></h1>
           <% if (tablero.grupo) { %><p class="ayuda"><%= tablero.grupo %></p><% } %>
         </div>
-        <% if (tablero.tienePeriodo) { %>
-          <form method="get" action="/tableros/<%= tablero.id %>">
-            <label>Período
-              <select name="periodo" onchange="this.form.submit()">
-                <% tablero.periodos.forEach(function (opcion) { %>
-                  <option value="<%= opcion[0] %>" <%= tablero.periodo === opcion[0] ? 'selected' : '' %>><%= opcion[1] %></option>
-                <% }) %>
-              </select>
-            </label>
+        <% if (tablero.tienePeriodo || (tablero.filtros && tablero.filtros.length)) { %>
+          <form class="tablero-filtros" method="get" action="/tableros/<%= tablero.id %>">
+            <% if (tablero.tienePeriodo) { %>
+              <label>Período
+                <select name="periodo" onchange="this.form.submit()">
+                  <% tablero.periodos.forEach(function (opcion) { %>
+                    <option value="<%= opcion[0] %>" <%= tablero.periodo === opcion[0] ? 'selected' : '' %>><%= opcion[1] %></option>
+                  <% }) %>
+                </select>
+              </label>
+            <% } %>
+            <% (tablero.filtros || []).forEach(function (filtro) { %>
+              <label><%= filtro.nombre %>
+                <select name="r_<%= filtro.id %>" onchange="this.form.submit()">
+                  <option value="">Todos</option>
+                  <% filtro.opciones.forEach(function (opcion) { %>
+                    <option value="<%= opcion.id %>" <%= String(filtro.valor) === String(opcion.id) ? 'selected' : '' %>><%= opcion.nombre %></option>
+                  <% }) %>
+                </select>
+              </label>
+            <% }) %>
           </form>
         <% } %>
       </div>
@@ -48,8 +60,17 @@
               <%- include('partials/tablero-figura', { figura: figura }) %>
             <% }) %>
           </div>
+        <% } else if (fila.tipo === 'tablas') { %>
+          <div class="tablero-graficos">
+            <% fila.items.forEach(function (figura) { %>
+              <%- include('partials/tablero-tabla', { figura: figura }) %>
+            <% }) %>
+          </div>
         <% } else if (fila.item && fila.item.clase === 'titulo') { %>
+
           <h2 class="tablero-seccion"><%= fila.item.titulo %></h2>
+        <% } else if (fila.item && fila.item.clase === 'tabla') { %>
+          <%- include('partials/tablero-tabla', { figura: fila.item }) %>
         <% } else if (fila.item) { %>
           <%- include('partials/tablero-figura', { figura: fila.item }) %>
         <% } %>
@@ -83,6 +104,8 @@
   const textoPagina = document.getElementById('tablero-detalle-pagina');
   const tableroId = <%- JSON.stringify(tablero.id) %>;
   const periodo = <%- JSON.stringify(tablero.periodo || '') %>;
+  const relaciones = <%- JSON.stringify(tablero.relaciones || {}) %>;
+  const local = <%- tablero.local ? 'true' : 'false' %>;
   let pedido = null;
 
   function celda(valor) {
@@ -133,13 +156,16 @@
     pedido = { figura: figura, punto: punto, pagina: pagina || 1 };
     velo.hidden = false;
     titulo.textContent = 'Detalle';
-    cuenta.textContent = 'Cargando desde Odoo…';
+    cuenta.textContent = local ? 'Cargando…' : 'Cargando desde Odoo…';
     cuerpo.replaceChildren();
     paginas.hidden = true;
     const params = new URLSearchParams({
       periodo: periodo,
       figura: String(figura),
       pagina: String(pedido.pagina),
+    });
+    Object.keys(relaciones).forEach(function (clave) {
+      params.set('r_' + clave, String(relaciones[clave]));
     });
     if (punto !== '' && punto != null) params.set('punto', String(punto));
     fetch('/tableros/' + tableroId + '/detalle?' + params.toString(), { headers: { Accept: 'application/json' } })
@@ -153,7 +179,7 @@
         pintar(resultado.data);
       })
       .catch(function () {
-        cuenta.textContent = 'No se pudo leer el detalle en Odoo.';
+        cuenta.textContent = local ? 'No se pudo leer el detalle.' : 'No se pudo leer el detalle en Odoo.';
       });
   }
 

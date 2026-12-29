@@ -4,9 +4,21 @@
     <h1><%= oportunidad.nombre || 'Oportunidad' %></h1>
     <p class="ayuda"><%= oportunidad.etapa || 'Sin etapa' %><% if (oportunidad.cliente) { %> · <%= oportunidad.cliente %><% } %></p>
   </div>
-  <a class="boton" href="/ventas/crm">Volver al tablero</a>
+  <div class="acciones-top">
+    <% if (cotizacionId) { %>
+      <a class="primario" href="/ventas/<%= cotizacionId %>">Ver cotización</a>
+    <% } else { %>
+      <form method="post" action="/ventas/crm/<%= oportunidad.odooId %>/cotizacion">
+        <button class="primario" type="submit">Mandar a cotización</button>
+      </form>
+    <% } %>
+    <form method="post" action="/ventas/crm/<%= oportunidad.odooId %>/borrar" onsubmit="return confirm('¿Borrar esta oportunidad? No se puede deshacer.')">
+      <button class="boton borrar" type="submit">Borrar</button>
+    </form>
+    <a class="boton" href="/ventas/crm">Volver al tablero</a>
+  </div>
 </div>
-<form class="panel carga" method="post" action="/ventas/crm/<%= oportunidad.odooId %>">
+<form class="panel carga ficha-plana" method="post" action="/ventas/crm/<%= oportunidad.odooId %>">
   <div class="ficha">
     <label class="ancho">Oportunidad
       <input type="text" name="nombre" required maxlength="200" value="<%= oportunidad.nombre %>">

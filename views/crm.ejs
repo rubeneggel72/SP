@@ -2,7 +2,7 @@
 <div class="encabezado crm-encabezado">
   <h1>CRM</h1>
   <p class="ayuda"><%= total %> <%= total === 1 ? 'oportunidad' : 'oportunidades' %>.</p>
-  <input type="search" id="filtro-crm" placeholder="Buscar oportunidad o cliente" aria-label="Buscar en el CRM">
+  <input type="search" id="filtro-crm" placeholder="Oportunidad o cliente. + suma y ++ empieza" aria-label="Buscar en el CRM">
   <form method="post" action="/ventas/crm/actualizar">
     <button class="boton" type="submit">Actualizar</button>
   </form>
@@ -13,7 +13,10 @@
     <section class="kanban-col<%= columna.ganada ? ' ganada' : '' %>" data-etapa="<%= columna.odooId %>">
       <header>
         <div>
-          <strong><%= columna.nombre %></strong>
+          <strong class="kanban-nombre"><%= columna.nombre %></strong>
+          <button type="button" class="kanban-lapiz" aria-label="Cambiar nombre de <%= columna.nombre %>">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4zM13 7l4 4"/></svg>
+          </button>
           <span class="kanban-cuenta"><%= columna.total %></span>
           <button type="button" class="kanban-mas" aria-label="Agregar en <%= columna.nombre %>">+</button>
         </div>
@@ -24,14 +27,32 @@
           <i class="planned" style="width:<%= columna.barra.planned %>%"></i>
         </div>
       </header>
-      <form class="kanban-nueva" hidden method="post" action="/ventas/crm">
+      <form class="kanban-nueva alta-oportunidad" hidden method="post" action="/ventas/crm">
         <input type="hidden" name="etapa" value="<%= columna.odooId %>">
-        <input type="text" name="nombre" required maxlength="200" aria-label="Nombre" autocomplete="off">
-        <button class="boton" type="submit">Agregar</button>
+        <input type="hidden" name="clienteId" value="">
+        <input type="hidden" name="duns" value="">
+        <label class="alta-campo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V6.5L12 3l8 3.5V20M9 20v-5h6v5M9 9h.01M15 9h.01M9 13h.01M15 13h.01"/></svg>
+          <input type="text" name="empresa" maxlength="200" placeholder="Empresa" aria-label="Empresa" autocomplete="off" data-sugerencias="/ventas/crm/empresas">
+        </label>
+        <label class="alta-campo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h4l1 4-2 1a12 12 0 0 0 6 6l1-2 4 1v4a2 2 0 0 1-2 2A16 16 0 0 1 5 5a2 2 0 0 1 2-2z"/></svg>
+          <input type="text" name="numero" maxlength="60" placeholder="Número" aria-label="Número" autocomplete="off">
+        </label>
+        <label class="alta-campo">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16v4zM13 7l4 4"/></svg>
+          <input type="text" name="nombre" maxlength="200" placeholder="Nombre" aria-label="Nombre" autocomplete="off">
+        </label>
+        <div class="alta-pie">
+          <button class="primario" type="submit">Agregar</button>
+          <button type="button" class="alta-borrar" aria-label="Descartar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V5h6v2M8 7l1 13h6l1-13"/></svg>
+          </button>
+        </div>
       </form>
       <div class="kanban-lista">
         <% columna.tarjetas.forEach(function (tarjeta) { %>
-          <article class="kanban-card actividad-<%= tarjeta.actividad || 'nada' %>" draggable="true" tabindex="0" data-id="<%= tarjeta.odooId %>" data-href="/ventas/crm/<%= tarjeta.odooId %>" data-ingreso="<%= tarjeta.ingreso || 0 %>" data-actividad="<%= tarjeta.actividad %>" data-texto="<%= tarjeta.texto %>">
+          <article class="kanban-card actividad-<%= tarjeta.actividad || 'nada' %><%= nuevaId === tarjeta.odooId ? ' recien' : '' %>" draggable="true" tabindex="0" data-id="<%= tarjeta.odooId %>" data-href="/ventas/crm/<%= tarjeta.odooId %>" data-ingreso="<%= tarjeta.ingreso || 0 %>" data-actividad="<%= tarjeta.actividad %>" data-texto="<%= tarjeta.texto %>">
             <a class="kanban-titulo" href="/ventas/crm/<%= tarjeta.odooId %>"><%= tarjeta.nombre || 'Sin nombre' %></a>
             <% if (tarjeta.ingreso) { %>
               <div class="kanban-ingreso"><%= formatPrecio(tarjeta.ingreso) %><% if (tarjeta.moneda) { %> <%= tarjeta.moneda %><% } %></div>
@@ -66,5 +87,63 @@
     </section>
   <% }) %>
 </div>
-<script src="/js/crm.js?v=13"></script>
+<dialog class="panel popup-empresa" id="popup-empresa">
+  <h2>Crear empresa</h2>
+  <form id="form-empresa">
+    <div class="empresa-tipo" role="radiogroup" aria-label="Tipo">
+      <label><input type="radio" name="tipo" value="persona"> Persona</label>
+      <label><input type="radio" name="tipo" value="empresa" checked> Empresa</label>
+    </div>
+    <div class="empresa-cabeza">
+      <div class="empresa-logo" aria-hidden="true">
+        <img alt="" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 20V6.5L12 3l8 3.5V20M9 20v-5h6v5M9 9h.01M15 9h.01M9 13h.01M15 13h.01"/></svg>
+      </div>
+      <label class="empresa-nombre">Nombre
+        <input type="text" name="nombre" maxlength="200" required autocomplete="off">
+      </label>
+    </div>
+    <div class="empresa-grilla">
+      <label>Teléfono
+        <input type="text" name="telefono" maxlength="60" autocomplete="off">
+      </label>
+      <label>Email
+        <input type="text" name="email" maxlength="120" autocomplete="off">
+      </label>
+      <label class="ancho">Calle
+        <input type="text" name="calle" maxlength="200" autocomplete="off">
+      </label>
+      <label class="ancho">Calle 2
+        <input type="text" name="calle2" maxlength="200" autocomplete="off">
+      </label>
+      <label>Ciudad
+        <input type="text" name="ciudad" maxlength="120" autocomplete="off">
+      </label>
+      <label>Provincia
+        <select name="provinciaId"><option value=""></option></select>
+      </label>
+      <label>CP
+        <input type="text" name="cp" maxlength="20" autocomplete="off">
+      </label>
+      <label>País
+        <select name="paisId"><option value=""></option></select>
+      </label>
+      <label>CUIT
+        <input type="text" name="cuit" maxlength="20" autocomplete="off">
+      </label>
+      <label>Responsabilidad AFIP
+        <select name="responsabilidadId"><option value=""></option></select>
+      </label>
+      <label class="ancho">Sitio web
+        <input type="text" name="website" maxlength="200" autocomplete="off">
+      </label>
+    </div>
+    <p class="ayuda empresa-error" hidden></p>
+    <div class="acciones-top">
+      <button class="primario" type="submit">Guardar</button>
+      <button class="boton" type="button" id="empresa-descartar">Descartar</button>
+    </div>
+  </form>
+</dialog>
+<script src="/js/crm.js?v=22"></script>
 <%- include('partials/footer') %>

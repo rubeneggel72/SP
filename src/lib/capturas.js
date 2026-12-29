@@ -375,6 +375,28 @@ function alicuotaDe(valor) {
   return Math.round(n * 100) / 100;
 }
 
+function condicionIvaDe(valor) {
+  const texto = textoCorto(valor, 60);
+  const plano = fold(texto);
+  if (!plano) return '';
+  if (plano.includes('monotrib')) return 'Monotributo';
+  if (plano.includes('exento')) return 'Exento';
+  if (plano.includes('consumidor final')) return 'Consumidor Final';
+  if (plano.includes('responsable inscripto') || plano.includes('resp inscripto') || plano.includes('resp. inscripto')) return 'Responsable Inscripto';
+  return texto;
+}
+
+function jurisdiccionDe(valor) {
+  const texto = textoCorto(valor, 40);
+  if (!texto) return '';
+  const plano = fold(texto).replace(/[^a-z0-9]+/g, ' ').trim();
+  if (/\b(bs as|bsas|buenos aires|902)\b/.test(plano)) return 'Buenos Aires';
+  if (/\b(caba|capital federal|901)\b/.test(plano)) return 'CABA';
+  if (/\b(santa fe|921)\b/.test(plano)) return 'Santa Fe';
+  if (/\b(cordoba|904)\b/.test(plano)) return 'Córdoba';
+  return texto;
+}
+
 const CUIT_EMPRESA = '20227156547';
 
 function esEmpresaPropia(nombre) {
@@ -693,7 +715,7 @@ function promptLectura(tipo) {
     'tipoFactura es la letra grande del comprobante: A, B, C, E, M o T. En facturas y tiques argentinos esa letra está siempre en grande, arriba. Devolvé solo la letra. Si no se lee, vacío.',
     'condicionIva es la condición frente al IVA del emisor, como Responsable Inscripto, Monotributo, Exento o Consumidor Final. Si no figura, vacío.',
     'alicuotaIva es el porcentaje de IVA, número como 21 o 10.5. Si hay varias alícuotas, devolvé la principal. Si no figura, null.',
-    'jurisdiccionIibb es la jurisdicción de ingresos brutos si figura, como 901 o Buenos Aires. Si no figura, vacío.',
+    'jurisdiccionIibb es la jurisdicción de la percepción de ingresos brutos. Si dice IIBB BS. AS, IIBB Buenos Aires o 902, devolvé Buenos Aires. Si dice otra provincia junto a IIBB, devolvé esa provincia. Si no figura, vacío.',
     'percepcionIibb es solo la percepción de ingresos brutos. Número con punto decimal. Si no figura, null.',
     'percepcionIva es solo la percepción de IVA. Número con punto decimal. Si no figura, null.',
     'razonSocial es quien emite la factura, el nombre del comercio o empresa de arriba. El nombre puede venir abreviado, por ejemplo Serv. por Servicios o S.R.L. Leelo como está impreso. No uses Eggel & Coria Ingeniería ni EC-INGENIERIA: esa es nuestra empresa y suele figurar como cliente.',
@@ -803,9 +825,9 @@ async function leerFactura(buffer, tipo) {
       tipoFactura: clase === 'factura' ? tipoFacturaDe(leido.tipoFactura || leido.tipo_factura || leido.letra) : '',
       tipoComprobante: clase === 'factura' ? textoCorto(leido.tipoComprobante || leido.tipo_comprobante, 40) : '',
       fechaFactura: clase === 'factura' ? fechaFacturaDe(leido.fechaFactura || leido.fecha || leido.fecha_factura) : '',
-      condicionIva: clase === 'factura' ? textoCorto(leido.condicionIva || leido.condicion_iva, 60) : '',
+      condicionIva: clase === 'factura' ? condicionIvaDe(leido.condicionIva || leido.condicion_iva) : '',
       alicuotaIva: clase === 'factura' ? alicuotaDe(leido.alicuotaIva != null ? leido.alicuotaIva : (leido.alicuota != null ? leido.alicuota : leido.porcentajeIva)) : null,
-      jurisdiccionIibb: clase === 'factura' ? textoCorto(leido.jurisdiccionIibb || leido.jurisdiccion, 40) : '',
+      jurisdiccionIibb: clase === 'factura' ? jurisdiccionDe(leido.jurisdiccionIibb || leido.jurisdiccion) : '',
       percepcionIibb: clase === 'factura' ? precioDe(leido.percepcionIibb != null ? leido.percepcionIibb : leido.percIibb) : null,
       percepcionIva: clase === 'factura' ? precioDe(leido.percepcionIva != null ? leido.percepcionIva : leido.percIva) : null,
       ordenCompra: clase === 'cheque' ? '' : codigoOrden(leido.ordenCompra || leido.orden_compra),
@@ -1194,8 +1216,8 @@ async function guardarDatos(id, body, usuario) {
     if (fecha && fecha !== '—' && !fechaFacturaDe(fecha)) return { ok: false, error: 'La fecha de la factura no es válida.' };
     doc.fechaFactura = fechaFacturaDe(fecha);
   }
-  if (datos.condicionIva != null) doc.condicionIva = textoCampo(datos.condicionIva, 60);
-  if (datos.jurisdiccionIibb != null) doc.jurisdiccionIibb = textoCampo(datos.jurisdiccionIibb, 40);
+  if (datos.condicionIva != null) doc.condicionIva = condicionIvaDe(datos.condicionIva);
+  if (datos.jurisdiccionIibb != null) doc.jurisdiccionIibb = jurisdiccionDe(datos.jurisdiccionIibb);
   if (datos.cliente != null) doc.cliente = textoCampo(datos.cliente, 160);
   if (datos.ordenCompra != null) doc.ordenCompra = textoCampo(datos.ordenCompra, 40);
   if (datos.ordenEntrega != null) doc.ordenEntrega = textoCampo(datos.ordenEntrega, 40);
