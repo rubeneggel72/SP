@@ -3,6 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 const BotWhatsappCharla = require('../models/BotWhatsappCharla');
 const User = require('../models/User');
+const Captura = require('../models/Captura');
+const { subirFactura, olvidarCompras } = require('./compras');
 const { fold } = require('./texto');
 const { formatPrecio } = require('./format');
 const { pdfAPaginas, MAX_PAGINAS } = require('./pdfImagen');
@@ -16,6 +18,11 @@ const {
   avisoDocumentoExiste,
   cargarOrdenDetectada,
   cargarRemitoDetectado,
+  ordenParaRemito,
+  ordenParaFactura,
+  asignarRemitoAOrden,
+  guardarAsignacionFactura,
+  asegurarImagen,
   etiquetaTipo,
   etiquetaClase,
   etiquetaCategoria,
@@ -170,6 +177,7 @@ function sigueEscaneo(pendiente, texto) {
   if (!limpio) return false;
   if (pendiente.paso === 'confirmar') {
     if (esSi(texto)) return true;
+    if (ordenEnTexto(texto)) return true;
     return limpio.split(' ').length <= 4;
   }
   if (pendiente.paso === 'listo') return Boolean(pendiente.archivo) && limpio.split(' ').length <= 3;
@@ -187,17 +195,30 @@ function esSi(texto) {
   return /^(s[ií]|confirmo|confirmar|dale|ok|de acuerdo)[.!]?$/i.test(limpio);
 }
 
+function ordenEnTexto(texto) {
+  const plano = String(texto || '').toUpperCase();
+  const compra = plano.match(/\bP\s*0*(\d{3,6})\b/);
+  if (compra) return `P${compra[1].padStart(5, '0')}`;
+  const venta = plano.match(/\bS\s*0*(\d{3,6})\b/);
+  if (venta) return `S${venta[1].padStart(5, '0')}`;
+  return '';
+}
+
 async function buscarUsuario(nombre) {
   const buscado = fold(nombre).replace(/\s+/g, ' ').trim();
   if (buscado.length < 2) return null;
   const usuarios = await User.find().select('nombre email').lean();
   const exactos = usuarios.filter((usuario) => fold(usuario.nombre) === buscado || fold(usuario.email) === buscado);
-  if (exactos.length === 1) return exactos[0];
+  if (exactos.length === 1) return { usuario: exactos[0] };
+  const porPrimerNombre = usuarios.filter((usuario) => fold(usuario.nombre).split(' ')[0] === buscado);
+  if (porPrimerNombre.length === 1) return { usuario: porPrimerNombre[0] };
   const parciales = usuarios.filter((usuario) => {
     const actual = fold(usuario.nombre);
     return actual.length >= 3 && (actual.includes(buscado) || buscado.includes(actual));
   });
-  if (parciales.length === 1) return parciales[0];
+  if (parciales.length === 1) return { usuario: parciales[0] };
+  const varios = porPrimerNombre.length > 1 ? porPrimerNombre : parciales;
+  if (varios.length > 1) return { varios };
   return null;
 }
 
@@ -243,7 +264,8 @@ async function preguntaConfirmarDoc(pendiente) {
     }
   }
   lineas.push(`Lo vinculo a ${pendiente && pendiente.asignadoNombre || 'esa persona'}.`);
-  lineas.push('Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si te confundiste, escribí volver.');
+  if (pendiente && pendiente.ordenManual) lineas.push(`Lo asocio a ${pendiente.ordenManual}.`);
+  lineas.push('Respondé sí para subirlo. Si es de otra persona, escribí el nombre. Si querés asociarlo a una orden, escribí el número, por ejemplo P01421. Si te confundiste, escribí volver.');
   return lineas.join('\n');
 }
 
@@ -404,11 +426,37 @@ async function guardarDocumento(pendiente, usuario) {
     if (err && err.status === 400) return { error: err.message };
     throw err;
   }
+  if (pendiente.ordenManual) {
+    if (doc.tipo === 'remito') {
+      const orden = await ordenParaRemito(doc, pendiente.ordenManual);
+      if (orden && orden.numero) await asignarRemitoAOrden(doc, orden);
+    } else if (doc.clase === 'proveedores') {
+      const orden = await ordenParaFactura(pendiente.ordenManual);
+      if (orden) {
+        try {
+          const bytes = await asegurarImagen(doc);
+          if (bytes) {
+            await subirFactura(orden.odooId, {
+              buffer: bytes,
+              originalname: `factura-${doc.numero || 'foto'}.jpg`,
+              mimetype: 'image/jpeg',
+            });
+            olvidarCompras();
+            await guardarAsignacionFactura(doc, orden);
+          }
+        } catch (err) { /* queda sin orden si Odoo no la acepta */ }
+      }
+    }
+  }
+  const actualizado = await Captura.findById(doc._id).select('-imagen');
+  if (actualizado) doc = actualizado;
   let carga = null;
   if (doc.clase === 'proveedores') {
-    carga = await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
+    carga = doc.ordenCargadaNumero
+      ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero } }
+      : await cargarOrdenDetectada(doc, usuarioCaptura(usuario));
   } else if (doc.tipo === 'remito') {
-    carga = doc.ordenCargadaId
+    carga = doc.ordenCargadaNumero
       ? { cargada: true, elegida: { numero: doc.ordenCargadaNumero } }
       : await cargarRemitoDetectado(doc);
   }
@@ -417,7 +465,7 @@ async function guardarDocumento(pendiente, usuario) {
     if (carga && carga.cargada && carga.elegida && carga.elegida.numero) {
       texto += `\nLa asocié a ${carga.elegida.numero}.`;
     } else {
-      texto += '\nNo se pudo asignarle nada.';
+      texto += '\nNo se pudo asociar a una orden.';
     }
   }
   if (imagen.total > imagen.usadas) {
@@ -454,12 +502,22 @@ async function seguirDocumento(telefonoCanon, pendiente, texto, usuario) {
       if (guardado.error) return { texto: guardado.error };
       return { texto: guardado.texto };
     }
+    const orden = ordenEnTexto(texto);
+    if (orden) {
+      actual.ordenManual = orden;
+      await guardarPendiente(telefonoCanon, actual);
+      return { texto: await preguntaConfirmarDoc(actual) };
+    }
     const encontrado = await buscarUsuario(texto);
-    if (!encontrado) {
+    if (encontrado && encontrado.varios) {
+      const nombres = encontrado.varios.map((usuario) => usuario.nombre || usuario.email).filter(Boolean);
+      return { texto: `Hay más de una persona con ese nombre: ${nombres.join(', ')}. Escribí el nombre completo.` };
+    }
+    if (!encontrado || !encontrado.usuario) {
       return { texto: `No encontré a esa persona. Escribí el nombre como figura en Usuarios, o sí para dejarlo vinculado a ${actual.asignadoNombre || 'esa persona'}.` };
     }
-    actual.asignadoId = String(encontrado._id);
-    actual.asignadoNombre = encontrado.nombre || encontrado.email || '';
+    actual.asignadoId = String(encontrado.usuario._id);
+    actual.asignadoNombre = encontrado.usuario.nombre || encontrado.usuario.email || '';
     await guardarPendiente(telefonoCanon, actual);
     return { texto: await preguntaConfirmarDoc(actual) };
   }
@@ -516,6 +574,8 @@ module.exports = {
   preguntaClase,
   leerTipo,
   leerClase,
+  ordenEnTexto,
+  buscarUsuario,
   eligeAdelanto,
   listoParaGuardar,
   recibirPdf: recibirArchivo,
