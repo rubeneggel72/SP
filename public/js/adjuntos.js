@@ -12,7 +12,9 @@
   const form = document.getElementById('form-actividad');
   const actividad = document.getElementById('actividad-lista');
   const mensaje = document.getElementById('btn-actividad-mensaje');
-  if (!gancho || !mas || !input || !seccion || !lista) return;
+  const soloLectura = panel.dataset.soloLectura === '1';
+  if (!gancho || !input || !seccion || !lista) return;
+  if (!soloLectura && !mas) return;
 
   function escapar(texto) {
     return String(texto ?? '').replace(/[&<>"']/g, (letra) => ({
@@ -49,7 +51,7 @@
       <a href="${escapar(url)}" target="_blank" rel="noopener noreferrer" title="${escapar(item.nombre)}">
         ${vista(item)}
       </a>
-      <button type="button" class="adjunto-borrar" data-borrar aria-label="Borrar adjunto">×</button>
+      ${soloLectura ? '' : '<button type="button" class="adjunto-borrar" data-borrar aria-label="Borrar adjunto">×</button>'}
     </article>`;
   }
 
@@ -90,7 +92,7 @@
     mensaje.addEventListener('click', () => mostrarAdjuntos(false));
   }
 
-  mas.addEventListener('click', () => input.click());
+  if (mas && !soloLectura) mas.addEventListener('click', () => input.click());
 
   function marcaCarga(visible) {
     if (window.SputnikCarga) {
@@ -115,9 +117,9 @@
   }
 
   async function subir(archivos) {
-    if (!archivos.length) return;
+    if (soloLectura || !archivos.length) return;
     if (error) error.textContent = '';
-    mas.disabled = true;
+    if (mas) mas.disabled = true;
     marcaCarga(true);
     try {
       for (const archivo of archivos) {
@@ -134,7 +136,7 @@
     } catch (err) {
       if (error) error.textContent = 'No se pudo subir el adjunto.';
     } finally {
-      mas.disabled = false;
+      if (mas) mas.disabled = false;
       marcaCarga(false);
     }
   }
@@ -158,27 +160,27 @@
   }
 
   seccion.addEventListener('dragenter', (event) => {
-    if (!hayArchivos(event)) return;
+    if (soloLectura || !hayArchivos(event)) return;
     event.preventDefault();
     arrastre += 1;
     mostrarSoltar(true);
   });
 
   seccion.addEventListener('dragover', (event) => {
-    if (!hayArchivos(event)) return;
+    if (soloLectura || !hayArchivos(event)) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
     mostrarSoltar(true);
   });
 
   seccion.addEventListener('dragleave', (event) => {
-    if (!hayArchivos(event)) return;
+    if (soloLectura || !hayArchivos(event)) return;
     arrastre = Math.max(0, arrastre - 1);
     if (!arrastre) mostrarSoltar(false);
   });
 
   seccion.addEventListener('drop', async (event) => {
-    if (!hayArchivos(event)) return;
+    if (soloLectura || !hayArchivos(event)) return;
     event.preventDefault();
     arrastre = 0;
     mostrarSoltar(false);

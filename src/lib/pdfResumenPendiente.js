@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
-const { formatCantidad } = require('./format');
+const { formatCantidad, formatDia } = require('./format');
 const PlantillaPdf = require('../models/PlantillaPdf');
 
 const LOGO = path.join(__dirname, '../../assets/logo-cotizacion.png');
@@ -82,9 +82,11 @@ function generar(datos, logo) {
     const pie = doc.page.height - 52;
     const columnas = [
       { id: 'desc', titulo: 'DESCRIPCIÓN', flexible: true, align: 'left' },
-      { id: 'cant', titulo: 'PEDIDO', ancho: 62, align: 'right' },
-      { id: 'desp', titulo: 'DESPACHADO', ancho: 78, align: 'right' },
-      { id: 'pend', titulo: 'PENDIENTE', ancho: 72, align: 'right' },
+      { id: 'venta', titulo: 'F. VENTA', ancho: 58, align: 'center' },
+      { id: 'entrega', titulo: 'F. ENTREGA', ancho: 64, align: 'center' },
+      { id: 'cant', titulo: 'PEDIDO', ancho: 52, align: 'right' },
+      { id: 'desp', titulo: 'DESPACHADO', ancho: 68, align: 'right' },
+      { id: 'pend', titulo: 'PENDIENTE', ancho: 62, align: 'right' },
     ];
     const fijo = columnas.reduce((suma, col) => suma + (col.ancho || 0), 0);
     const descAncho = Math.max(180, ancho - fijo);
@@ -180,6 +182,14 @@ function generar(datos, logo) {
       });
     }
 
+    function pintarFechas(fila, inicio) {
+      doc.font(FUENTE).fontSize(8).fillColor(SUAVE);
+      [['venta', fila.fecha], ['entrega', fila.entrega]].forEach(([id, valor]) => {
+        const item = col(id);
+        doc.text(valor ? formatDia(valor) : '—', item.x + PAD, inicio, { width: item.w - PAD * 2, align: 'center' });
+      });
+    }
+
     encabezadoTabla();
 
     datos.grupos.forEach((grupo) => {
@@ -219,6 +229,7 @@ function generar(datos, logo) {
         }
         doc.font(FUENTE).fontSize(8).fillColor(SUAVE);
         doc.text(texto, desc.x + PAD + 10, y, { width: desc.w - PAD * 2 - 10 });
+        pintarFechas(item, y);
         pintarCantidades(item, y, false);
         y += altoFila;
       });

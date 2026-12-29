@@ -1,13 +1,15 @@
 const OrdenVenta = require('../models/OrdenVenta');
 const OperacionStock = require('../models/OperacionStock');
 const ProductoGenerico = require('../models/ProductoGenerico');
-const { formatCantidad, formatPrecio } = require('./format');
+const { formatCantidad, formatPrecio, formatDia } = require('./format');
 const { terminosBusqueda, fold, coincideBusqueda } = require('./texto');
 
-const COLUMNAS_FILTRO = ['numero', 'cliente', 'producto', 'cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'];
+const COLUMNAS_FILTRO = ['numero', 'cliente', 'fecha', 'entrega', 'producto', 'cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'];
+const COLUMNAS_TEXTO = ['numero', 'cliente', 'producto', 'fecha', 'entrega'];
 
 function textosColumna(fila, col) {
   if (col === 'numero' || col === 'cliente' || col === 'producto') return [fila[col] || ''];
+  if (col === 'fecha' || col === 'entrega') return [fila[col] ? formatDia(fila[col]) : '—'];
   if (col === 'precio' || col === 'precio1' || col === 'subtotal') {
     return [formatPrecio(fila[col]), String(fila[col] ?? '')];
   }
@@ -46,8 +48,17 @@ function valoresFiltroPendiente(filas, q, filtros) {
       if (!vistos.has(clave)) vistos.set(clave, texto);
     });
     if (filtros[col] && !vistos.has(fold(filtros[col]))) vistos.set(fold(filtros[col]), filtros[col]);
-    const numerica = !['numero', 'cliente', 'producto'].includes(col);
+    const numerica = !COLUMNAS_TEXTO.includes(col);
     valores[col] = [...vistos.values()].sort((a, b) => {
+      if (col === 'fecha' || col === 'entrega') {
+        const clave = (texto) => {
+          const partes = String(texto).match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+          return partes ? `${partes[3]}-${partes[2]}-${partes[1]}` : '';
+        };
+        const ca = clave(a);
+        const cb = clave(b);
+        if (ca !== cb) return ca.localeCompare(cb);
+      }
       if (numerica) {
         const na = Number(String(a).replace(/\./g, '').replace(',', '.'));
         const nb = Number(String(b).replace(/\./g, '').replace(',', '.'));
@@ -66,7 +77,7 @@ function filtrarPendiente(filas, q, filtros) {
       const coincideBuscador = terminos.every((termino) => {
         if (!termino.prefijo) return coincideBusqueda(fila.texto, [termino]);
         const inicio = fold(termino.texto);
-        return [fila.numero, fila.cliente, fila.producto].some((campo) => fold(campo).startsWith(inicio));
+        return [fila.numero, fila.cliente, fila.producto, fila.fecha ? formatDia(fila.fecha) : '', fila.entrega ? formatDia(fila.entrega) : ''].some((campo) => fold(campo).startsWith(inicio));
       });
       if (!coincideBuscador) return false;
     }
@@ -92,7 +103,7 @@ function despachadoDe(despachos, cancelados) {
 
 async function listarPendienteEntrega() {
   const ordenes = await OrdenVenta.find({ estado: 'sale' })
-    .select('odooId numero cliente titulo fecha lineas lineasUno despachos')
+    .select('odooId numero cliente titulo fecha entrega lineas lineasUno despachos')
     .lean();
   const entregas = [];
   ordenes.forEach((orden) => (orden.despachos || []).forEach((item) => {
@@ -123,12 +134,16 @@ async function listarPendienteEntrega() {
       const precio1 = Math.round(subtotalLinea * unoPorc) / 100;
       const precio2 = Math.round(subtotalLinea * (100 - unoPorc)) / 100;
       const fecha = orden.fecha || null;
+      const entrega = orden.entrega || null;
       filas.push({
         ordenId: orden.odooId,
         numero: orden.numero || '',
         cliente: orden.cliente || '',
         titulo: orden.titulo || '',
+        fecha,
+        entrega,
         fechaMs: fecha ? new Date(fecha).getTime() : 0,
+        entregaMs: entrega ? new Date(entrega).getTime() : 0,
         lineaId: Number(linea.id) || 0,
         productoId: Number(linea.productoId),
         producto: linea.producto || '',
@@ -141,7 +156,7 @@ async function listarPendienteEntrega() {
         descuento: Number(linea.descuento) || 0,
         precio1,
         subtotal: Math.round((precio1 + precio2) * 100) / 100,
-        texto: [orden.numero, orden.cliente, orden.titulo, linea.producto].filter(Boolean).join(' '),
+        texto: [orden.numero, orden.cliente, orden.titulo, linea.producto, fecha ? formatDia(fecha) : '', entrega ? formatDia(entrega) : ''].filter(Boolean).join(' '),
       });
     });
   });
@@ -188,6 +203,8 @@ function agruparResumenPendiente(filas) {
       cliente: fila.cliente || '',
       titulo: fila.titulo || '',
       detalle: fila.detalle || '',
+      fecha: fila.fecha || null,
+      entrega: fila.entrega || null,
       cantidad: Number(fila.cantidad) || 0,
       despachado: Number(fila.despachado) || 0,
       pendiente: Number(fila.pendiente) || 0,

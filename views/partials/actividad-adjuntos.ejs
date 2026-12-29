@@ -1,7 +1,9 @@
 <section class="actividad-adjuntos" id="actividad-adjuntos" hidden>
   <h3>Adjuntos</h3>
   <div class="adjuntos-grilla">
+    <% if (typeof adjuntosSoloLectura === 'undefined' || !adjuntosSoloLectura) { %>
     <button type="button" class="adjunto-mas" id="btn-adjunto-mas" aria-label="Subir adjunto" title="Subir adjunto">+</button>
+    <% } %>
     <div id="adjuntos-lista" class="adjuntos-lista"></div>
   </div>
   <input type="file" id="actividad-archivo" multiple hidden>

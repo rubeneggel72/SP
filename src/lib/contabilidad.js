@@ -360,6 +360,39 @@ async function leerMovimientos() {
   return docs.map(vistaLista);
 }
 
+function fechaCorta(fecha) {
+  if (!fecha) return '';
+  const texto = new Date(fecha).toLocaleDateString('es-AR', {
+    timeZone: ZONA,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  });
+  return texto.replace(/\//g, '-');
+}
+
+async function leerImpagas(contacto, tipo) {
+  const nombre = String(contacto || '').trim();
+  if (!nombre) return [];
+  const tipos = String(tipo || '').startsWith('in_')
+    ? ['in_invoice', 'in_refund']
+    : ['out_invoice', 'out_refund'];
+  const docs = await Movimiento.find({
+    contacto: nombre,
+    tipo: { $in: tipos },
+    estado: { $ne: 'cancel' },
+    pago: { $in: ['not_paid', 'partial'] },
+  }).sort({ fecha: 1, odooId: 1 }).lean();
+  return docs.map((doc) => ({
+    id: doc.odooId,
+    numero: doc.numero || 'Borrador',
+    tipo: doc.tipo || '',
+    fecha: fechaCorta(doc.fecha),
+    total: doc.total == null ? 0 : doc.total,
+    saldo: doc.residual == null ? 0 : doc.residual,
+  }));
+}
+
 async function reflejar(id) {
   const uid = await sesion();
   const filas = await ejecutar(uid, 'account.move', 'read', [[id], CAMPOS]);
@@ -490,6 +523,7 @@ module.exports = {
   TIPOS,
   sincronizarContabilidad,
   leerMovimientos,
+  leerImpagas,
   leerMovimiento,
   guardarMovimiento,
   accionMovimiento,

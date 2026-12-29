@@ -49,6 +49,7 @@ const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
 const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, agruparResumenPendiente, idsLineaPendiente } = require('../lib/pendienteEntrega');
 const { generarPdfResumenPendiente } = require('../lib/pdfResumenPendiente');
+const { generarExcelPendiente } = require('../lib/excelPendiente');
 const { cobrosDeOrdenes } = require('../lib/clientesAdmin');
 
 function idVenta(valor) {
@@ -232,6 +233,7 @@ function sectorPedido(user, desde) {
   if (desde === 'compras' && veSeccion(user, 'compras')) return 'compras';
   if (desde === 'produccion' && (veSeccion(user, 'produccion') || veSeccion(user, 'manufactura'))) return 'produccion';
   if (desde === 'expedicion' && veSeccion(user, 'stock')) return 'expedicion';
+  if (desde === 'administracion' && veSeccion(user, 'administracion')) return 'administracion';
   return '';
 }
 
@@ -590,6 +592,8 @@ router.post('/ventas/nueva', requireAlgunaSeccion(['ventas', 'ordenesVenta']), a
 const ORDEN_PENDIENTE = {
   numero: (fila) => fila.numero,
   cliente: (fila) => fila.cliente,
+  fecha: (fila) => fila.fechaMs,
+  entrega: (fila) => fila.entregaMs,
   producto: (fila) => fila.producto,
   cantidad: (fila) => fila.cantidad,
   precio: (fila) => fila.precio,
@@ -704,6 +708,35 @@ router.post('/ventas/pendiente-entrega/resumen', requireAlgunaSeccion(['ventas',
   }
 }));
 
+router.post('/ventas/pendiente-entrega/excel', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+  try {
+    const ids = idsLineaPendiente(req.body);
+    if (!ids.length) {
+      avisar(req, 'error', 'Elegí al menos un renglón para el Excel.');
+      return res.redirect('/ventas/pendiente-entrega');
+    }
+    const elegidos = new Set(ids);
+    const filas = (await listarPendienteEntrega())
+      .filter((fila) => elegidos.has(Number(fila.lineaId)))
+      .sort((a, b) => {
+        const orden = String(b.numero || '').localeCompare(String(a.numero || ''), 'es', { sensitivity: 'base', numeric: true });
+        if (orden) return orden;
+        return (Number(a.lineaId) || 0) - (Number(b.lineaId) || 0);
+      });
+    if (!filas.length) {
+      avisar(req, 'error', 'Esos renglones ya no tienen cantidad pendiente.');
+      return res.redirect('/ventas/pendiente-entrega');
+    }
+    const armado = generarExcelPendiente(filas);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${armado.nombre}"`);
+    return res.send(armado.buffer);
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudo generar el Excel.'));
+    return res.redirect('/ventas/pendiente-entrega');
+  }
+}));
+
 router.post('/ventas/pendiente-entrega/whatsapp', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
   const volver = '/ventas/pendiente-entrega';
   try {
@@ -739,7 +772,7 @@ router.post('/ventas/pendiente-entrega/whatsapp', requireAlgunaSeccion(['ventas'
   return res.redirect(volver);
 }));
 
-router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
+router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock', 'administracion']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
   const q = String(req.query.q || '');
@@ -791,7 +824,7 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
   }
   res.render('ventas-odoo', {
     title: sector === 'expedicion' ? 'Expedición Odoo' : (sector ? 'Órdenes de venta' : 'Ventas'),
-    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
+    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector === 'administracion' ? 'ventas-admin' : (sector || 'ventas')),
     desde: sector,
     verPrecios: !sector,
     ventas: lista,
@@ -808,7 +841,7 @@ router.get('/ventas', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieri
   });
 }));
 
-router.get('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+router.get('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'administracion']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).json({ error: 'La venta no existe.' });
   try {
@@ -821,7 +854,7 @@ router.get('/ventas/:id/actividad', requireAlgunaSeccion(['ventas', 'ordenesVent
   }
 }));
 
-router.get('/ventas/:id/adjuntos', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+router.get('/ventas/:id/adjuntos', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'administracion']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).json({ error: 'La venta no existe.' });
   try {
@@ -842,7 +875,7 @@ router.post('/ventas/:id/adjuntos', requireAlgunaSeccion(['ventas', 'ordenesVent
   }
 }));
 
-router.get('/ventas/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
+router.get('/ventas/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'administracion']), asyncRoute(async (req, res) => {
   const id = idVenta(req.params.id);
   if (!id) return res.status(404).json({ error: 'La venta no existe.' });
   try {
@@ -1135,7 +1168,7 @@ router.get('/ventas/:id/clonar', requireAlgunaSeccion(['ventas', 'ordenesVenta']
   });
 }));
 
-router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock']), asyncRoute(async (req, res) => {
+router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingenieria', 'compras', 'produccion', 'manufactura', 'stock', 'administracion']), asyncRoute(async (req, res) => {
   const sector = accesoVentas(req, res);
   if (sector == null) return;
   const id = idVenta(req.params.id);
@@ -1316,12 +1349,12 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
   remitosOrden.forEach((remito) => {
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
-  const llevaRemito = orden.estado === 'sale' && (Boolean(orden.entregaEtiqueta) || remitosOrden.length > 0);
-  const puedeAsignar = llevaRemito && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
+  const llevaRemito = remitosOrden.length > 0 || (orden.estado === 'sale' && Boolean(orden.entregaEtiqueta));
+  const puedeAsignar = orden.estado === 'sale' && sector !== 'administracion' && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'comun' });
   const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('comun') : [];
   res.render('venta', {
     title: orden.numero || 'Venta',
-    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector || 'ventas'),
+    seccion: sector === 'expedicion' ? 'expedicion-odoo' : (sector === 'administracion' ? 'ventas-admin' : (sector || 'ventas')),
     orden,
     remitosOrden,
     remitosLibres,
@@ -1339,7 +1372,7 @@ router.get('/ventas/:id', requireAlgunaSeccion(['ventas', 'ordenesVenta', 'ingen
     puedePdfVenta: veSeccion(req.session.user, 'ventas') || veSeccion(req.session.user, 'ordenesVenta'),
     volver: sector ? `/ventas?desde=${sector}` : '/ventas',
     desde: sector || '',
-    claseCuerpo: orden.consulta ? 'detalle-venta' : 'con-actividad detalle-venta',
+    claseCuerpo: orden.consulta && sector !== 'administracion' ? 'detalle-venta' : 'con-actividad detalle-venta',
   });
 }));
 

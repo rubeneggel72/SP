@@ -1,0 +1,145 @@
+<%- include('partials/header') %>
+<div class="encabezado">
+  <div>
+    <h1>O/P <%= orden.numero %></h1>
+    <p class="ayuda"><%= orden.contacto || 'Orden de pago' %>. Los adjuntos quedan en Sputnik y no se envían a Colppy.</p>
+  </div>
+  <div class="acciones-top">
+    <a class="boton" href="/administracion/contabilidad">Volver</a>
+  </div>
+</div>
+<section class="panel carga">
+  <div class="ficha">
+    <label>Nro. O/P
+      <input type="text" value="<%= orden.numero %>" readonly>
+    </label>
+    <label>Fecha pago
+      <input type="text" value="<%= orden.fechaPago || '—' %>" readonly>
+    </label>
+    <label>Estado
+      <input type="text" value="<%= orden.estadoPago || '—' %>" readonly>
+    </label>
+    <label>Contacto
+      <input type="text" value="<%= orden.contacto || '—' %>" readonly>
+    </label>
+    <label class="ancho">Descripción
+      <input type="text" value="<%= orden.descripcion || '—' %>" readonly>
+    </label>
+    <label>Total Este Pago
+      <input type="text" value="<%= orden.totalEstePago %>" readonly>
+    </label>
+    <label>Saldo Facturas
+      <input type="text" value="<%= orden.saldoFacturas %>" readonly>
+    </label>
+    <label>Ret. Ganancias 1
+      <input type="text" value="<%= orden.retGananciasEtiqueta || '—' %>" readonly>
+    </label>
+    <label>Ret. Ganancias
+      <input type="text" value="<%= orden.retGananciasImporte %>" readonly>
+    </label>
+    <label>Retenciones IIBB
+      <input type="text" value="<%= orden.retIibb %>" readonly>
+    </label>
+    <label>Anticipo
+      <input type="text" value="<%= orden.anticipo %>" readonly>
+    </label>
+    <label>Descuentos
+      <input type="text" value="<%= orden.descuentos %>" readonly>
+    </label>
+    <label>Intereses
+      <input type="text" value="<%= orden.intereses %>" readonly>
+    </label>
+    <label>Diferencia de Cambio
+      <input type="text" value="<%= orden.diferenciaCambio %>" readonly>
+    </label>
+    <label>Total a Pagar
+      <input type="text" value="<%= orden.totalPagar %>" readonly>
+    </label>
+    <label>Total Pagado
+      <input type="text" value="<%= orden.totalPagado %>" readonly>
+    </label>
+  </div>
+  <div class="tabla-wrap compra-lineas">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Nro. factura</th>
+          <th>Tipo</th>
+          <th>Fecha pago</th>
+          <th>Total factura</th>
+          <th>Aplicado</th>
+          <th>Saldo anterior</th>
+          <th>Este Pago</th>
+          <th>Saldo</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!orden.facturas.length) { %>
+          <tr><td colspan="8" class="vacio">No hay facturas en esta orden.</td></tr>
+        <% } %>
+        <% orden.facturas.forEach(function (factura) { %>
+          <tr>
+            <td><%= factura.numero || '—' %></td>
+            <td><%= factura.tipo || '—' %></td>
+            <td><%= factura.fecha || '—' %></td>
+            <td class="num"><%= factura.total %></td>
+            <td class="num"><%= factura.aplicado %></td>
+            <td class="num"><%= factura.saldoAnterior %></td>
+            <td class="num"><%= factura.estePago %></td>
+            <td class="num"><%= factura.saldo %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <div class="tabla-wrap compra-lineas">
+    <table class="datos">
+      <thead>
+        <tr>
+          <th>Medio de pago</th>
+          <th>Origen Fondo</th>
+          <th>Número</th>
+          <th>Fecha pago</th>
+          <th>Importe</th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (!orden.medios.length) { %>
+          <tr><td colspan="5" class="vacio">No hay medios de pago.</td></tr>
+        <% } %>
+        <% orden.medios.forEach(function (medio) { %>
+          <tr>
+            <td><%= medio.medioPago || '—' %></td>
+            <td><%= medio.origenFondo || '—' %></td>
+            <td><%= medio.numero || '—' %></td>
+            <td><%= medio.fecha || '—' %></td>
+            <td class="num"><%= medio.importe %></td>
+          </tr>
+        <% }) %>
+      </tbody>
+    </table>
+  </div>
+  <section class="actividad-adjuntos pago-adjuntos" id="pago-adjuntos" data-pago-adjuntos="/administracion/contabilidad/pagos/<%= orden.id %>/adjuntos">
+    <h3>Adjuntos</h3>
+    <div class="adjuntos-grilla">
+      <button type="button" class="adjunto-mas" id="pago-adjunto-mas" aria-label="Subir adjunto" title="Subir adjunto">+</button>
+      <div id="pago-adjuntos-lista" class="adjuntos-lista"></div>
+    </div>
+    <input type="file" id="pago-adjunto-archivo" multiple hidden>
+    <p id="pago-adjuntos-error" class="actividad-error" role="status"></p>
+    <div class="adjuntos-soltar" id="pago-adjuntos-soltar" hidden>Soltar</div>
+  </section>
+</section>
+<dialog id="dlg-adjunto-borrar" class="panel">
+  <h2>Confirmar</h2>
+  <p class="ayuda">¿Borrar este adjunto?</p>
+  <div class="acciones-top">
+    <button class="boton borrar" type="button" id="adjunto-borrar-si">Borrar</button>
+    <button class="boton" type="button" id="adjunto-borrar-no">Cancelar</button>
+  </div>
+</dialog>
+<script src="/js/pago-adjuntos.js?v=2"></script>
+<% if (typeof imprimir !== 'undefined' && imprimir) { %>
+<script>window.addEventListener('load', () => window.print());</script>
+<% } %>
+<%- include('partials/footer') %>

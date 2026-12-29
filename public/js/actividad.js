@@ -112,7 +112,8 @@ if (panel && base) {
     boton.classList.add('activo');
     espacio();
     cargar();
-    document.getElementById('actividad-texto').focus();
+    const textoActividad = document.getElementById('actividad-texto');
+    if (textoActividad) textoActividad.focus();
   });
 
   document.getElementById('actividad-cerrar').addEventListener('click', cerrar);
@@ -134,8 +135,10 @@ if (panel && base) {
         otro.setAttribute('aria-selected', activo ? 'true' : 'false');
       });
       const nota = tipo === 'nota';
-      document.getElementById('actividad-texto').placeholder = nota ? 'Registre una nota interna…' : 'Escribí un mensaje…';
-      document.getElementById('actividad-publicar').textContent = nota ? 'Registrar' : 'Enviar';
+      const textoNota = document.getElementById('actividad-texto');
+      const publicarNota = document.getElementById('actividad-publicar');
+      if (textoNota) textoNota.placeholder = nota ? 'Registre una nota interna…' : 'Escribí un mensaje…';
+      if (publicarNota) publicarNota.textContent = nota ? 'Registrar' : 'Enviar';
     });
   });
 
@@ -170,7 +173,9 @@ if (panel && base) {
     }
   });
 
-  document.getElementById('form-actividad').addEventListener('submit', async (event) => {
+  const formActividad = document.getElementById('form-actividad');
+  if (!formActividad) return;
+  formActividad.addEventListener('submit', async (event) => {
     event.preventDefault();
     const texto = document.getElementById('actividad-texto');
     const error = document.getElementById('actividad-error');

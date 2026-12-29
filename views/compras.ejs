@@ -1,26 +1,29 @@
 <%- include('partials/header', { claseCuerpo: 'lista-fit' }) %>
 <div class="encabezado">
   <div>
-    <h1>Compras</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden de compra' : 'órdenes de compra' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden. Actualizar las copia desde Odoo a Sputnik.</p>
+    <h1><%= typeof desde !== 'undefined' && desde === 'administracion' ? 'Órdenes de compra' : 'Compras' %></h1>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden de compra' : 'órdenes de compra' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.<% if (!(typeof consulta !== 'undefined' && consulta)) { %> Actualizar las copia desde Odoo a Sputnik.<% } %></p>
   </div>
+  <% if (!(typeof consulta !== 'undefined' && consulta)) { %>
   <div class="acciones-top">
     <a class="primario" href="/compras/nueva">Nuevo pedido</a>
     <form method="post" action="/compras/actualizar">
       <button class="boton" type="submit">Actualizar</button>
     </form>
   </div>
+  <% } %>
 </div>
 
 <section class="panel tabla-panel">
   <form class="buscador" method="get" action="/compras">
+    <% if (typeof desde !== 'undefined' && desde) { %><input type="hidden" name="desde" value="<%= desde %>"><% } %>
     <input type="search" name="q" value="<%= q %>" placeholder="proveedor o título" aria-label="Filtrar órdenes de compra">
     <% if (col) { %>
       <input type="hidden" name="col" value="<%= col %>">
       <input type="hidden" name="dir" value="<%= dir %>">
     <% } %>
     <button class="boton" type="submit">Buscar</button>
-    <% if (q) { %><a class="boton" href="/compras<%= col ? '?col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
+    <% if (q) { %><a class="boton" href="/compras?<%= typeof desde !== 'undefined' && desde ? 'desde=' + desde : '' %><%= typeof desde !== 'undefined' && desde && col ? '&' : '' %><%= col ? 'col=' + col + '&dir=' + dir : '' %>">Limpiar</a><% } %>
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <div class="tabla-wrap">
@@ -68,7 +71,7 @@
           </tr>
         <% } %>
         <% compras.forEach(function (compra, i) { %>
-          <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturasCantidad || '' %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
+          <tr class="abre <%= compra.esPedido ? 'es-pedido' : 'es-orden' %> <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/compras/<%= compra.id %><%= typeof desde !== 'undefined' && desde ? '?desde=' + desde : '' %>" title="Doble clic para abrir la orden" data-comprador="<%= compra.comprador %>" data-numero="<%= compra.numero %>" data-proveedor="<%= compra.proveedor %>" data-titulo="<%= compra.titulo %>" data-confirmacion="<%= compra.confirmacionMs || '' %>" data-llegada="<%= compra.llegadaMs || '' %>" data-total="<%= compra.total == null ? '' : compra.total %>" data-recepcion="<%= compra.recepcionEtiqueta %>" data-facturacion="<%= compra.facturacionEtiqueta %>" data-facturas="<%= compra.facturasCantidad || '' %>" data-cobro="<%= compra.cobroEtiqueta %>" data-destino="<%= compra.destino %>" data-of="<%= compra.of %>" data-porc="<%= compra.porcOrden == null ? '' : compra.porcOrden %>">
             <td class="logo-col">
               <% const empresa = compra.empresa === 'ec2' ? 'ec2' : 'ec'; %>
               <span class="logo-empresa <%= empresa %>" title="<%= empresa === 'ec2' ? 'ECU' : 'EC' %>">
@@ -88,7 +91,7 @@
               <% } else { %>—<% } %>
             </td>
             <td>
-              <a class="lista recorte" href="/compras/<%= compra.id %>" title="<%= compra.numero %>"><%= compra.numero || '—' %></a>
+              <a class="lista recorte" href="/compras/<%= compra.id %><%= typeof desde !== 'undefined' && desde ? '?desde=' + desde : '' %>" title="<%= compra.numero %>"><%= compra.numero || '—' %></a>
             </td>
             <td><span class="recorte"<% if (compra.proveedor || compra.referencia) { %> title="<%= compra.referencia ? compra.proveedor + ' · ' + compra.referencia : compra.proveedor %>"<% } %>><%= compra.proveedor || '—' %></span></td>
             <td><span class="recorte"<% if (compra.titulo) { %> title="<%= compra.titulo %>"<% } %>><%= compra.titulo || '—' %></span></td>

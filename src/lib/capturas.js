@@ -179,10 +179,10 @@ function puedeVerRemitoAsignado(user, doc) {
   if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
   const nav = require('./navVisibilidad').navDe(user);
   if (doc.clase === 'comun' || doc.ordenCargadaTipo === 'entrega') {
-    return Boolean(nav.stock || nav.ventas || nav.ordenesVenta || nav.ingenieria);
+    return Boolean(nav.stock || nav.ventas || nav.ordenesVenta || nav.ingenieria || nav.administracion);
   }
   if (doc.clase === 'proveedor' || doc.ordenCargadaTipo === 'compra') {
-    return Boolean(nav.compras || nav.tercerizacion);
+    return Boolean(nav.compras || nav.tercerizacion || nav.administracion);
   }
   return false;
 }
@@ -191,7 +191,7 @@ function puedeVerFacturaAsignada(user, doc) {
   if (!user || !doc || doc.tipo !== 'factura' || doc.clase !== 'proveedores' || !doc.ordenCargadaId) return false;
   if (user.nivel === 'administrador' || user.nivel === 'supervisor') return true;
   const nav = require('./navVisibilidad').navDe(user);
-  return Boolean(nav.compras || nav.tercerizacion);
+  return Boolean(nav.compras || nav.tercerizacion || nav.administracion);
 }
 
 function puedeAbrirCaptura(user, doc) {

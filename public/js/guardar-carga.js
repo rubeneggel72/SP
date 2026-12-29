@@ -56,6 +56,12 @@
     return esActualizar(form);
   }
 
+  function abreOtraVentana(form, submitter) {
+    const propio = submitter && submitter.getAttribute('formtarget');
+    const target = String(propio || form.getAttribute('target') || '').trim();
+    return Boolean(target && target !== '_self' && target !== '_parent' && target !== '_top');
+  }
+
   function mostrarNavegacion() {
     navegando = true;
     marcaCarga(true);
@@ -154,6 +160,7 @@
   document.addEventListener('submit', (event) => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || event.defaultPrevented || formExcluido(form)) return;
+    if (abreOtraVentana(form, event.submitter)) return;
     mostrarNavegacion();
   });
 

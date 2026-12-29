@@ -112,7 +112,17 @@ router.post('/compras/actualizar', requireSeccion('compras'), asyncRoute(async (
   return terminarActualizacion(req, res, '/compras');
 }));
 
-router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) => {
+function consultaCompras(user) {
+  return veSeccion(user, 'administracion') && !veSeccion(user, 'compras');
+}
+
+function desdeCompras(req) {
+  if (req.query.desde === 'administracion' && veSeccion(req.session.user, 'administracion')) return 'administracion';
+  if (consultaCompras(req.session.user)) return 'administracion';
+  return '';
+}
+
+router.get('/compras', requireAlgunaSeccion(['compras', 'administracion']), asyncRoute(async (req, res) => {
   const q = String(req.query.q || '');
   const col = Object.prototype.hasOwnProperty.call(ORDEN, req.query.col) ? req.query.col : '';
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
@@ -138,21 +148,26 @@ router.get('/compras', requireSeccion('compras'), asyncRoute(async (req, res) =>
   const pagina = Math.min(pageNum(req.query.page), paginas);
   lista.sort(comparar(col || 'numero', col ? dir : 'desc'));
   lista = lista.slice((pagina - 1) * PAGE_SIZE, pagina * PAGE_SIZE);
+  const desde = desdeCompras(req);
   const hrefColumna = (clave) => {
     const params = new URLSearchParams();
+    if (desde) params.set('desde', desde);
     if (q) params.set('q', q);
     params.set('col', clave);
     params.set('dir', col === clave && dir === 'asc' ? 'desc' : 'asc');
     return `/compras?${params}`;
   };
   const extra = {};
+  if (desde) extra.desde = desde;
   if (col) {
     extra.col = col;
     extra.dir = dir;
   }
   res.render('compras', {
-    title: 'Compras',
-    seccion: 'compras',
+    title: desde === 'administracion' ? 'Órdenes de compra' : 'Compras',
+    seccion: desde === 'administracion' ? 'compras-admin' : 'compras',
+    desde,
+    consulta: consultaCompras(req.session.user) || desde === 'administracion',
     compras: lista,
     q,
     col,
@@ -412,7 +427,7 @@ router.post('/compras/materiales/generar', requireSeccion('compras'), asyncRoute
   }
 }));
 
-router.get('/compras/:id/pdf', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id/pdf', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   try {
@@ -464,7 +479,7 @@ router.post('/compras/:id/whatsapp', requireAlgunaSeccion(['compras', 'terceriza
   return res.redirect(volver);
 }));
 
-router.get('/compras/:id/excel', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id/excel', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   try {
@@ -478,7 +493,7 @@ router.get('/compras/:id/excel', requireAlgunaSeccion(['compras', 'tercerizacion
   }
 }));
 
-router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   let orden;
@@ -492,7 +507,8 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
   }
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
   const desdeTercerizacion = req.query.desde === 'tercerizacion';
-  if (!veSeccion(req.session.user, 'compras')) {
+  const desdeAdministracion = desdeCompras(req) === 'administracion';
+  if (!veSeccion(req.session.user, 'compras') || desdeAdministracion) {
     orden.editable = false;
     orden.puedeRecibir = false;
     orden.puedeFactura = false;
@@ -515,14 +531,14 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion']), a
     remito.ordenCargadaTipo = 'compra';
     remito.puedeVer = puedeAbrirCaptura(req.session.user, remito);
   });
-  const llevaRemito = orden.estado === 'purchase' && (orden.recibeMercaderia || remitosOrden.length > 0);
-  const puedeAsignar = llevaRemito && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
+  const llevaRemito = remitosOrden.length > 0 || (orden.estado === 'purchase' && orden.recibeMercaderia);
+  const puedeAsignar = orden.estado === 'purchase' && !desdeAdministracion && veSeccion(req.session.user, 'compras') && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
   const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('proveedor') : [];
   const dolar = await cotizacionOficial();
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
-    seccion: desdeTercerizacion ? 'produccion' : 'compras',
-    desde: desdeTercerizacion ? 'tercerizacion' : '',
+    seccion: desdeTercerizacion ? 'produccion' : (desdeAdministracion ? 'compras-admin' : 'compras'),
+    desde: desdeTercerizacion ? 'tercerizacion' : (desdeAdministracion ? 'administracion' : ''),
     orden,
     facturasOrden,
     remitosOrden,
@@ -700,7 +716,7 @@ router.post('/compras/:id/factura/:capturaId/quitar', requireSeccion('compras'),
   return res.redirect(`/compras/${id}`);
 }));
 
-router.get('/compras/:id/actividad', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id/actividad', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).json({ error: 'La orden no existe.' });
   try {
@@ -730,7 +746,7 @@ router.post('/compras/:id/actividad', requireSeccion('compras'), asyncRoute(asyn
   }
 }));
 
-router.get('/compras/:id/adjuntos', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id/adjuntos', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).json({ error: 'La orden no existe.' });
   try {
@@ -751,7 +767,7 @@ router.post('/compras/:id/adjuntos', requireSeccion('compras'), recibirAdjunto, 
   }
 }));
 
-router.get('/compras/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['compras', 'tercerizacion']), asyncRoute(async (req, res) => {
+router.get('/compras/:id/adjuntos/:adjuntoId', requireAlgunaSeccion(['compras', 'tercerizacion', 'administracion']), asyncRoute(async (req, res) => {
   const id = idCompra(req.params.id);
   if (!id) return res.status(404).json({ error: 'La orden no existe.' });
   try {

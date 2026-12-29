@@ -9,7 +9,7 @@
       if (localStorage.getItem('sputnik-tema') === 'claro') document.documentElement.removeAttribute('data-tema');
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="/css/app.css?v=414">
+  <link rel="stylesheet" href="/css/app.css?v=422">
   <link rel="icon" href="/favicon-ec.png?v=4" type="image/png" sizes="64x64">
   <link rel="shortcut icon" href="/favicon.ico?v=4">
 </head>
@@ -159,14 +159,16 @@
         <% if (nav.administracion || nav.contabilidad) { %>
         <div class="menu">
           <% if (nav.administracion) { %>
-          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' || seccion === 'gastos' || seccion === 'viaticos' || seccion === 'recuperoiva' || seccion === 'reciboadelanto' || seccion === 'arca' || seccion === 'colppy' ? ' activo' : '' %>">Administración</span>
+          <span class="sin-destino<%= seccion === 'administracion' || seccion === 'contabilidad' || seccion === 'clientes' || seccion === 'gastos' || seccion === 'viaticos' || seccion === 'recuperoiva' || seccion === 'reciboadelanto' || seccion === 'arca' || seccion === 'colppy' || seccion === 'compras-admin' || seccion === 'ventas-admin' ? ' activo' : '' %>">Administración</span>
           <% } else { %>
           <a class="<%= seccion === 'contabilidad' ? 'activo' : '' %>" href="/administracion/contabilidad">Contabilidad</a>
           <% } %>
           <% if (nav.administracion) { %>
           <div class="submenu">
             <a class="<%= seccion === 'clientes' ? 'activo' : '' %>" href="/administracion/clientes">Clientes</a>
-            <a class="<%= seccion === 'gastos' ? 'activo' : '' %>" href="/administracion/gastos">Gastos</a>
+            <a class="<%= seccion === 'gastos' ? 'activo' : '' %>" href="/administracion/gastos">Facturas</a>
+            <a class="<%= seccion === 'compras-admin' ? 'activo' : '' %>" href="/compras?desde=administracion">Órdenes de compra</a>
+            <a class="<%= seccion === 'ventas-admin' ? 'activo' : '' %>" href="/ventas?desde=administracion">Órdenes de venta</a>
             <a class="<%= seccion === 'viaticos' ? 'activo' : '' %>" href="/administracion/viaticos">Viáticos</a>
             <a class="<%= seccion === 'recuperoiva' ? 'activo' : '' %>" href="/administracion/recupero-iva">Recupero IVA</a>
             <a class="<%= seccion === 'reciboadelanto' ? 'activo' : '' %>" href="/administracion/recibo-adelanto">Recibo adelanto</a>

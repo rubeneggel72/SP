@@ -13,7 +13,7 @@
   </div>
   <div class="acciones-top">
     <a class="boton" href="<%= volver %>">Volver</a>
-    <% if (!orden.consulta) { %>
+    <% if (!orden.consulta || desde === 'administracion') { %>
     <button class="boton activo" type="button" id="btn-actividad" aria-expanded="true" aria-controls="panel-actividad">Actividad</button>
     <% } %>
   </div>
@@ -101,9 +101,11 @@
     </label>
     <label class="busca col-4">
       <span class="etiqueta-lupa">Cliente
+        <% if (!orden.consulta) { %>
         <a class="lupa-lista" href="/ventas/elegir-clientes?volver=<%= encodeURIComponent('/ventas/' + orden.id) %>" title="Ver clientes" aria-label="Ver clientes">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 16.5 21 21.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </a>
+        <% } %>
       </span>
       <input type="text" name="cliente" value="<%= orden.cliente %>" autocomplete="off" aria-autocomplete="list" data-sugerencias="/ventas/clientes" data-extra="ciudad" <%= orden.estado === 'sale' || !orden.editable ? 'readonly' : '' %>>
       <% if (orden.editable && orden.estado !== 'sale') { %>
@@ -199,15 +201,15 @@
   </div>
   <p id="forzar-aviso" class="estado" role="status"></p>
   <div class="venta-marcas">
-    <% if (orden.estado === 'sale' && (nav.ingenieria || orden.proyectoId)) { %>
+    <% if (orden.estado === 'sale' && (nav.ingenieria || orden.proyectoId) && (!orden.consulta || orden.proyectoId)) { %>
     <label class="check">Proyecto
       <% if (orden.proyectoId) { %>
         <input type="checkbox" checked disabled aria-label="Proyecto">
         <a href="/proyectos/<%= orden.proyectoId %>">Ver proyecto</a>
-        <% if (currentUser && currentUser.nivel === 'administrador') { %>
+        <% if (!orden.consulta && currentUser && currentUser.nivel === 'administrador') { %>
           <button class="venta-proyecto-borrar" type="submit" form="form-proyecto-borrar">Eliminar proyecto</button>
         <% } %>
-      <% } else { %>
+      <% } else if (!orden.consulta) { %>
         <input type="checkbox" name="proyecto" value="1" form="form-proyecto" onchange="this.form.submit()" aria-label="Crear proyecto">
       <% } %>
     </label>
@@ -659,21 +661,26 @@
     <% } %>
   <% }) %>
 <% } %>
-<aside <% if (!orden.consulta) { %>id="panel-actividad"<% } %> class="actividad-panel" data-base="/ventas/<%= orden.id %>/actividad"<% if (!orden.consulta) { %> data-adjuntos="/ventas/<%= orden.id %>/adjuntos"<% } else { %> hidden<% } %>>
+<% const verDocumentosConsulta = Boolean(orden.consulta && desde === 'administracion'); %>
+<aside <% if (!orden.consulta || verDocumentosConsulta) { %>id="panel-actividad"<% } %> class="actividad-panel" data-base="/ventas/<%= orden.id %>/actividad"<% if (!orden.consulta || verDocumentosConsulta) { %> data-adjuntos="/ventas/<%= orden.id %>/adjuntos"<% } else { %> hidden<% } %><%- verDocumentosConsulta ? ' data-solo-lectura="1"' : '' %>>
   <div class="actividad-cabeza">
     <h2>Actividad</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
   </div>
   <div class="actividad-modos">
+    <% if (!verDocumentosConsulta) { %>
     <button type="button" class="actividad-modo activo" id="btn-actividad-mensaje" data-tipo="mensaje">Enviar mensaje</button>
-    <% if (!orden.consulta) { %><%- include('partials/actividad-gancho') %><% } %>
+    <% } %>
+    <% if (!orden.consulta || verDocumentosConsulta) { %><%- include('partials/actividad-gancho') %><% } %>
   </div>
+  <% if (!verDocumentosConsulta) { %>
   <form id="form-actividad" class="actividad-form">
     <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí un mensaje…" required></textarea>
     <p id="actividad-error" class="actividad-error" role="status"></p>
     <button class="primario" type="submit" id="actividad-publicar">Enviar</button>
   </form>
-  <% if (!orden.consulta) { %><%- include('partials/actividad-adjuntos') %><% } %>
+  <% } %>
+  <% if (!orden.consulta || verDocumentosConsulta) { %><%- include('partials/actividad-adjuntos', { adjuntosSoloLectura: verDocumentosConsulta }) %><% } %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
 <dialog class="panel" id="popup-entregas">
@@ -1450,8 +1457,8 @@ document.querySelectorAll('form[id^="despacho-"]').forEach(function (form) {
 <script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/proveedores.js?v=3"></script>
 <script src="/js/empresa.js?v=1"></script>
-<script src="/js/actividad.js?v=10"></script>
-<% if (!orden.consulta) { %><script src="/js/adjuntos.js?v=8"></script><% } %>
+<script src="/js/actividad.js?v=12"></script>
+<% if (!orden.consulta || (orden.consulta && desde === 'administracion')) { %><script src="/js/adjuntos.js?v=9"></script><% } %>
 <% if (orden.puedeAgregar && !orden.consulta) { %>
 <script>
 (() => {

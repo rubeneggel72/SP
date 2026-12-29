@@ -654,9 +654,9 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   if (q) extra.q = q;
   const volverGastos = `/administracion/gastos?${new URLSearchParams(extra).toString()}`;
   res.render('administracion-docs', {
-    title: 'Gastos',
+    title: 'Facturas',
     seccion: 'gastos',
-    titulo: 'Gastos',
+    titulo: 'Facturas',
     ayuda: `${total} ${total === 1 ? 'registro' : 'registros'}${q ? ` para «${q}»` : ''}. Entran las facturas de Sputnik, los comprobantes recibidos de ARCA y las facturas de compra de Colppy. El neto real suma las facturas de Sputnik.`,
     totalTodo: textoTotal(sumaNetoReal(filtradas)),
     totalEtiqueta: 'Neto real',

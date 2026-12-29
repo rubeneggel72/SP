@@ -2,10 +2,10 @@
 <div class="encabezado">
   <div>
     <h1><%= orden.numero %></h1>
-    <p class="ayuda"><% if (orden.estado === 'draft' || orden.estado === 'sent') { %>Pedido de cotización<% if (orden.proveedor) { %> de <%= orden.proveedor %><% } %>. Confirmá el pedido para convertirlo en orden de compra.<% } else { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo.<% } %></p>
+    <p class="ayuda"><% if (!orden.editable) { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.estado === 'draft' || orden.estado === 'sent') { %>Pedido de cotización<% if (orden.proveedor) { %> de <%= orden.proveedor %><% } %>. Confirmá el pedido para convertirlo en orden de compra.<% } else { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo.<% } %></p>
   </div>
   <div class="acciones-top">
-    <a class="boton" href="<%= desde === 'tercerizacion' ? '/produccion/tercerizacion' : '/compras' %>">Volver</a>
+    <a class="boton" href="<%= desde === 'tercerizacion' ? '/produccion/tercerizacion' : (desde === 'administracion' ? '/compras?desde=administracion' : '/compras') %>">Volver</a>
     <button class="boton activo" type="button" id="btn-actividad" aria-expanded="true" aria-controls="panel-actividad">Actividad</button>
   </div>
 </div>
@@ -43,6 +43,7 @@
       </form>
     <% } %>
     <a class="boton" id="btn-imprimir-compra" href="/compras/<%= orden.id %>/pdf" target="_blank" rel="noopener noreferrer">Imprimir</a>
+    <% if (orden.editable || desde === 'tercerizacion') { %>
     <form method="post" action="/compras/<%= orden.id %>/whatsapp" id="form-whatsapp-compra">
       <% if (desde === 'tercerizacion') { %><input type="hidden" name="desde" value="tercerizacion"><% } %>
       <input type="hidden" name="ingles" value="">
@@ -51,6 +52,7 @@
       <input type="hidden" name="sinIva" value="">
       <button class="boton" type="submit">Enviarme por Whatsapp</button>
     </form>
+    <% } %>
     <a class="boton" id="btn-excel-compra" href="/compras/<%= orden.id %>/excel">Excel</a>
     <% if (orden.puedeCancelar) { %>
       <form method="post" action="/compras/<%= orden.id %>/accion" onsubmit="return confirm('¿Cancelar esta orden de compra?')">
@@ -363,7 +365,7 @@
 <script src="/js/elegir-lista.js?v=3"></script>
 <script src="/js/proveedores.js?v=2"></script>
 <script src="/js/empresa.js?v=1"></script>
-<aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos">
+<aside id="panel-actividad" class="actividad-panel" data-base="/compras/<%= orden.id %>/actividad" data-solo-nota="1" data-adjuntos="/compras/<%= orden.id %>/adjuntos"<%- orden.editable ? '' : ' data-solo-lectura="1"' %>>
   <div class="actividad-cabeza">
     <h2>Actividad</h2>
     <button type="button" class="texto" id="actividad-cerrar" aria-label="Cerrar actividad">×</button>
@@ -394,16 +396,18 @@
       </article>
     <% }) %>
   </div>
+  <% if (orden.editable) { %>
   <form id="form-actividad" class="actividad-form">
     <textarea id="actividad-texto" maxlength="5000" rows="3" placeholder="Escribí una nota…" required></textarea>
     <p id="actividad-error" class="actividad-error" role="status"></p>
     <button class="primario" type="submit" id="actividad-publicar">Agregar nota</button>
   </form>
-  <%- include('partials/actividad-adjuntos') %>
+  <% } %>
+  <%- include('partials/actividad-adjuntos', { adjuntosSoloLectura: !orden.editable }) %>
   <div id="actividad-lista" class="actividad-lista" aria-live="polite"></div>
 </aside>
-<script src="/js/actividad.js?v=10"></script>
-<script src="/js/adjuntos.js?v=8"></script>
+<script src="/js/actividad.js?v=12"></script>
+<script src="/js/adjuntos.js?v=9"></script>
 <script>
   (function () {
     const boton = document.getElementById('btn-facturas');

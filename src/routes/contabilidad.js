@@ -5,15 +5,32 @@ const { avisar } = require('../lib/flash');
 const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, coincideBusqueda } = require('../lib/texto');
+const mongoose = require('mongoose');
 const {
   TIPOS,
   sincronizarContabilidad,
   leerMovimientos,
+  leerImpagas,
   leerMovimiento,
   guardarMovimiento,
   accionMovimiento,
   buscarContactos,
 } = require('../lib/contabilidad');
+const {
+  datosPago,
+  crearBorrador,
+  ordenVisible,
+  ordenGuardada,
+  guardarOrden,
+  borrarBorrador,
+  vistaOrden,
+  listarAdjuntosPago,
+  subirAdjuntoPago,
+  bajarAdjuntoPago,
+  borrarAdjuntoPago,
+} = require('../lib/pagoContabilidad');
+const { enviarAdjunto } = require('../lib/adjuntos');
+const { recibirAdjunto } = require('../lib/subirAdjunto');
 
 const PAGE_SIZE = 20;
 const FILTROS = [
@@ -96,6 +113,106 @@ router.post('/administracion/contabilidad/actualizar', requireSeccion('contabili
     avisar(req, 'error', mensajeError(err, 'No se pudo sincronizar la contabilidad.'));
   }
   return terminarActualizacion(req, res, '/administracion/contabilidad');
+}));
+
+router.get('/administracion/contabilidad/impagas', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const facturas = await leerImpagas(req.query.contacto, req.query.tipo);
+    return res.json({ facturas });
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: 'No se pudieron leer las facturas impagas.', facturas: [] });
+  }
+}));
+
+router.get('/administracion/contabilidad/pago-datos', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    return res.json(await datosPago());
+  } catch (err) {
+    return res.status(err.status || 502).json({ error: mensajeError(err, 'No se pudo leer el próximo número de orden de pago.') });
+  }
+}));
+
+router.post('/administracion/contabilidad/pagos/borrador', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const usuario = (req.session.user && (req.session.user.nombre || req.session.user.email)) || '';
+    return res.json(await crearBorrador(req.body && req.body.contacto, usuario));
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudo preparar la orden de pago.') });
+  }
+}));
+
+router.post('/administracion/contabilidad/pagos', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const usuario = (req.session.user && (req.session.user.nombre || req.session.user.email)) || '';
+    return res.json(await guardarOrden(req.body && req.body.id, req.body || {}, usuario));
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudo guardar la orden de pago.') });
+  }
+}));
+
+router.get('/administracion/contabilidad/pagos/:id', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const orden = await ordenGuardada(req.params.id);
+    return res.render('contabilidad-pago', {
+      title: `O/P ${orden.puntoOp}-${orden.numeroOp}`,
+      seccion: 'contabilidad',
+      orden: vistaOrden(orden),
+      imprimir: req.query.imprimir === '1',
+    });
+  } catch (err) {
+    return abrirError(res, err, 'No se pudo abrir la orden de pago.');
+  }
+}));
+
+router.delete('/administracion/contabilidad/pagos/:id', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    await borrarBorrador(req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudo descartar la orden de pago.') });
+  }
+}));
+
+router.get('/administracion/contabilidad/pagos/:id/adjuntos', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const orden = await ordenVisible(req.params.id);
+    return res.json({ adjuntos: await listarAdjuntosPago(orden._id) });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudieron leer los adjuntos.') });
+  }
+}));
+
+router.post('/administracion/contabilidad/pagos/:id/adjuntos', requireSeccion('contabilidad'), recibirAdjunto, asyncRoute(async (req, res) => {
+  try {
+    const orden = await ordenVisible(req.params.id);
+    const usuario = (req.session.user && (req.session.user.nombre || req.session.user.email)) || '';
+    const adjunto = await subirAdjuntoPago(orden._id, req.file, usuario);
+    return res.json({ adjunto });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudo subir el adjunto.') });
+  }
+}));
+
+router.get('/administracion/contabilidad/pagos/:id/adjuntos/:adjuntoId', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const orden = await ordenVisible(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.adjuntoId)) return res.status(404).json({ error: 'El adjunto no existe.' });
+    return enviarAdjunto(res, await bajarAdjuntoPago(orden._id, req.params.adjuntoId));
+  } catch (err) {
+    const mensaje = err.status ? err.message : 'No se pudo abrir el adjunto.';
+    return res.status(err.status || 500).json({ error: mensaje });
+  }
+}));
+
+router.delete('/administracion/contabilidad/pagos/:id/adjuntos/:adjuntoId', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
+  try {
+    const orden = await ordenVisible(req.params.id);
+    if (!mongoose.isValidObjectId(req.params.adjuntoId)) return res.status(404).json({ error: 'El adjunto no existe.' });
+    await borrarAdjuntoPago(orden._id, req.params.adjuntoId);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: mensajeError(err, 'No se pudo borrar el adjunto.') });
+  }
 }));
 
 router.get('/administracion/contabilidad', requireSeccion('contabilidad'), asyncRoute(async (req, res) => {
