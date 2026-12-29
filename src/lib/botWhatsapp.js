@@ -68,9 +68,29 @@ function telefonoCanon(valor) {
   return digitos;
 }
 
+function numerosDeUsuario(usuario) {
+  if (!usuario) return [];
+  const lista = [];
+  function agregar(telefono, canon) {
+    const numero = telefonoCanon(canon || telefono);
+    if (!numero || lista.some((item) => mismoTelefono(item.telefonoCanon, numero))) return;
+    lista.push({
+      telefono: String(telefono || numero).trim().slice(0, 32),
+      telefonoCanon: numero,
+    });
+  }
+  agregar(usuario.whatsapp, usuario.whatsappCanon);
+  (usuario.whatsapps || []).forEach((item) => agregar(item && item.telefono, item && item.telefonoCanon));
+  return lista;
+}
+
 function telefonoDeUsuario(usuario) {
-  if (!usuario) return '';
-  return telefonoCanon(usuario.whatsapp || usuario.whatsappCanon || '');
+  const primero = numerosDeUsuario(usuario)[0];
+  return primero ? primero.telefonoCanon : '';
+}
+
+function usuarioTieneTelefono(usuario, telefono) {
+  return numerosDeUsuario(usuario).some((item) => mismoTelefono(item.telefonoCanon, telefono));
 }
 
 function mismoTelefono(a, b) {
@@ -255,8 +275,8 @@ async function pasarNumerosAUsuarios() {
     if (!usuario || usuario.whatsappCanon) continue;
     const canon = telefonoCanon(fila.telefonoCanon || fila.telefono);
     if (canon.length < 10) continue;
-    const ocupado = await User.findOne({ whatsappCanon: canon }).select('_id').lean();
-    if (ocupado) continue;
+    const otros = await User.find().select('whatsapp whatsappCanon whatsapps').lean();
+    if (otros.some((otro) => usuarioTieneTelefono(otro, canon))) continue;
     await User.updateOne({ _id: usuario._id }, { $set: { whatsapp: fila.telefono || canon, whatsappCanon: canon } });
   }
 }
@@ -265,10 +285,16 @@ async function usuarioDeTelefono(telefono) {
   const canon = telefonoCanon(telefono);
   if (!canon) return null;
   await pasarNumerosAUsuarios();
-  const usuarios = await User.find({ whatsappCanon: { $gt: '' } }).select('nombre email nivel whatsapp whatsappCanon').lean();
-  const usuario = usuarios.find((item) => mismoTelefono(item.whatsappCanon || item.whatsapp, canon));
+  const usuarios = await User.find({
+    $or: [
+      { whatsappCanon: { $gt: '' } },
+      { 'whatsapps.telefonoCanon': { $gt: '' } },
+    ],
+  }).select('nombre email nivel whatsapp whatsappCanon whatsapps').lean();
+  const usuario = usuarios.find((item) => usuarioTieneTelefono(item, canon));
   if (!usuario) return null;
-  return { usuario, telefonoCanon: usuario.whatsappCanon || canon };
+  const propio = numerosDeUsuario(usuario).find((item) => mismoTelefono(item.telefonoCanon, canon));
+  return { usuario, telefonoCanon: (propio && propio.telefonoCanon) || canon };
 }
 
 function zonasDe(usuario) {
@@ -431,10 +457,15 @@ async function pasarCharlasAMensajes() {
   const corte = corteMensajes(config.diasMensajes);
   const [charlas, usuarios] = await Promise.all([
     BotWhatsappCharla.find().select('telefonoCanon mensajes').lean(),
-    User.find({ whatsappCanon: { $gt: '' } }).select('nombre email whatsapp whatsappCanon').lean(),
+    User.find({
+      $or: [
+        { whatsappCanon: { $gt: '' } },
+        { 'whatsapps.telefonoCanon': { $gt: '' } },
+      ],
+    }).select('nombre email whatsapp whatsappCanon whatsapps').lean(),
   ]);
   for (const charla of charlas) {
-    const usuario = usuarios.find((item) => mismoTelefono(item.whatsappCanon || item.whatsapp, charla.telefonoCanon)) || null;
+    const usuario = usuarios.find((item) => usuarioTieneTelefono(item, charla.telefonoCanon)) || null;
     const mensajes = charla.mensajes || [];
     for (let i = 0; i < mensajes.length; i += 1) {
       const mensaje = mensajes[i];
@@ -509,6 +540,8 @@ async function textoEducacion() {
 module.exports = {
   telefonoCanon,
   telefonoDeUsuario,
+  numerosDeUsuario,
+  usuarioTieneTelefono,
   mismoTelefono,
   pasarNumerosAUsuarios,
   leerConfig,

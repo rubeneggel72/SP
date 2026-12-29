@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la patente, la contraseña y el rol. El bot solo responde a esos números. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
+    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la patente, la contraseña y el rol. El bot responde a todos los números de cada persona. Con el + se agrega otro. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>
@@ -38,7 +38,24 @@
               </form>
             </td>
             <td>
-              <input form="perfil-<%= u._id %>" type="text" name="whatsapp" maxlength="32" value="<%= u.whatsapp || '' %>" placeholder="54911..." autocomplete="off" aria-label="WhatsApp de <%= u.email %>">
+              <% const numeros = u.numeros || []; %>
+              <div class="whatsapps-usuario">
+                <div class="whatsapp-lista">
+                  <% if (numeros.length > 1) { %>
+                    <select class="whatsapp-desplegable" aria-label="WhatsApp de <%= u.email %>">
+                      <% numeros.forEach(function (numero) { %>
+                        <option value="<%= numero.telefono %>"><%= numero.telefono %></option>
+                      <% }) %>
+                    </select>
+                    <% numeros.forEach(function (numero) { %>
+                      <input form="perfil-<%= u._id %>" type="hidden" name="whatsapp" value="<%= numero.telefono %>">
+                    <% }) %>
+                  <% } else { %>
+                    <input form="perfil-<%= u._id %>" type="text" name="whatsapp" maxlength="32" value="<%= (numeros[0] && numeros[0].telefono) || u.whatsapp || '' %>" placeholder="54911..." autocomplete="off" aria-label="WhatsApp de <%= u.email %>">
+                  <% } %>
+                </div>
+                <button form="perfil-<%= u._id %>" class="boton whatsapp-mas" type="button" aria-label="Agregar otro WhatsApp de <%= u.email %>">+</button>
+              </div>
             </td>
             <td>
               <input form="perfil-<%= u._id %>" class="patente-usuario" type="text" name="patente" maxlength="12" value="<%= u.patente || '' %>" placeholder="AB123CD" autocomplete="off" spellcheck="false" aria-label="Patente de <%= u.email %>">
@@ -134,4 +151,23 @@
     <button class="primario" type="submit">Guardar</button>
   </form>
 </section>
+<script>
+  document.querySelectorAll('.whatsapp-mas').forEach(function (boton) {
+    boton.addEventListener('click', function () {
+      const caja = boton.closest('.whatsapps-usuario');
+      const lista = caja && caja.querySelector('.whatsapp-lista');
+      if (!lista) return;
+      const campo = document.createElement('input');
+      campo.type = 'text';
+      campo.name = 'whatsapp';
+      campo.maxLength = 32;
+      campo.placeholder = '54911...';
+      campo.autocomplete = 'off';
+      campo.setAttribute('form', boton.getAttribute('form') || '');
+      campo.setAttribute('aria-label', 'Nuevo WhatsApp');
+      lista.appendChild(campo);
+      campo.focus();
+    });
+  });
+</script>
 <%- include('partials/footer') %>

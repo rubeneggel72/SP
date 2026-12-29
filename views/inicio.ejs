@@ -1,5 +1,14 @@
 <%- include('partials/header', { claseCuerpo: 'inicio' }) %>
 <% const quien = currentUser.nombre || currentUser.email; %>
+<div class="inicio-panel">
+<% if (typeof chiste !== 'undefined' && chiste) { %>
+<div class="chiste-slide" aria-label="Chiste del día">
+  <span class="chiste-etiqueta">Chiste del día</span>
+  <div class="chiste-pista">
+    <p class="chiste-texto"><%= chiste %></p>
+  </div>
+</div>
+<% } %>
 <section class="bienvenida">
   <div class="bienvenida-quien">
     <% if (currentUser.avatar) { %>
@@ -146,4 +155,5 @@
     <% } %>
   </nav>
 </section>
+</div>
 <%- include('partials/footer') %>

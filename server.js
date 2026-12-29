@@ -43,6 +43,7 @@ const sysRoutes = require('./src/routes/sys');
 const { aplicarClaveGuardada } = require('./src/lib/claveOdoo');
 const { aplicarConfigSpmovil } = require('./src/lib/claveSpmovil');
 const { traerEscaneosViejos } = require('./src/models/Captura');
+const { chisteDelDia, vigilarChisteDia } = require('./src/lib/chisteDia');
 const { cargarNav } = require('./src/lib/navVisibilidad');
 const TiempoProduccion = require('./src/models/TiempoProduccion');
 const ValorHora = require('./src/models/ValorHora');
@@ -124,10 +125,16 @@ app.use(notificacionRoutes);
 app.use(chatRoutes);
 app.use(sysRoutes);
 
-app.get('/', (req, res) => {
+app.get('/', async (req, res) => {
   if (!req.session.user) return res.redirect('/login');
   res.locals.seccion = 'inicio';
-  return res.render('inicio', { title: 'Inicio' });
+  let chiste = '';
+  try {
+    chiste = await chisteDelDia();
+  } catch (err) {
+    chiste = '';
+  }
+  return res.render('inicio', { title: 'Inicio', chiste });
 });
 
 app.use((req, res) => {
@@ -176,6 +183,7 @@ connectDB(MONGO_URI)
       console.log(`Sputnik listo en http://localhost:${PORT}`);
       vigilarComprasKm();
       vigilarArca();
+      vigilarChisteDia();
       iniciarSesionWhatsapp().catch(() => {
         console.error('No se pudo retomar la sesión de WhatsApp.');
       });

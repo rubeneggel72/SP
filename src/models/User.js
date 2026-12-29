@@ -11,6 +11,10 @@ const userSchema = new mongoose.Schema(
     avatar: { type: String, default: '' },
     whatsapp: { type: String, default: '', trim: true, maxlength: 32 },
     whatsappCanon: { type: String, default: '', trim: true },
+    whatsapps: [{
+      telefono: { type: String, default: '', trim: true, maxlength: 32 },
+      telefonoCanon: { type: String, default: '', trim: true },
+    }],
     patente: { type: String, default: '', trim: true, maxlength: 10 },
   },
   { timestamps: true }

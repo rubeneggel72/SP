@@ -13,7 +13,7 @@ const { TIPOS_AVISO, avisosPorRol, guardarAvisosPorRol } = require('../lib/notif
 const { SECCIONES_NAV, navPorRol, guardarNavPorRol } = require('../lib/navVisibilidad');
 const { propagarPerfil } = require('../lib/perfil');
 const { fotoVisible } = require('../lib/foto');
-const { telefonoCanon, mismoTelefono, pasarNumerosAUsuarios } = require('../lib/botWhatsapp');
+const { telefonoCanon, mismoTelefono, numerosDeUsuario, pasarNumerosAUsuarios } = require('../lib/botWhatsapp');
 const { patenteDe } = require('../lib/capturas');
 
 const AVATARES = path.join(__dirname, '../../public/avatars');
@@ -126,6 +126,7 @@ router.get('/usuarios', requireAdmin, asyncRoute(async (req, res) => {
   await Promise.all(usuarios.map(async (usuario) => {
     usuario.avatar = await fotoVisible(usuario);
     usuario.clave = descifrarClave(usuario.claveVisible);
+    usuario.numeros = numerosDeUsuario(usuario);
     delete usuario.claveVisible;
   }));
   const avisosDeRol = await avisosPorRol();
@@ -190,23 +191,33 @@ router.post('/usuarios/:id/perfil', requireAdmin, subirAvatar, asyncRoute(async 
   }
   const nombreAnterior = user.nombre || '';
   user.nombre = String(req.body.nombre || '').trim().slice(0, 80);
-  const whatsapp = String(req.body.whatsapp || '').trim().slice(0, 32);
-  const canon = whatsapp ? telefonoCanon(whatsapp) : '';
-  if (whatsapp && canon.length < 10) {
-    if (req.file) borrarArchivoAvatar(`/avatars/${req.file.filename}`);
-    avisar(req, 'error', 'El WhatsApp tiene que tener código de área y, si es de Argentina, el 9 del celular.');
-    return res.redirect('/usuarios');
+  const pedidos = []
+    .concat(req.body.whatsapp || [])
+    .map((valor) => String(valor || '').trim().slice(0, 32))
+    .filter(Boolean);
+  const numeros = [];
+  for (const whatsapp of pedidos) {
+    const canon = telefonoCanon(whatsapp);
+    if (canon.length < 10) {
+      if (req.file) borrarArchivoAvatar(`/avatars/${req.file.filename}`);
+      avisar(req, 'error', 'El WhatsApp tiene que tener código de área y, si es de Argentina, el 9 del celular.');
+      return res.redirect('/usuarios');
+    }
+    if (numeros.some((item) => mismoTelefono(item.telefonoCanon, canon))) continue;
+    numeros.push({ telefono: whatsapp, telefonoCanon: canon });
   }
-  if (canon) {
-    const otros = await User.find({ _id: { $ne: user._id }, whatsappCanon: { $gt: '' } }).select('whatsapp whatsappCanon').lean();
-    if (otros.some((otro) => mismoTelefono(otro.whatsappCanon || otro.whatsapp, canon))) {
+  if (numeros.length) {
+    const otros = await User.find({ _id: { $ne: user._id } }).select('whatsapp whatsappCanon whatsapps').lean();
+    const repetido = numeros.find((numero) => otros.some((otro) => numerosDeUsuario(otro).some((item) => mismoTelefono(item.telefonoCanon, numero.telefonoCanon))));
+    if (repetido) {
       if (req.file) borrarArchivoAvatar(`/avatars/${req.file.filename}`);
       avisar(req, 'error', 'Ese WhatsApp ya está cargado en otro usuario.');
       return res.redirect('/usuarios');
     }
   }
-  user.whatsapp = whatsapp;
-  user.whatsappCanon = canon;
+  user.whatsapp = numeros[0] ? numeros[0].telefono : '';
+  user.whatsappCanon = numeros[0] ? numeros[0].telefonoCanon : '';
+  user.whatsapps = numeros;
   user.patente = patenteDe(req.body.patente);
   aplicarAvatar(user, req.file);
   await user.save();

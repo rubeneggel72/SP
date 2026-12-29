@@ -2928,6 +2928,11 @@ dialog.panel.popup-arca .ayuda { margin: 0 0 28px; font-size: 1.02rem; }
 .tabla-panel .inline input[type="text"] { width: 180px; }
 .tabla-panel .clave-usuario input[type="text"] { width: 160px; }
 .tabla-panel .patente-usuario { width: 110px; text-transform: uppercase; }
+.whatsapps-usuario { display: flex; align-items: flex-start; gap: 6px; }
+.whatsapp-lista { display: flex; flex-direction: column; gap: 6px; }
+.whatsapp-lista input[type="text"],
+.whatsapp-desplegable { width: 180px; }
+.whatsapp-mas { min-width: 36px; padding: 6px 10px; font-size: 1.1rem; line-height: 1; }
 .tabla-panel .inline input[type="file"] { max-width: 220px; padding: 6px 8px; }
 
 html[data-tema="oscuro"] {
@@ -4096,6 +4101,55 @@ body.login main {
   overflow: hidden;
 }
 body.login .auth { position: relative; z-index: 1; margin: 0; }
+.inicio-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(1100px, 100%);
+}
+.chiste-slide {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  overflow: hidden;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.chiste-etiqueta {
+  flex: 0 0 auto;
+  color: var(--logo);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.chiste-pista { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.chiste-texto {
+  display: inline-block;
+  margin: 0;
+  padding-left: 100%;
+  color: var(--ink);
+  font-size: 0.98rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  animation: chiste-pasar 18s linear infinite;
+}
+@keyframes chiste-pasar {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chiste-texto { padding-left: 0; white-space: normal; animation: none; }
+}
 .bienvenida { position: relative; z-index: 1; display: flex; align-items: flex-start; justify-content: center; gap: 28px; }
 .bienvenida-quien,
 .bienvenida-nav {
@@ -4238,6 +4292,7 @@ body.tabla-entera .tabla-wrap {
 @media (max-width: 800px) {
   body.inicio { height: auto; overflow: auto; display: block; }
   body.inicio main { display: block; min-height: 0; padding: 20px 16px 40px; }
+  .inicio-panel { width: 100%; }
   .bienvenida { flex-direction: column; align-items: stretch; }
   .bienvenida-nav { column-count: 1; width: auto; }
 }
