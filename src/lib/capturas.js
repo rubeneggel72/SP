@@ -934,6 +934,158 @@ async function leerFactura(buffer, tipo) {
   }
 }
 
+function numeroCaja(valor) {
+  const n = Number(valor);
+  return Number.isFinite(n) ? n : null;
+}
+
+function cajaNormalizada(caja) {
+  if (!caja || typeof caja !== 'object') return null;
+  let x = numeroCaja(caja.x != null ? caja.x : caja.left);
+  let y = numeroCaja(caja.y != null ? caja.y : caja.top);
+  let ancho = numeroCaja(caja.ancho != null ? caja.ancho : (caja.w != null ? caja.w : caja.width));
+  let alto = numeroCaja(caja.alto != null ? caja.alto : (caja.h != null ? caja.h : caja.height));
+  if (x == null || y == null) return null;
+  if (ancho == null && caja.x2 != null) ancho = numeroCaja(caja.x2) - x;
+  if (alto == null && caja.y2 != null) alto = numeroCaja(caja.y2) - y;
+  if (ancho == null || alto == null || ancho <= 0 || alto <= 0) return null;
+  const escala = [x, y, ancho, alto, x + ancho, y + alto].some((n) => n > 1.5) ? 100 : 1;
+  x /= escala;
+  y /= escala;
+  ancho /= escala;
+  alto /= escala;
+  if (x < 0) {
+    ancho += x;
+    x = 0;
+  }
+  if (y < 0) {
+    alto += y;
+    y = 0;
+  }
+  if (x + ancho > 1) ancho = 1 - x;
+  if (y + alto > 1) alto = 1 - y;
+  if (ancho < 0.08 || alto < 0.08 || (ancho * alto) < 0.035) return null;
+  return { x, y, ancho, alto };
+}
+
+function solapeCajas(a, b) {
+  const x1 = Math.max(a.x, b.x);
+  const y1 = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.ancho, b.x + b.ancho);
+  const y2 = Math.min(a.y + a.alto, b.y + b.alto);
+  const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+  const union = (a.ancho * a.alto) + (b.ancho * b.alto) - inter;
+  return union > 0 ? inter / union : 0;
+}
+
+function cajasUtiles(lista) {
+  const cajas = (lista || []).map(cajaNormalizada).filter(Boolean)
+    .sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  const salida = [];
+  cajas.forEach((caja) => {
+    const repetida = salida.findIndex((otra) => solapeCajas(caja, otra) > 0.45);
+    if (repetida < 0) {
+      salida.push(caja);
+      return;
+    }
+    if ((caja.ancho * caja.alto) > (salida[repetida].ancho * salida[repetida].alto)) salida[repetida] = caja;
+  });
+  return salida.slice(0, 8);
+}
+
+async function cajasDeDocumentos(buffer) {
+  const clave = String(process.env.XAI_API_KEY || '').trim();
+  if (!clave || !buffer || !buffer.length) return [];
+  const modelo = String(process.env.XAI_MODEL || 'grok-4.7').trim() || 'grok-4.7';
+  const paraLeer = await imagenParaLectura(buffer);
+  const pedido = {
+    model: modelo,
+    reasoning: { effort: /^grok-4\.3(?:-|$)/i.test(modelo) ? 'none' : 'low' },
+    max_output_tokens: 500,
+    input: [{
+      role: 'user',
+      content: [
+        {
+          type: 'input_image',
+          image_url: `data:image/jpeg;base64,${paraLeer.toString('base64')}`,
+          detail: 'high',
+        },
+        {
+          type: 'input_text',
+          text: [
+            'Mirá esta foto. Puede haber uno o varios tickets, facturas, remitos o cheques juntos.',
+            'Respondé solo un JSON con la clave documentos.',
+            'documentos es una lista. Cada elemento tiene x, y, ancho y alto, números de 0 a 1 respecto del ancho y alto de la imagen.',
+            'x e y son la esquina superior izquierda. Cada caja tiene que cubrir un comprobante entero, con un poco de margen.',
+            'Si hay un solo comprobante, devolvé una lista con esa única caja o una lista vacía.',
+            'No partas un mismo ticket en varias cajas. No juntes dos tickets en una sola caja.',
+            'Ordená las cajas de arriba hacia abajo y de izquierda a derecha.',
+          ].join(' '),
+        },
+      ],
+    }],
+  };
+  const controlador = new AbortController();
+  const timer = setTimeout(() => controlador.abort(), 90000);
+  try {
+    const res = await fetch('https://api.grok.com/v1/responses', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${clave}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(pedido),
+      signal: controlador.signal,
+    });
+    const crudo = await res.text();
+    let data = null;
+    try { data = crudo ? JSON.parse(crudo) : null; } catch (err) { data = null; }
+    await sumarUso(data);
+    if (!res.ok) return [];
+    const leido = jsonDe(textoRespuesta(data)) || {};
+    return cajasUtiles(leido.documentos || leido.cajas || leido.tickets);
+  } catch (err) {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function recortarDocumentos(buffer, cajas) {
+  const lista = cajasUtiles(cajas);
+  if (!buffer || !buffer.length || lista.length < 2) return [];
+  const meta = await sharp(buffer).metadata();
+  const ancho = meta.width || 0;
+  const alto = meta.height || 0;
+  if (ancho < 40 || alto < 40) return [];
+  const partes = [];
+  for (const caja of lista) {
+    const margenX = Math.round(ancho * 0.012);
+    const margenY = Math.round(alto * 0.012);
+    const left = Math.max(0, Math.round(caja.x * ancho) - margenX);
+    const top = Math.max(0, Math.round(caja.y * alto) - margenY);
+    const right = Math.min(ancho, Math.round((caja.x + caja.ancho) * ancho) + margenX);
+    const bottom = Math.min(alto, Math.round((caja.y + caja.alto) * alto) + margenY);
+    const recorteAncho = right - left;
+    const recorteAlto = bottom - top;
+    if (recorteAncho < 30 || recorteAlto < 30) continue;
+    const recorte = await sharp(buffer)
+      .extract({ left, top, width: recorteAncho, height: recorteAlto })
+      .jpeg({ quality: CALIDAD, mozjpeg: true })
+      .toBuffer();
+    partes.push({ buffer: recorte, caja });
+  }
+  return partes.length > 1 ? partes : [];
+}
+
+async function separarDocumentos(buffer) {
+  const pagina = await normalizar(buffer);
+  const cajas = await cajasDeDocumentos(pagina.buffer);
+  const partes = await recortarDocumentos(pagina.buffer, cajas);
+  if (partes.length > 1) return partes;
+  return [{ buffer: pagina.buffer, caja: null }];
+}
+
 function textoBusqueda(doc) {
   return fold([
     etiquetaTipo(doc.tipo),
@@ -2045,6 +2197,8 @@ module.exports = {
   corregirLecturaEmpresa,
   documentoYaCargado,
   avisoDocumentoExiste,
+  separarDocumentos,
+  recortarDocumentos,
   crearReciboAdelanto,
   cambiarAdelanto,
   cambiarPatente,
