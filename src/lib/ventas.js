@@ -395,7 +395,7 @@ function documentoVenta(venta, lineas) {
 
 function firmaVenta(doc) {
   const lineas = (doc.lineas || []).map((linea) => [
-    linea.id, linea.cantidad, linea.precio, linea.detalle, linea.entregada, linea.facturada,
+    linea.id, linea.producto, linea.cantidad, linea.precio, linea.detalle, linea.entregada, linea.porEntregar, linea.facturada,
   ].join(':')).join(';');
   return [
     doc.numero, doc.estado, doc.cliente, doc.clienteId, doc.titulo, doc.referencia,
@@ -404,6 +404,31 @@ function firmaVenta(doc) {
     doc.entrega ? new Date(doc.entrega).getTime() : '',
     lineas,
   ].join('|');
+}
+
+async function idsOrdenesVenta() {
+  const uid = await sesion();
+  const ids = await ejecutar(uid, 'sale.order', 'search', [[['state', '=', 'sale']]]);
+  return (ids || []).map(Number).filter(Boolean);
+}
+
+async function leerVentasPorIds(ids) {
+  const uid = await sesion();
+  const lista = [...new Set((ids || []).map(Number).filter(Boolean))];
+  const pedidos = [];
+  for (let i = 0; i < lista.length; i += 80) {
+    const lote = await ejecutar(uid, 'sale.order', 'search_read', [[['id', 'in', lista.slice(i, i + 80)]]], {
+      fields: CAMPOS,
+      limit: 80,
+    });
+    pedidos.push(...lote);
+  }
+  return pedidos.map(armarVenta);
+}
+
+async function leerLineasDeVentas(ids) {
+  const uid = await sesion();
+  return leerLineas(uid, ids);
 }
 
 async function leerLineas(uid, idsOrden) {
@@ -1337,6 +1362,9 @@ module.exports = {
   leerVentasLocal,
   sincronizarVentas,
   asegurarVentasAlDia,
+  idsOrdenesVenta,
+  leerVentasPorIds,
+  leerLineasDeVentas,
   leerOrden,
   guardarOrden,
   quitarProductoDeVenta,

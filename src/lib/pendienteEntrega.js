@@ -1,6 +1,7 @@
 const OrdenVenta = require('../models/OrdenVenta');
-const OperacionStock = require('../models/OperacionStock');
 const ProductoGenerico = require('../models/ProductoGenerico');
+const ProductoStock = require('../models/ProductoStock');
+const { idsOrdenesVenta, leerVentasPorIds, leerLineasDeVentas } = require('./ventas');
 const { formatCantidad, formatPrecio, formatDia } = require('./format');
 const { terminosBusqueda, fold, coincideBusqueda } = require('./texto');
 
@@ -89,44 +90,29 @@ function redondoCantidad(valor) {
   return Math.round((Number(valor) || 0) * 1000) / 1000;
 }
 
-function despachadoDe(despachos, cancelados) {
-  const mapa = new Map();
-  (despachos || []).forEach((item) => {
-    if (cancelados.has(Number(item.entregaOdooId))) return;
-    const id = Number(item.lineaId);
-    const cant = Number(item.cantidad) || 0;
-    if (!id || cant <= 0) return;
-    mapa.set(id, redondoCantidad((mapa.get(id) || 0) + cant));
-  });
-  return mapa;
-}
-
 async function listarPendienteEntrega() {
-  const ordenes = await OrdenVenta.find({ estado: 'sale' })
-    .select('odooId numero cliente titulo fecha entrega lineas lineasUno despachos')
-    .lean();
-  const entregas = [];
-  ordenes.forEach((orden) => (orden.despachos || []).forEach((item) => {
-    if (item.entregaOdooId) entregas.push(Number(item.entregaOdooId));
-  }));
-  const operaciones = entregas.length
-    ? await OperacionStock.find({ odooId: { $in: [...new Set(entregas)] } }).select('odooId estado').lean()
-    : [];
-  const cancelados = new Set(operaciones.filter((op) => op.estado === 'cancel').map((op) => Number(op.odooId)));
-  const genericos = await ProductoGenerico.find({}).select('productoId nombre').lean();
+  const ids = await idsOrdenesVenta();
+  const [ventas, lineasPorOrden, locales, genericos, productos] = await Promise.all([
+    leerVentasPorIds(ids),
+    leerLineasDeVentas(ids),
+    OrdenVenta.find({ odooId: { $in: ids } }).select('odooId lineasUno').lean(),
+    ProductoGenerico.find({}).select('productoId nombre').lean(),
+    ProductoStock.find({}).select('odooId nombre').lean(),
+  ]);
+  const unosPorOrden = new Map(locales.map((orden) => [Number(orden.odooId), orden.lineasUno || []]));
+  const nombresSputnik = new Map(productos.map((item) => [Number(item.odooId), String(item.nombre || '').trim()]));
   const idsGenericos = new Set(genericos.map((item) => Number(item.productoId)).filter(Boolean));
   const nombresGenericos = new Set(genericos.map((item) => fold(item.nombre)).filter(Boolean));
   const filas = [];
 
-  ordenes.forEach((orden) => {
-    const despachado = despachadoDe(orden.despachos, cancelados);
-    const unos = new Map(((orden.lineasUno) || []).map((fila) => [Number(fila.lineaId), fila]));
-    (orden.lineas || []).forEach((linea) => {
+  ventas.forEach((orden) => {
+    if (orden.estado !== 'sale') return;
+    const unos = new Map((unosPorOrden.get(Number(orden.id)) || []).map((fila) => [Number(fila.lineaId), fila]));
+    (lineasPorOrden.get(orden.id) || []).forEach((linea) => {
       if (!linea || linea.tipo || !linea.productoId) return;
       const cantidad = redondoCantidad(linea.cantidad);
-      if (!(cantidad > 0)) return;
-      const hecho = despachado.get(Number(linea.id)) || 0;
-      const pendiente = redondoCantidad(cantidad - hecho);
+      const hecho = redondoCantidad(linea.entregada);
+      const pendiente = redondoCantidad(linea.porEntregar);
       if (!(pendiente > 0.0001)) return;
       const guardada = unos.get(Number(linea.id));
       const unoPorc = guardada && Number.isFinite(Number(guardada.unoPorc)) ? Number(guardada.unoPorc) : 100;
@@ -135,8 +121,10 @@ async function listarPendienteEntrega() {
       const precio2 = Math.round(subtotalLinea * (100 - unoPorc)) / 100;
       const fecha = orden.fecha || null;
       const entrega = orden.entrega || null;
+      const nombreLinea = linea.producto || '';
+      const producto = nombresSputnik.get(Number(linea.productoId)) || nombreLinea;
       filas.push({
-        ordenId: orden.odooId,
+        ordenId: orden.id,
         numero: orden.numero || '',
         cliente: orden.cliente || '',
         titulo: orden.titulo || '',
@@ -146,9 +134,10 @@ async function listarPendienteEntrega() {
         entregaMs: entrega ? new Date(entrega).getTime() : 0,
         lineaId: Number(linea.id) || 0,
         productoId: Number(linea.productoId),
-        producto: linea.producto || '',
+        producto,
+        nombreLinea,
         detalle: linea.detalle || '',
-        generico: idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(linea.producto)),
+        generico: idsGenericos.has(Number(linea.productoId)) || nombresGenericos.has(fold(producto)) || nombresGenericos.has(fold(nombreLinea)),
         cantidad,
         despachado: hecho,
         pendiente,
@@ -156,7 +145,7 @@ async function listarPendienteEntrega() {
         descuento: Number(linea.descuento) || 0,
         precio1,
         subtotal: Math.round((precio1 + precio2) * 100) / 100,
-        texto: [orden.numero, orden.cliente, orden.titulo, linea.producto, fecha ? formatDia(fecha) : '', entrega ? formatDia(entrega) : ''].filter(Boolean).join(' '),
+        texto: [orden.numero, orden.cliente, orden.titulo, producto, nombreLinea, fecha ? formatDia(fecha) : '', entrega ? formatDia(entrega) : ''].filter(Boolean).join(' '),
       });
     });
   });
@@ -202,6 +191,7 @@ function agruparResumenPendiente(filas) {
       numero: fila.numero || '',
       cliente: fila.cliente || '',
       titulo: fila.titulo || '',
+      nombreLinea: fila.nombreLinea || '',
       detalle: fila.detalle || '',
       fecha: fila.fecha || null,
       entrega: fila.entrega || null,

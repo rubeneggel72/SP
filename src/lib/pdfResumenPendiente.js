@@ -41,11 +41,12 @@ function diaHoy() {
 function notaLinea(grupo, item) {
   if (grupo.generico) return '';
   const detalle = String(item.detalle || '').replace(/\s+/g, ' ').trim();
-  const producto = String(grupo.producto || '').replace(/\s+/g, ' ').trim();
-  if (!detalle || detalle === producto) return '';
-  if (producto && detalle.startsWith(producto)) {
-    return detalle.slice(producto.length).replace(/^[\s\-–:]+/, '').trim();
-  }
+  const nombres = [grupo.producto, item.nombreLinea]
+    .map((nombre) => String(nombre || '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  if (!detalle || nombres.includes(detalle)) return '';
+  const prefijo = nombres.find((nombre) => detalle.startsWith(nombre));
+  if (prefijo) return detalle.slice(prefijo.length).replace(/^[\s\-–:]+/, '').trim();
   return detalle;
 }
 
