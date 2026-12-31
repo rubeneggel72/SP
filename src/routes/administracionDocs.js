@@ -1,4 +1,5 @@
 const express = require('express');
+const multer = require('multer');
 const mongoose = require('mongoose');
 const { requireSeccion } = require('../middleware/auth');
 const { asyncRoute } = require('../lib/asyncRoute');
@@ -20,6 +21,32 @@ const { terminarActualizacion } = require('../lib/actualizar');
 
 const router = express.Router();
 const PAGE = 20;
+const subirArchivoFactura = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+}).single('archivo');
+
+function recibirArchivoFactura(req, res, next) {
+  if (!String(req.headers['content-type'] || '').includes('multipart/form-data')) return next();
+  subirArchivoFactura(req, res, (err) => {
+    if (!err) return next();
+    const mensaje = err.code === 'LIMIT_FILE_SIZE' ? 'El archivo supera los 2 MB.' : (err.message || 'No se pudo leer el archivo.');
+    return res.status(400).json({ error: mensaje });
+  });
+}
+
+function cuerpoFactura(req) {
+  if (req.body && typeof req.body.datos === 'string') {
+    try {
+      return JSON.parse(req.body.datos);
+    } catch (err) {
+      const error = new Error('No se pudieron leer los datos de la factura.');
+      error.status = 400;
+      throw error;
+    }
+  }
+  return req.body || {};
+}
 const PAGE_USUARIOS = 40;
 
 function filtroDe(clase, q, usuarioId) {
@@ -165,6 +192,14 @@ function sumaNetoReal(filas) {
   return (filas || []).reduce((suma, fila) => {
     if (!fila.sumaNetoReal || fila.netoReal == null) return suma;
     return Math.round((suma + fila.netoReal) * 100) / 100;
+  }, 0);
+}
+
+function sumaCampo(filas, campo) {
+  return (filas || []).reduce((suma, fila) => {
+    const valor = Number(fila && fila[campo]);
+    if (!Number.isFinite(valor)) return suma;
+    return Math.round((suma + valor) * 100) / 100;
   }, 0);
 }
 
@@ -435,9 +470,9 @@ router.get('/administracion/gastos/colppy/:id', requireSeccion('administracion')
   }
 }));
 
-router.post('/administracion/gastos/colppy/:id', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+router.post('/administracion/gastos/colppy/:id', requireSeccion('administracion'), recibirArchivoFactura, asyncRoute(async (req, res) => {
   try {
-    const resultado = await altaDesdeCaptura(req.params.id, req.body || {});
+    const resultado = await altaDesdeCaptura(req.params.id, cuerpoFactura(req), req.file);
     res.json(resultado);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'Colppy no pudo guardar la factura.' });
@@ -673,6 +708,8 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     ayuda: `${total} ${total === 1 ? 'registro' : 'registros'}${q ? ` para «${q}»` : ''}. Entran las facturas de Sputnik, incluidos viáticos, recupero IVA y recibos de adelanto, los comprobantes recibidos de ARCA y las facturas de compra de Colppy. La columna Clase dice de qué apartado es cada documento de Sputnik. El neto real suma las facturas de Sputnik, salvo recupero IVA y recibo adelanto.`,
     totalTodo: textoTotal(sumaNetoReal(filtradas)),
     totalEtiqueta: 'Neto real',
+    totalIvaFiltro: textoTotal(sumaCampo(filtradas, 'iva')),
+    totalFiltro: textoTotal(sumaCampo(filtradas, 'precio')),
     ruta: '/administracion/gastos',
     volver: '',
     volverGastos,

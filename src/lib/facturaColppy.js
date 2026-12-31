@@ -1,7 +1,11 @@
 const Captura = require('../models/Captura');
 const ComprobanteArca = require('../models/ComprobanteArca');
 const ComprobanteColppy = require('../models/ComprobanteColppy');
-const { pedir, listarTodo, listarEmpresas, esDemo } = require('./colppy');
+const { pedir, sesionColppy, listarTodo, listarEmpresas, esDemo } = require('./colppy');
+
+const TOPE_ARCHIVO = 2 * 1024 * 1024;
+const EXTENSIONES_ARCHIVO = new Set(['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'bmp', 'csv', 'gif']);
+const URL_SUBIR_ARCHIVO = 'https://login.colppy.com/resources/Provisiones/ColppyCommon/common/FileManagement/UploadFile.php';
 
 const TIPOS_CUENTA_COMPRA = new Set([
   'Bienes de Cambio',
@@ -111,8 +115,26 @@ function tipoDeScan(scan) {
 }
 
 function letraDe(scan) {
-  const letra = String(scan.tipoFactura || '').trim().toUpperCase();
-  return /^[ABCEM]$/.test(letra) ? letra : 'A';
+  const letra = String((scan && scan.tipoFactura) || '').trim().toUpperCase();
+  return /^[ABCEMT]$/.test(letra) ? letra : '';
+}
+
+function esResponsableInscripto(proveedor, scan) {
+  if (String((proveedor && proveedor.idCondicionIva) || '') === '1') return true;
+  const texto = String((scan && scan.condicionIva) || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return texto.includes('responsable inscripto');
+}
+
+function letrasFacturaDe(proveedor, scan) {
+  return esResponsableInscripto(proveedor, scan) ? ['A', 'B', 'E', 'T'] : ['A', 'B', 'C', 'M', 'E', 'T'];
+}
+
+function letraPermitida(scan, letras) {
+  const letra = letraDe(scan);
+  return letras.includes(letra) ? letra : '';
 }
 
 function netoDeIva(item) {
@@ -164,12 +186,29 @@ function netoDeItems(items) {
   return Math.round((items || []).reduce((suma, item) => suma + (numero(item.subtotal != null ? item.subtotal : item.precio) || 0), 0) * 100) / 100;
 }
 
+const CACHE_MS = 10 * 60 * 1000;
+const cacheColppy = new Map();
+
+function cacheado(clave, cargar) {
+  const ahora = Date.now();
+  const previo = cacheColppy.get(clave);
+  if (previo && ahora - previo.desde < CACHE_MS) return previo.promesa;
+  const promesa = Promise.resolve().then(cargar).catch((err) => {
+    cacheColppy.delete(clave);
+    throw err;
+  });
+  cacheColppy.set(clave, { desde: ahora, promesa });
+  return promesa;
+}
+
 async function idEmpresaColppy() {
-  const empresas = (await listarEmpresas()).filter((fila) => !esDemo(fila));
-  const empresa = empresas[0];
-  const id = empresa && (empresa.IdEmpresa || empresa.idEmpresa);
-  if (!id) throw new Error('Colppy no devolvió la empresa.');
-  return String(id);
+  return cacheado('empresa', async () => {
+    const empresas = (await listarEmpresas()).filter((fila) => !esDemo(fila));
+    const empresa = empresas[0];
+    const id = empresa && (empresa.IdEmpresa || empresa.idEmpresa);
+    if (!id) throw new Error('Colppy no devolvió la empresa.');
+    return String(id);
+  });
 }
 
 async function proveedorPorCuit(idEmpresa, cuit) {
@@ -182,7 +221,7 @@ async function proveedorPorCuit(idEmpresa, cuit) {
   }).sort({ fechaOrden: -1 }).select('idProveedor').lean();
   if (previo && previo.idProveedor) {
     const detalle = await leerProveedor(idEmpresa, previo.idProveedor);
-    if (detalle) return { ...detalle, idProveedor: String(previo.idProveedor) };
+    if (detalle) return { ...detalle, idProveedor: String(previo.idProveedor), detalle: true };
   }
   const filas = await listarTodo('Proveedor', 'listar_proveedor', idEmpresa, { order: [{ field: 'RazonSocial', dir: 'ASC' }] });
   return filas.find((fila) => soloDigitos(fila.CUIT) === digitos) || null;
@@ -194,8 +233,10 @@ async function leerProveedor(idEmpresa, idProveedor) {
 }
 
 async function cuentasAsentables(idEmpresa) {
-  const json = await pedir('Inventario', 'listar_cuentasAsentables', { idEmpresa });
-  return (json.response && json.response.cuentas) || [];
+  return cacheado(`cuentas:${idEmpresa}`, async () => {
+    const json = await pedir('Inventario', 'listar_cuentasAsentables', { idEmpresa });
+    return (json.response && json.response.cuentas) || [];
+  });
 }
 
 function nombreCuenta(cuenta) {
@@ -214,6 +255,10 @@ function cuentasDeCompra(cuentas) {
 }
 
 async function itemsInventario(idEmpresa) {
+  return cacheado(`catalogo:${idEmpresa}`, () => leerItemsInventario(idEmpresa));
+}
+
+async function leerItemsInventario(idEmpresa) {
   const filas = await listarTodo('Inventario', 'listar_itemsinventario', idEmpresa, {
     order: [{ field: 'descripcion', dir: 'ASC' }],
   });
@@ -254,6 +299,10 @@ async function fondosDeTipo(idEmpresa, idTipo) {
 }
 
 async function fondosTesoreria(idEmpresa) {
+  return cacheado(`fondos:${idEmpresa}`, () => leerFondosTesoreria(idEmpresa));
+}
+
+async function leerFondosTesoreria(idEmpresa) {
   const fondos = { banco: [], caja: [], tc: [], valores: [] };
   for (const idTipo of ['banco', 'caja', 'tc']) {
     try {
@@ -348,10 +397,13 @@ function errorYaExiste() {
 async function facturaYaCargada(cuit, numeros, exceptoId) {
   const claves = clavesDeFactura(cuit, numeros);
   if (!claves.length) return false;
+  const digitos = soloDigitos(cuit);
+  const cuitParecido = digitos.length === 11 ? new RegExp(digitos.split('').join('\\D*')) : String(cuit || '');
   const [colppy, scans] = await Promise.all([
-    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' } }).select('cuit comprobante').lean(),
+    ComprobanteColppy.find({ tipo: { $ne: 'emitidas' }, cuit: cuitParecido }).select('cuit comprobante').lean(),
     Captura.find({
       tipo: 'factura',
+      cuit: cuitParecido,
       colppyId: { $nin: [null, ''] },
       ...(exceptoId ? { _id: { $ne: exceptoId } } : {}),
     }).select('cuit numero').lean(),
@@ -360,19 +412,40 @@ async function facturaYaCargada(cuit, numeros, exceptoId) {
   return scans.some((doc) => claves.includes(claveDe(doc.cuit, doc.numero)));
 }
 
+function numerosParaColppy(numeros) {
+  const salida = new Set();
+  (numeros || []).forEach((valor) => {
+    const texto = String(valor || '').trim();
+    if (!texto) return;
+    salida.add(texto);
+    const partes = partesNumero(texto);
+    if (partes.punto && partes.numero) salida.add(`${partes.punto}-${partes.numero}`);
+  });
+  return [...salida];
+}
+
 async function facturaEnColppy(idEmpresa, cuit, numeros, idProveedor) {
   const claves = clavesDeFactura(cuit, numeros);
   if (!idEmpresa || !claves.length) return false;
   try {
-    const filas = await listarTodo('FacturaCompra', 'listar_facturasCompra', idEmpresa, { order: { field: ['idFactura'], order: 'desc' } });
-    return filas.some((fila) => {
-      const numero = String(fila.nroFactura || '').trim();
-      const cuitFila = soloDigitos(fila.CUIT || fila.cuit);
-      if (cuitFila) return claves.includes(claveDe(cuitFila, numero));
-      return Boolean(idProveedor && String(fila.idProveedor || '') === String(idProveedor) && claves.includes(claveDe(cuit, numero)));
-    });
-  } catch (err) {
+    for (const numeroBuscado of numerosParaColppy(numeros)) {
+      const filas = await listarTodo('FacturaCompra', 'listar_facturasCompra', idEmpresa, {
+        filter: [{ field: 'nroFactura', op: '=', value: numeroBuscado }],
+        order: { field: ['idFactura'], order: 'desc' },
+      });
+      const hallada = filas.some((fila) => {
+        const numero = String(fila.nroFactura || '').trim();
+        const cuitFila = soloDigitos(fila.CUIT || fila.cuit);
+        if (cuitFila) return claves.includes(claveDe(cuitFila, numero));
+        return Boolean(idProveedor && String(fila.idProveedor || '') === String(idProveedor) && claves.includes(claveDe(cuit, numero)));
+      });
+      if (hallada) return true;
+    }
     return false;
+  } catch (err) {
+    const error = new Error('No se pudo comprobar si la factura ya está en Colppy.');
+    error.status = 502;
+    throw error;
   }
 }
 
@@ -397,20 +470,27 @@ async function borradorDeCaptura(id) {
   const arca = scan.arcaId ? await ComprobanteArca.findById(scan.arcaId).lean() : null;
   const importes = importesFactura(scan);
   const idEmpresa = await idEmpresaColppy();
-  await asegurarFacturaNueva(scan, [
-    scan.numero,
-    arca && (arca.comprobante || `${arca.puntoVenta || ''}-${arca.numero || ''}`),
-  ], idEmpresa);
   const proveedorLista = await proveedorPorCuit(idEmpresa, scan.cuit);
   if (!proveedorLista) {
     const error = new Error('Ese proveedor no está en Colppy.');
     error.status = 400;
     throw error;
   }
-  const proveedor = proveedorLista.RazonSocial
-    ? proveedorLista
-    : (await leerProveedor(idEmpresa, proveedorLista.idProveedor) || proveedorLista);
-  const ultima = await ultimaFacturaProveedor(proveedorLista.idProveedor);
+  const numeros = [
+    scan.numero,
+    arca && (arca.comprobante || `${arca.puntoVenta || ''}-${arca.numero || ''}`),
+  ];
+  const detalleProveedor = proveedorLista.detalle
+    ? Promise.resolve(proveedorLista)
+    : leerProveedor(idEmpresa, proveedorLista.idProveedor).then((detalle) => detalle || proveedorLista);
+  const [, proveedor, ultima, cuentas, catalogo, fondos] = await Promise.all([
+    asegurarFacturaNueva(scan, numeros, idEmpresa, proveedorLista.idProveedor),
+    detalleProveedor,
+    ultimaFacturaProveedor(proveedorLista.idProveedor),
+    cuentasAsentables(idEmpresa),
+    itemsInventario(idEmpresa),
+    fondosTesoreria(idEmpresa),
+  ]);
   let cuentaNombre = '';
   if (ultima) {
     try {
@@ -424,7 +504,6 @@ async function borradorDeCaptura(id) {
       cuentaNombre = '';
     }
   }
-  const cuentas = await cuentasAsentables(idEmpresa);
   const cuenta = cuentaDe(cuentas, proveedor.idPlanCuenta)
     || cuentaDe(cuentas, cuentaNombre)
     || cuentaDe(cuentas, 'Mercaderías');
@@ -434,14 +513,13 @@ async function borradorDeCaptura(id) {
     cuentaId: cuenta ? String(cuenta.idPlanCuenta || '') : '',
     cuenta: cuenta ? nombreCuenta(cuenta) : '',
   }));
-  const catalogo = await itemsInventario(idEmpresa);
-  const fondos = await fondosTesoreria(idEmpresa);
   const fecha = fechaIso(scan.fechaFactura) || fechaIso(arca && arca.fecha);
   const condicion = condicionDe(proveedor.idCondicionPago);
   const tipo = tipoDeScan(scan);
   const partes = partesNumero((arca && (arca.comprobante || `${arca.puntoVenta || ''}-${arca.numero || ''}`)) || scan.numero);
   const netoGravado = netoDeItems(items);
   const totalIva = importes.iva != null ? importes.iva : ivaDeItems(items);
+  const letrasFactura = letrasFacturaDe(proveedor, scan);
   return {
     id: String(scan._id),
     idEmpresa,
@@ -453,7 +531,9 @@ async function borradorDeCaptura(id) {
     numero: partes.numero,
     tipoComprobante: tipo.id,
     tipoComprobanteVista: tipo.vista,
-    tipoFactura: letraDe(scan),
+    tipoFactura: letraPermitida(scan, letrasFactura),
+    letrasFactura,
+    idCondicionIva: String(proveedor.idCondicionIva || ''),
     idCondicionPago: condicion.id,
     condiciones: CONDICIONES,
     fechaPago: sumarDias(fecha, condicion.dias),
@@ -500,7 +580,61 @@ function itemsDeCuerpo(body) {
   }).filter((item) => item.Descripcion || item.ImporteUnitario != null);
 }
 
-async function altaDesdeCaptura(id, body) {
+function extensionDe(nombre) {
+  const partes = String(nombre || '').toLowerCase().split('.');
+  return partes.length > 1 ? partes.pop() : '';
+}
+
+function validarArchivo(archivo) {
+  if (!archivo || !archivo.buffer || !archivo.buffer.length) return null;
+  const nombre = String(archivo.originalname || 'archivo').split(/[/\\]/).pop();
+  if (!EXTENSIONES_ARCHIVO.has(extensionDe(nombre))) {
+    const error = new Error('Ese archivo no se puede adjuntar. Las extensiones permitidas son jpg, png, pdf, jpeg, doc, docx, xls, xlsx, txt, bmp, csv o gif.');
+    error.status = 400;
+    throw error;
+  }
+  if (archivo.buffer.length > TOPE_ARCHIVO) {
+    const error = new Error('El archivo supera los 2 MB.');
+    error.status = 400;
+    throw error;
+  }
+  return { nombre, buffer: archivo.buffer, mime: archivo.mimetype || 'application/octet-stream' };
+}
+
+function tipoArchivoColppy(idTipo) {
+  if (String(idTipo) === '7') return 'FCC';
+  if (String(idTipo) === '2') return 'NCC';
+  if (String(idTipo) === '3') return 'NDC';
+  return 'FAC';
+}
+
+async function adjuntarArchivoColppy(idEmpresa, idFactura, idTipo, archivo) {
+  const sesion = await sesionColppy();
+  const form = new FormData();
+  form.append('attachedFile', new Blob([archivo.buffer], { type: archivo.mime }), archivo.nombre);
+  form.append('usuario', sesion.usuario);
+  form.append('claveSesion', sesion.clave);
+  form.append('idUsuario', sesion.usuario);
+  const res = await fetch(URL_SUBIR_ARCHIVO, { method: 'POST', body: form });
+  const json = await res.json().catch(() => null);
+  const tempname = json && json.data && json.data.tempname;
+  const filename = (json && json.data && json.data.filename) || archivo.nombre;
+  if (!tempname) {
+    const error = new Error((json && json.data && json.data.msg) || 'Colppy no pudo recibir el archivo.');
+    error.status = 502;
+    throw error;
+  }
+  await pedir('Archivo', 'alta_archivo', {
+    idEmpresa,
+    tipoComprobante: tipoArchivoColppy(idTipo),
+    idComprobate: idFactura,
+    nombreArchivoTemporal: tempname,
+    nombreArchivo: filename,
+  });
+}
+
+async function altaDesdeCaptura(id, body, archivo) {
+  const adjunto = validarArchivo(archivo);
   const borrador = await borradorDeCaptura(id);
   const cuentas = await cuentasAsentables(borrador.idEmpresa);
   const cuenta = cuentaDe(cuentas, (body && body.idPlanCuenta) || borrador.idPlanCuenta);
@@ -533,6 +667,12 @@ async function altaDesdeCaptura(id, body) {
     throw error;
   }
   await asegurarFacturaNueva(scanActual, [`${punto}-${nro}`, scanActual.numero], borrador.idEmpresa, borrador.idProveedor);
+  const letraFactura = String((body && body.tipoFactura) || borrador.tipoFactura || '').toUpperCase();
+  if (!(borrador.letrasFactura || []).includes(letraFactura)) {
+    const error = new Error(`Elegí el tipo de factura: ${(borrador.letrasFactura || []).join(', ')}.`);
+    error.status = 400;
+    throw error;
+  }
   const netoGravado = numero(body && body.netoGravado) != null ? numero(body.netoGravado) : netoDeItems(items);
   const totalIva = numero(body && body.totalIva) != null ? numero(body.totalIva) : ivaDeItems(items);
   const percepcionIva = numero(body && body.percepcionIva) || 0;
@@ -549,7 +689,7 @@ async function altaDesdeCaptura(id, body) {
     idEmpresa: borrador.idEmpresa,
     idProveedor: borrador.idProveedor,
     idTipoComprobante: String((body && body.tipoComprobante) || borrador.tipoComprobante),
-    idTipoFactura: String((body && body.tipoFactura) || borrador.tipoFactura),
+    idTipoFactura: String((body && body.tipoFactura) || borrador.tipoFactura || '').toUpperCase(),
     nroFactura1: punto,
     nroFactura2: nro,
     nroFactura: `${punto}-${nro}`,
@@ -647,6 +787,16 @@ async function altaDesdeCaptura(id, body) {
   if (scan) {
     scan.colppyId = String(guardada._id);
     await scan.save();
+  }
+  if (adjunto) {
+    if (!/^\d+$/.test(idFactura)) {
+      return { ok: true, colppyId: String(guardada._id), fechaVista, aviso: 'La factura quedó en Colppy, pero no se pudo adjuntar el archivo.' };
+    }
+    try {
+      await adjuntarArchivoColppy(borrador.idEmpresa, idFactura, factura.idTipoComprobante, adjunto);
+    } catch (err) {
+      return { ok: true, colppyId: String(guardada._id), fechaVista, aviso: 'La factura quedó en Colppy, pero no se pudo adjuntar el archivo.' };
+    }
   }
   return { ok: true, colppyId: String(guardada._id), fechaVista };
 }

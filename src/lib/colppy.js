@@ -158,6 +158,11 @@ async function iniciarSesion(forzar) {
   return sesion;
 }
 
+async function sesionColppy() {
+  const actual = await iniciarSesion();
+  return { usuario: actual.cred.usuario, clave: actual.clave };
+}
+
 async function pedir(provision, operacion, parameters) {
   const actual = await iniciarSesion();
   try {
@@ -423,6 +428,7 @@ module.exports = {
   completarIvasColppy,
   listarComprobantesColppy,
   pedir,
+  sesionColppy,
   listarTodo,
   listarEmpresas,
   esDemo,

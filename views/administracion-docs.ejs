@@ -179,6 +179,19 @@
       </tbody>
     </table>
   </div>
+  <% if (gastos) { %>
+    <div class="totales-facturas">
+      <p>Total de la selección</p>
+      <div>
+        <span>TOTAL IVA</span>
+        <strong><%= typeof totalIvaFiltro !== 'undefined' ? totalIvaFiltro : '0,00 ARS' %></strong>
+      </div>
+      <div>
+        <span>TOTAL</span>
+        <strong><%= typeof totalFiltro !== 'undefined' ? totalFiltro : '0,00 ARS' %></strong>
+      </div>
+    </div>
+  <% } %>
   <% if (paginas > 1) { %>
     <%- include('partials/paginacion', { paginacion: paginacion }) %>
   <% } %>
@@ -222,10 +235,13 @@
         </label>
         <label>Tipo factura
           <select name="tipoFactura">
+            <option value="">Elegí</option>
             <option>A</option>
             <option>B</option>
             <option>C</option>
+            <option>E</option>
             <option>M</option>
+            <option>T</option>
           </select>
         </label>
         <label>Condición de Pago<select name="idCondicionPago"></select></label>
@@ -269,6 +285,7 @@
                 <th>IVA</th>
                 <th>Subtotal</th>
                 <th>Cuenta</th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="colppy-items"></tbody>
@@ -285,46 +302,57 @@
           <label>Perc. IIBB ARS<input type="text" name="percepcionIibb"></label>
           <label>Total ARS<input type="text" name="total" readonly></label>
         </div>
-        <div class="colppy-archivos">
+        <div class="colppy-archivos" id="colppy-archivos">
           <span>Archivos</span>
-          <a class="boton colppy-adjuntar" id="colppy-archivo" href="#" target="_blank" rel="noopener">Ver factura</a>
+          <div class="colppy-archivos-fila">
+            <button type="button" class="boton colppy-adjuntar" id="colppy-adjuntar">Adjuntar archivo</button>
+            <a class="boton colppy-adjuntar" id="colppy-archivo" href="#" target="_blank" rel="noopener">Ver factura</a>
+          </div>
+          <input type="file" id="colppy-archivo-input" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.bmp,.csv,.gif" hidden>
+          <p class="colppy-archivo-nombre" id="colppy-archivo-nombre" hidden></p>
+          <button type="button" class="colppy-archivo-quitar" id="colppy-archivo-quitar" hidden>Quitar</button>
+          <p class="colppy-archivo-ayuda">Soltá el archivo acá. El tamaño máximo es 2 MB. Extensiones: jpg, png, pdf, jpeg, doc, docx, xls, xlsx, txt, bmp, csv o gif.</p>
         </div>
       </div>
       <div class="colppy-items colppy-medios" id="colppy-medios" hidden>
-        <h3>Medios de Pago</h3>
-        <div class="tabla-wrap">
-          <table class="datos">
-            <thead>
-              <tr>
-                <th>Medio de pago</th>
-                <th>Origen Fondo</th>
-                <th>Número</th>
-                <th>Fecha pago</th>
-                <th>Importe</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody id="colppy-medios-cuerpo"></tbody>
-          </table>
-        </div>
-        <div class="colppy-medios-pie">
-          <button type="button" class="boton colppy-agregar" id="colppy-medios-agregar">Agregar 3 líneas</button>
-          <p class="colppy-medios-listas">
-            <button type="button" data-lista="banco" disabled>Listado de bancos</button>
-            <span>|</span>
-            <button type="button" data-lista="caja" disabled>Listado de cajas</button>
-            <span>|</span>
-            <button type="button" data-lista="tc" disabled>Listado de tarjetas</button>
-            <span>|</span>
-            <button type="button" data-lista="valores" disabled>Listado Valores a Depositar</button>
-          </p>
-        </div>
-        <div class="colppy-fondos" id="colppy-fondos" hidden>
-          <div class="colppy-fondos-cabeza">
-            <strong id="colppy-fondos-titulo">Listado</strong>
-            <button type="button" id="colppy-fondos-volver">Volver a Medios de Pago</button>
+        <div class="colppy-medios-marco">
+          <div class="colppy-medios-pago">
+            <h3>Medios de Pago</h3>
+            <div class="tabla-wrap">
+              <table class="datos">
+                <thead>
+                  <tr>
+                    <th>Medio de pago</th>
+                    <th>Origen Fondo</th>
+                    <th>Número</th>
+                    <th>Fecha pago</th>
+                    <th>Importe</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="colppy-medios-cuerpo"></tbody>
+              </table>
+            </div>
+            <div class="colppy-medios-pie">
+              <button type="button" class="boton colppy-agregar" id="colppy-medios-agregar">Agregar 3 líneas</button>
+              <p class="colppy-medios-listas">
+                <button type="button" data-lista="banco" disabled>Listado de bancos</button>
+                <span>|</span>
+                <button type="button" data-lista="caja" disabled>Listado de cajas</button>
+                <span>|</span>
+                <button type="button" data-lista="tc" disabled>Listado de tarjetas</button>
+                <span>|</span>
+                <button type="button" data-lista="valores" disabled>Listado Valores a Depositar</button>
+              </p>
+            </div>
           </div>
-          <div id="colppy-fondos-cuerpo"></div>
+          <div class="colppy-fondos" id="colppy-fondos" hidden>
+            <div class="colppy-fondos-cabeza">
+              <strong id="colppy-fondos-titulo">Listado</strong>
+            </div>
+            <div id="colppy-fondos-cuerpo"></div>
+            <button type="button" class="boton" id="colppy-fondos-volver">Volver a Medios de Pago</button>
+          </div>
         </div>
         <label class="colppy-total-pagado">Total pagado<input type="text" id="colppy-total-pagado" value="0,00" readonly></label>
       </div>
@@ -588,6 +616,66 @@
   const titulo = document.getElementById('colppy-titulo');
   const cuenta = document.getElementById('colppy-cuenta');
   const archivo = document.getElementById('colppy-archivo');
+  const cajaArchivos = document.getElementById('colppy-archivos');
+  const botonAdjuntar = document.getElementById('colppy-adjuntar');
+  const inputArchivo = document.getElementById('colppy-archivo-input');
+  const nombreArchivo = document.getElementById('colppy-archivo-nombre');
+  const quitarArchivo = document.getElementById('colppy-archivo-quitar');
+  const extensionesArchivo = ['jpg', 'jpeg', 'png', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt', 'bmp', 'csv', 'gif'];
+  let archivoElegido = null;
+  const extensionArchivo = (nombre) => {
+    const partes = String(nombre || '').toLowerCase().split('.');
+    return partes.length > 1 ? partes.pop() : '';
+  };
+  const mostrarArchivo = () => {
+    const hay = Boolean(archivoElegido);
+    nombreArchivo.hidden = !hay;
+    quitarArchivo.hidden = !hay;
+    nombreArchivo.textContent = hay ? archivoElegido.name : '';
+  };
+  const limpiarArchivo = () => {
+    archivoElegido = null;
+    if (inputArchivo) inputArchivo.value = '';
+    mostrarArchivo();
+  };
+  const tomarArchivo = (file) => {
+    if (!file) return;
+    if (!extensionesArchivo.includes(extensionArchivo(file.name))) {
+      mostrarError('Ese archivo no se puede adjuntar. Las extensiones permitidas son jpg, png, pdf, jpeg, doc, docx, xls, xlsx, txt, bmp, csv o gif.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      mostrarError('El archivo supera los 2 MB.');
+      return;
+    }
+    mostrarError('');
+    archivoElegido = file;
+    mostrarArchivo();
+  };
+  if (botonAdjuntar && inputArchivo) {
+    botonAdjuntar.addEventListener('click', () => inputArchivo.click());
+    inputArchivo.addEventListener('change', () => tomarArchivo(inputArchivo.files && inputArchivo.files[0]));
+  }
+  if (quitarArchivo) quitarArchivo.addEventListener('click', limpiarArchivo);
+  if (cajaArchivos) {
+    ['dragenter', 'dragover'].forEach((tipo) => {
+      cajaArchivos.addEventListener(tipo, (event) => {
+        event.preventDefault();
+        cajaArchivos.classList.add('arrastrando');
+      });
+    });
+    ['dragleave', 'drop'].forEach((tipo) => {
+      cajaArchivos.addEventListener(tipo, (event) => {
+        event.preventDefault();
+        if (tipo === 'dragleave' && cajaArchivos.contains(event.relatedTarget)) return;
+        cajaArchivos.classList.remove('arrastrando');
+      });
+    });
+    cajaArchivos.addEventListener('drop', (event) => {
+      const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+      tomarArchivo(file);
+    });
+  }
   const cargando = document.getElementById('colppy-cargando');
   let actual = null;
   let abriendo = '';
@@ -647,6 +735,7 @@
       <td><input type="text" name="iva" value="${plata(item.iva == null ? 21 : item.iva)}"></td>
       <td><input type="text" name="subtotal" value="${item.subtotal == null ? '' : plata(item.subtotal)}" readonly></td>
       <td><select name="cuenta">${opcionesCuenta(item.cuentaId, item.cuenta)}</select></td>
+      <td><button type="button" class="colppy-item-quitar" aria-label="Quitar ítem">×</button></td>
     `;
     return tr;
   };
@@ -681,6 +770,26 @@
     form.totalIva.value = plata(iva);
     form.total.value = plata(neto + iva + percIva + percIibb);
   };
+  const pintarLetras = (datos) => {
+    const letras = (datos && datos.letrasFactura && datos.letrasFactura.length)
+      ? datos.letrasFactura
+      : ['A', 'B', 'C', 'E', 'M', 'T'];
+    const letra = String((datos && datos.tipoFactura) || '').toUpperCase();
+    form.tipoFactura.replaceChildren();
+    if (!letras.includes(letra)) {
+      const vacia = document.createElement('option');
+      vacia.value = '';
+      vacia.textContent = 'Elegí';
+      form.tipoFactura.appendChild(vacia);
+    }
+    letras.forEach((item) => {
+      const opcion = document.createElement('option');
+      opcion.value = item;
+      opcion.textContent = item;
+      form.tipoFactura.appendChild(opcion);
+    });
+    form.tipoFactura.value = letras.includes(letra) ? letra : '';
+  };
   const abrir = async (id) => {
     if (!id || abriendo) return;
     abriendo = id;
@@ -706,7 +815,7 @@
     form.puntoVenta.value = datos.puntoVenta || '';
     form.numero.value = datos.numero || '';
     form.tipoComprobante.value = datos.tipoComprobante || '1';
-    form.tipoFactura.value = datos.tipoFactura || 'A';
+    pintarLetras(datos);
     form.idCondicionPago.replaceChildren();
     (datos.condiciones || []).forEach((item) => {
       const opcion = document.createElement('option');
@@ -745,6 +854,7 @@
     (datos.items || []).forEach((item) => cuerpoItems.appendChild(filaItem(item)));
     cuenta.textContent = datos.cuenta ? ('Cuenta: ' + datos.cuenta) : '';
     archivo.href = datos.archivo || '#';
+    limpiarArchivo();
     recalcular();
     if (cargando) cargando.hidden = true;
     form.hidden = false;
@@ -812,12 +922,19 @@
     recalcular();
   });
   cuerpoItems.addEventListener('input', recalcular);
+  cuerpoItems.addEventListener('click', (event) => {
+    const boton = event.target.closest('.colppy-item-quitar');
+    if (!boton) return;
+    const fila = boton.closest('tr');
+    if (fila) fila.remove();
+    recalcular();
+  });
   form.percepcionIva.addEventListener('input', recalcular);
   form.percepcionIibb.addEventListener('input', recalcular);
   const LISTAS_FONDO = {
-    banco: 'Listado de bancos',
-    caja: 'Listado de cajas',
-    tc: 'Listado de tarjetas',
+    banco: 'Listado Bancos',
+    caja: 'Listado Cajas',
+    tc: 'Listado Tarjetas',
     valores: 'Listado Valores a Depositar',
   };
   const listaDeMedio = (medio) => {
@@ -844,14 +961,35 @@
       boton.disabled = boton.dataset.lista !== activa;
     });
   };
+  const medioDeFila = (tr) => (tr && tr.querySelector('[name="medioPago"]') ? tr.querySelector('[name="medioPago"]').value : '');
+  const actualizarFilasMedio = () => {
+    const filas = [...cuerpoMedios.querySelectorAll('tr')];
+    filas.forEach((tr, i) => {
+      const previaLista = i === 0 || Boolean(medioDeFila(filas[i - 1]));
+      const medio = medioDeFila(tr);
+      const visible = Boolean(medio) || previaLista;
+      tr.classList.toggle('medio-espera', !visible);
+      const select = tr.querySelector('[name="medioPago"]');
+      const origen = tr.querySelector('.colppy-origen');
+      if (select) select.hidden = !visible;
+      if (origen) origen.hidden = !medio;
+    });
+  };
   const cerrarListaFondos = () => {
     if (listaFondos) listaFondos.hidden = true;
+    if (bloqueMedios) bloqueMedios.classList.remove('lista-abierta');
+  };
+  const columnasFondo = (clave, fondo) => {
+    if (clave === 'caja') return [fondo.nombre, fondo.moneda || ''];
+    if (clave === 'tc') return [fondo.nombre, fondo.banco || '', fondo.moneda || ''];
+    return [fondo.nombre, fondo.numero || '', fondo.banco || '', fondo.moneda || ''];
   };
   const abrirListaFondos = (clave) => {
     if (!listaFondos || !filaMedioActiva) return;
     const fondos = (actual && actual.fondos) || {};
     listaFondosTitulo.textContent = LISTAS_FONDO[clave] || 'Listado';
     listaFondosCuerpo.replaceChildren();
+    listaFondos.dataset.lista = clave;
     if (clave === 'valores') {
       const aviso = document.createElement('p');
       aviso.className = 'colppy-fondos-vacio';
@@ -860,11 +998,12 @@
       const fila = document.createElement('button');
       fila.type = 'button';
       fila.className = 'colppy-fondo-fila';
-      fila.innerHTML = '<span>Valores a Depositar</span><span></span><span></span>';
+      fila.innerHTML = '<span>Valores a Depositar</span>';
       fila.addEventListener('click', () => {
         filaMedioActiva.querySelector('[name="origenFondo"]').value = 'Valores a Depositar';
         filaMedioActiva.querySelector('.colppy-origen').textContent = 'Valores a Depositar';
         cerrarListaFondos();
+        actualizarFilasMedio();
       });
       listaFondosCuerpo.appendChild(fila);
     } else {
@@ -879,16 +1018,18 @@
         const fila = document.createElement('button');
         fila.type = 'button';
         fila.className = 'colppy-fondo-fila';
-        fila.innerHTML = '<span>' + escapar(fondo.nombre) + '</span><span>' + escapar(fondo.banco || '') + '</span><span>' + escapar(fondo.moneda || '') + '</span>';
+        fila.innerHTML = columnasFondo(clave, fondo).map((texto) => '<span>' + escapar(texto) + '</span>').join('');
         fila.addEventListener('click', () => {
           filaMedioActiva.querySelector('[name="origenFondo"]').value = fondo.nombre;
           filaMedioActiva.querySelector('.colppy-origen').textContent = fondo.nombre;
           cerrarListaFondos();
+          actualizarFilasMedio();
         });
         listaFondosCuerpo.appendChild(fila);
       });
     }
     listaFondos.hidden = false;
+    if (bloqueMedios) bloqueMedios.classList.add('lista-abierta');
   };
   const filaMedio = () => {
     const tr = document.createElement('tr');
@@ -897,7 +1038,7 @@
     ))).join('');
     tr.innerHTML = `
       <td><select name="medioPago">${opciones}</select></td>
-      <td><button type="button" class="colppy-origen">Seleccionar origen</button><input type="hidden" name="origenFondo"></td>
+      <td><button type="button" class="colppy-origen" hidden></button><input type="hidden" name="origenFondo"></td>
       <td><input type="text" name="numeroMedio"></td>
       <td><input type="date" name="fechaMedio"></td>
       <td><input type="text" name="importeMedio" value="0,00"></td>
@@ -907,8 +1048,9 @@
       const medio = tr.querySelector('[name="medioPago"]').value;
       filaMedioActiva = tr;
       tr.querySelector('[name="origenFondo"]').value = '';
-      tr.querySelector('.colppy-origen').textContent = 'Seleccionar origen';
+      tr.querySelector('.colppy-origen').textContent = '';
       habilitarListas(medio);
+      actualizarFilasMedio();
       if (medio === 'Cheque de Tercero') {
         tr.querySelector('[name="origenFondo"]').value = 'Valores a Depositar';
         tr.querySelector('.colppy-origen').textContent = 'Valores a Depositar';
@@ -918,7 +1060,10 @@
         sumarPagado();
       }
       if (medio) abrirListaFondos(listaDeMedio(medio));
-      else cerrarListaFondos();
+      else {
+        cerrarListaFondos();
+        actualizarFilasMedio();
+      }
     });
     tr.querySelector('.colppy-origen').addEventListener('click', () => {
       const medio = tr.querySelector('[name="medioPago"]').value;
@@ -936,6 +1081,7 @@
       if (filaMedioActiva === tr) filaMedioActiva = null;
       tr.remove();
       sumarPagado();
+      actualizarFilasMedio();
     });
     return tr;
   };
@@ -950,11 +1096,13 @@
     form.estado.value = 'Pagada';
     for (let i = 0; i < 3; i += 1) cuerpoMedios.appendChild(filaMedio());
     habilitarListas('');
+    actualizarFilasMedio();
     sumarPagado();
   };
   if (bloqueMedios) {
     document.getElementById('colppy-medios-agregar').addEventListener('click', () => {
       for (let i = 0; i < 3; i += 1) cuerpoMedios.appendChild(filaMedio());
+      actualizarFilasMedio();
     });
     bloqueMedios.querySelectorAll('[data-lista]').forEach((boton) => {
       boton.addEventListener('click', () => {
@@ -981,6 +1129,10 @@
     event.preventDefault();
     if (!actual || form.dataset.enviando === '1') return;
     mostrarError('');
+    if (!form.tipoFactura.value) {
+      mostrarError('Elegí el tipo de factura.');
+      return;
+    }
     const guardar = document.getElementById('colppy-guardar');
     const animar = window.SputnikActualizar;
     form.dataset.enviando = '1';
@@ -988,33 +1140,37 @@
     else guardar.disabled = true;
     const inicio = Date.now();
     try {
+      const cuerpo = new FormData();
+      cuerpo.append('datos', JSON.stringify({
+        fechaContable: form.fechaContable.value,
+        fechaFactura: form.fechaFactura.value,
+        puntoVenta: form.puntoVenta.value,
+        numero: form.numero.value,
+        tipoComprobante: form.tipoComprobante.value,
+        tipoFactura: form.tipoFactura.value,
+        idCondicionPago: form.idCondicionPago.value,
+        fechaPago: form.fechaPago.value,
+        idRetGanancias: form.idRetGanancias.value,
+        descripcion: form.descripcion.value,
+        idPlanCuenta: actual.idPlanCuenta,
+        items: itemsDelForm(),
+        netoGravado: numero(form.netoGravado.value),
+        netoNoGravado: numero(form.netoNoGravado.value),
+        totalIva: numero(form.totalIva.value),
+        percepcionIva: numero(form.percepcionIva.value),
+        percepcionIibb: numero(form.percepcionIibb.value),
+        total: numero(form.total.value),
+        medios: form.tipoComprobante.value === '7' ? mediosDelForm() : [],
+      }));
+      if (archivoElegido) cuerpo.append('archivo', archivoElegido, archivoElegido.name);
       const res = await fetch('/administracion/gastos/colppy/' + actual.id, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
-          fechaContable: form.fechaContable.value,
-          fechaFactura: form.fechaFactura.value,
-          puntoVenta: form.puntoVenta.value,
-          numero: form.numero.value,
-          tipoComprobante: form.tipoComprobante.value,
-          tipoFactura: form.tipoFactura.value,
-          idCondicionPago: form.idCondicionPago.value,
-          fechaPago: form.fechaPago.value,
-          idRetGanancias: form.idRetGanancias.value,
-          descripcion: form.descripcion.value,
-          idPlanCuenta: actual.idPlanCuenta,
-          items: itemsDelForm(),
-          netoGravado: numero(form.netoGravado.value),
-          netoNoGravado: numero(form.netoNoGravado.value),
-          totalIva: numero(form.totalIva.value),
-          percepcionIva: numero(form.percepcionIva.value),
-          percepcionIibb: numero(form.percepcionIibb.value),
-          total: numero(form.total.value),
-          medios: form.tipoComprobante.value === '7' ? mediosDelForm() : [],
-        }),
+        headers: { Accept: 'application/json' },
+        body: cuerpo,
       });
       const datos = await res.json();
       if (!res.ok) throw new Error(datos.error || 'Colppy no pudo guardar la factura.');
+      if (datos.aviso) window.alert(datos.aviso);
       if (animar) {
         const falta = animar.MINIMO - (Date.now() - inicio);
         if (falta > 0) await animar.esperar(falta);
