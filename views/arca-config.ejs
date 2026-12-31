@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>ARCA</h1>
-    <p class="ayuda">CUIT y clave fiscal de EC y ECU. Sputnik entra a Mis Comprobantes con esos datos. La clave queda guardada y no se vuelve a mostrar.</p>
+    <% if (esAdmin) { %><p class="ayuda">CUIT y clave fiscal de EC y ECU. Sputnik entra a Mis Comprobantes con esos datos. La clave queda guardada y no se vuelve a mostrar.</p><% } %>
   </div>
   <a class="boton" href="/administrador">Volver</a>
 </div>

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Contabilidad 2</h1>
-    <p class="ayuda">Proveedores de Colppy. Elegí uno para ver las facturas adeudadas.</p>
+    <% if (esAdmin) { %><p class="ayuda">Proveedores de Colppy. Elegí uno para ver las facturas adeudadas.</p><% } %>
   </div>
 </div>
 <% if (aviso) { %>
@@ -57,7 +57,7 @@
         <button type="button" class="boton" data-solapa="otra">Otra información</button>
       </div>
     </div>
-    <p class="ayuda" id="conta2-ayuda">Facturas adeudadas al proveedor.</p>
+    <p class="ayuda" id="conta2-ayuda"<% if (!esAdmin) { %> hidden<% } %>>Facturas adeudadas al proveedor.</p>
     <p class="flash error" id="conta2-error" hidden></p>
     <div class="tabla-wrap conta2-tabla" id="conta2-grilla">
       <table class="datos">

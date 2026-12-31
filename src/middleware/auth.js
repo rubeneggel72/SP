@@ -29,6 +29,7 @@ function aplicarPermisos(req, res) {
 
 function attachUser(req, res, next) {
   res.locals.currentUser = req.session.user || null;
+  res.locals.esAdmin = !!(req.session.user && req.session.user.nivel === 'administrador');
   res.locals.usoGrok = null;
   res.locals.seccion = '';
   res.locals.simple = false;
@@ -53,6 +54,7 @@ async function refrescarPerfil(req, res, next) {
       req.session.user.email = user.email;
       req.session.user.nivel = user.nivel;
       res.locals.currentUser = req.session.user;
+      res.locals.esAdmin = user.nivel === 'administrador';
       aplicarPermisos(req, res);
     }
   } catch (err) {

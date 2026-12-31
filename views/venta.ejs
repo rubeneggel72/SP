@@ -9,7 +9,7 @@
         </svg>
       </button>
     <% } %></h1>
-    <p class="ayuda"><% if (orden.consulta) { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %>. Aprobar la convierte en orden de venta.<% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
+    <p class="ayuda"><% if (orden.consulta) { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.esCotizacion) { %>Cotización<% if (orden.cliente) { %> de <%= orden.cliente %><% } %><% if (esAdmin) { %>. Aprobar la convierte en orden de venta.<% } %><% } else { %><%= orden.cliente || 'Sin cliente' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% if (esAdmin) { %>. Los cambios se guardan en Odoo y en Sputnik.<% } %><% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="<%= volver %>">Volver</a>

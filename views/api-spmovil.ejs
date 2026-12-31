@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>API SPmovil</h1>
-    <p class="ayuda">La aplicación del celular entra con los mismos usuarios de Sputnik. Desde acá se prende ese acceso y se guarda la clave de Grok que lee las facturas.</p>
+    <% if (esAdmin) { %><p class="ayuda">La aplicación del celular entra con los mismos usuarios de Sputnik. Desde acá se prende ese acceso y se guarda la clave de Grok que lee las facturas.</p><% } %>
   </div>
   <a class="boton" href="/administrador">Volver</a>
 </div>

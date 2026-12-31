@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>BOT Whatsapp</h1>
-    <p class="ayuda">El bot se engancha escaneando el QR con el teléfono. Solo responde si el número que escribe está cargado en Usuarios. Si no está, no responde.</p>
+    <% if (esAdmin) { %><p class="ayuda">El bot se engancha escaneando el QR con el teléfono. Solo responde si el número que escribe está cargado en Usuarios. Si no está, no responde.</p><% } %>
   </div>
   <a class="boton" href="/administrador">Volver</a>
 </div>

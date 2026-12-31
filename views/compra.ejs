@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= orden.numero %></h1>
-    <p class="ayuda"><% if (!orden.editable) { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.estado === 'draft' || orden.estado === 'sent') { %>Pedido de cotización<% if (orden.proveedor) { %> de <%= orden.proveedor %><% } %>. Confirmá el pedido para convertirlo en orden de compra.<% } else { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %>. Los cambios se guardan en Odoo.<% } %></p>
+    <p class="ayuda"><% if (!orden.editable) { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% } else if (orden.estado === 'draft' || orden.estado === 'sent') { %>Pedido de cotización<% if (orden.proveedor) { %> de <%= orden.proveedor %><% } %><% if (esAdmin) { %>. Confirmá el pedido para convertirlo en orden de compra.<% } %><% } else { %><%= orden.proveedor || 'Sin proveedor' %><% if (orden.titulo) { %> · <%= orden.titulo %><% } %><% if (esAdmin) { %>. Los cambios se guardan en Odoo.<% } %><% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="<%= desde === 'tercerizacion' ? '/produccion/tercerizacion' : (desde === 'administracion' ? '/compras?desde=administracion' : '/compras') %>">Volver</a>

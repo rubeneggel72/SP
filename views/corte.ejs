@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= corte.nombre || ('Corte ' + corte.numero) %></h1>
-    <p class="ayuda">Podés cambiar la cantidad, el número de orden de compra y la nota. Si ese número existe en Odoo, se completan el proveedor, la fecha esperada y si la orden está confirmada.</p>
+    <% if (esAdmin) { %><p class="ayuda">Podés cambiar la cantidad, el número de orden de compra y la nota. Si ese número existe en Odoo, se completan el proveedor, la fecha esperada y si la orden está confirmada.</p><% } %>
   </div>
   <a class="boton" href="/produccion/cortes<%= desde ? '?desde=' + desde : '' %>">Volver</a>
 </div>

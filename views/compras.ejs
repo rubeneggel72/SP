@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= typeof desde !== 'undefined' && desde === 'administracion' ? 'Órdenes de compra' : 'Compras' %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden de compra' : 'órdenes de compra' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.<% if (!(typeof consulta !== 'undefined' && consulta)) { %> Actualizar las copia desde Odoo a Sputnik.<% } %></p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden de compra' : 'órdenes de compra' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Doble clic abre la orden.<% if (!(typeof consulta !== 'undefined' && consulta)) { %> Actualizar las copia desde Odoo a Sputnik.<% } %><% } %></p>
   </div>
   <% if (!(typeof consulta !== 'undefined' && consulta)) { %>
   <div class="acciones-top">

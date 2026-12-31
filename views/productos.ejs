@@ -9,7 +9,7 @@
 <% if (currentUser.nivel === 'administrador') { %>
   <section class="panel carga">
     <h2>Cargar o actualizar desde Excel</h2>
-    <p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p>
+    <% if (esAdmin) { %><p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p><% } %>
     <form method="post" action="/productos/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los productos que no figuren en el Excel. ¿Continuar?')) return false;">
       <label class="archivo">Archivo
         <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>
@@ -25,7 +25,7 @@
     </form>
   </section>
 <% } else { %>
-  <p class="ayuda">Solo un administrador puede cargar o descargar el Excel del catálogo.</p>
+  <% if (esAdmin) { %><p class="ayuda">Solo un administrador puede cargar o descargar el Excel del catálogo.</p><% } %>
 <% } %>
 
 <section class="panel tabla-panel">

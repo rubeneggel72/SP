@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Mensajes</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'mensaje' : 'mensajes' %>. Se guardan <%= config.diasMensajes %> <%= config.diasMensajes === 1 ? 'día' : 'días' %>. Los tokens son los de Grok al armar la respuesta.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'mensaje' : 'mensajes' %>.<% if (esAdmin) { %> Se guardan <%= config.diasMensajes %> <%= config.diasMensajes === 1 ? 'día' : 'días' %>. Los tokens son los de Grok al armar la respuesta.<% } %></p>
   </div>
   <a class="boton" href="/administrador/bot-whatsapp">Volver</a>
 </div>

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= titulo %></h1>
-    <p class="ayuda">Se guarda en Sputnik y se valida en Odoo, en el almacén que elijas.</p>
+    <% if (esAdmin) { %><p class="ayuda">Se guarda en Sputnik y se valida en Odoo, en el almacén que elijas.</p><% } %>
   </div>
   <a class="boton" href="<%= tipo === 'outgoing' ? '/stock/entregas' : '/stock/recepciones' %>">Volver</a>
 </div>

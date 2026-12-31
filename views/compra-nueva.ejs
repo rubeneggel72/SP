@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Nuevo pedido de cotización</h1>
-    <p class="ayuda">Queda como solicitud. En la orden, Confirmá el pedido para convertirlo en orden de compra.</p>
+    <% if (esAdmin) { %><p class="ayuda">Queda como solicitud. En la orden, Confirmá el pedido para convertirlo en orden de compra.</p><% } %>
   </div>
   <a class="boton" href="/compras">Volver</a>
 </div>

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Api Odoo</h1>
-    <p class="ayuda">Pegá la clave de API y presioná Enter. Se guarda en la base y queda en uso para la conexión con Odoo.</p>
+    <% if (esAdmin) { %><p class="ayuda">Pegá la clave de API y presioná Enter. Se guarda en la base y queda en uso para la conexión con Odoo.</p><% } %>
   </div>
 </div>
 <section class="panel carga">

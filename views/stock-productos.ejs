@@ -4,7 +4,7 @@
 <div class="encabezado">
   <div>
     <h1>Productos</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic edita el producto. El ojito muestra las cantidades.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo. Descargar PDF arma el listado de la búsqueda, o solo de los productos tildados.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Doble clic edita el producto. El ojito muestra las cantidades.<% if (editaExistencia) { %> Doble clic en Existencia la corrige, también en Odoo.<% } %> Actualizar copia el inventario desde Odoo. Descargar PDF arma el listado de la búsqueda, o solo de los productos tildados.<% } %></p>
   </div>
   <div class="acciones-top">
     <button type="button" class="primario" id="guardar-stock" hidden>Guardar</button>

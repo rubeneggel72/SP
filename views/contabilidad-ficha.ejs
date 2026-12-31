@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= movimiento.numero || 'Comprobante' %></h1>
-    <p class="ayuda"><%= movimiento.tipoEtiqueta %><% if (movimiento.contacto) { %> · <%= movimiento.contacto %><% } %>. Los cambios se guardan en Odoo y en Sputnik.</p>
+    <p class="ayuda"><%= movimiento.tipoEtiqueta %><% if (movimiento.contacto) { %> · <%= movimiento.contacto %><% } %><% if (esAdmin) { %>. Los cambios se guardan en Odoo y en Sputnik.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/administracion/contabilidad">Volver</a>

@@ -32,7 +32,7 @@
 
 <section class="panel tabla-panel despiece-generico">
   <div class="panel-titulo"><h2>Productos</h2></div>
-  <p class="ayuda">La orden de fabricación se crea al guardar, y solo si FAP está marcado. Hasta que no guardás, no se genera.</p>
+  <% if (esAdmin) { %><p class="ayuda">La orden de fabricación se crea al guardar, y solo si FAP está marcado. Hasta que no guardás, no se genera.</p><% } %>
   <form id="form-despiece" method="post" action="/ingenieria/productos-genericos/<%= item.ventaId %>/<%= item.lineaId %>">
     <label class="busca agregar-generico-busca">
       <span class="etiqueta-lupa">Agregar producto

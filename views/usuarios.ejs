@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Usuarios</h1>
-    <p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la patente, la contraseña y el rol. El bot responde a todos los números de cada persona. Con el + se agrega otro. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p>
+    <% if (esAdmin) { %><p class="ayuda">Desde acá se asigna el nombre, el avatar, el WhatsApp, la patente, la contraseña y el rol. El bot responde a todos los números de cada persona. Con el + se agrega otro. Las contraseñas anteriores no se pueden mostrar: escribí una nueva y guardala para verla de ahora en adelante.</p><% } %>
   </div>
   <a class="boton" href="/signup">Nueva cuenta</a>
 </div>

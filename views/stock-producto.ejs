@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1><%= producto ? 'Editar producto' : 'Crear producto' %></h1>
-    <p class="ayuda">Se guarda en Sputnik y en Odoo. La existencia se mueve con las recepciones y las entregas.</p>
+    <% if (esAdmin) { %><p class="ayuda">Se guarda en Sputnik y en Odoo. La existencia se mueve con las recepciones y las entregas.</p><% } %>
   </div>
   <div class="acciones-top">
     <a class="boton" href="<%= typeof volver !== 'undefined' && volver ? volver : '/stock/productos' %>">Volver</a>

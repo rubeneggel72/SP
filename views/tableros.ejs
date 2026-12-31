@@ -8,7 +8,7 @@
 
 <section class="panel carga">
   <h2>Cargar o actualizar desde Excel</h2>
-  <p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p>
+  <% if (esAdmin) { %><p class="ayuda">Descargá el catálogo, cambiá precios o agregá filas, y volvé a subirlo. La primera fila es la cabecera. Se actualizan los que comparten código y se agregan los nuevos.</p><% } %>
   <form method="post" action="/administrador/tableros/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los tableros que no figuren en el Excel. ¿Continuar?')) return false;">
     <label class="archivo">Archivo
       <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>

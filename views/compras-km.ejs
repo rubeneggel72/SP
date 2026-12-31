@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Compras KM</h1>
-    <p class="ayuda">El día <%= dia || 'fijado' %> se aprueban las órdenes de KM CHINA que tengan ítems y se avisa a los roles marcados. Las que estén vacías se eliminan, y se crean de nuevo Normal y Urgente.</p>
+    <% if (esAdmin) { %><p class="ayuda">El día <%= dia || 'fijado' %> se aprueban las órdenes de KM CHINA que tengan ítems y se avisa a los roles marcados. Las que estén vacías se eliminan, y se crean de nuevo Normal y Urgente.</p><% } %>
   </div>
 </div>
 <section class="panel carga">

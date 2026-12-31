@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Pendiente a entrega</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'renglón' : 'renglones' %> de órdenes de venta con cantidad todavía sin despachar<% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'renglón' : 'renglones' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Órdenes de venta con cantidad todavía sin despachar. Doble clic abre la orden.<% } %></p>
   </div>
   <form id="form-resumen-pendiente" class="acciones-top" method="post" action="/ventas/pendiente-entrega/resumen" hidden>
     <div id="lineas-resumen"></div>

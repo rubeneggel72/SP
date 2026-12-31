@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Nueva cotización</h1>
-    <p class="ayuda"><% if (datos.clon) { %>Copia de <%= datos.origen || 'la orden' %>. Al crearla queda una cotización nueva, con los mismos datos.<% } else { %>Queda como cotización. En el registro, Aprobar la convierte en orden de venta.<% } %></p>
+    <% if (datos.clon) { %><p class="ayuda">Copia de <%= datos.origen || 'la orden' %>.<% if (esAdmin) { %> Al crearla queda una cotización nueva, con los mismos datos.<% } %></p><% } else if (esAdmin) { %><p class="ayuda">Queda como cotización. En el registro, Aprobar la convierte en orden de venta.</p><% } %>
   </div>
   <a class="boton" href="/ventas">Volver</a>
 </div>

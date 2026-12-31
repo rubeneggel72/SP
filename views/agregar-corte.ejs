@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Agregar corte</h1>
-    <p class="ayuda">Pegá el enlace de Google Drive. Si el archivo está compartido, el nombre se completa solo. La cantidad arranca en 1. La fecha de creación se guarda al agregar el registro.</p>
+    <% if (esAdmin) { %><p class="ayuda">Pegá el enlace de Google Drive. Si el archivo está compartido, el nombre se completa solo. La cantidad arranca en 1. La fecha de creación se guarda al agregar el registro.</p><% } %>
   </div>
   <a class="boton" href="/produccion/ordenes/<%= orden._id %><%= desde ? '?desde=' + desde : '' %>">Volver</a>
 </div>

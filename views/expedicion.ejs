@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Órdenes de entrega</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Entran al aprobar una orden de venta. Doble clic abre el detalle.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Entran al aprobar una orden de venta. Doble clic abre el detalle.<% } %></p>
   </div>
 </div>
 <section class="panel tabla-panel">

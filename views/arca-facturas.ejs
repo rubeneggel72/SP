@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= empresa.nombre %> · <%= tituloTipo %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><%= q ? ` para «${q}»` : '' %>. Quedan guardados en Sputnik. Se actualizan solos cada 3 horas, de 7 a 19. Actualizar suma los nuevos. ARCA publica hasta el día de ayer.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'comprobante' : 'comprobantes' %><%= q ? ` para «${q}»` : '' %>.<% if (esAdmin) { %> Quedan guardados en Sputnik. Se actualizan solos cada 3 horas, de 7 a 19. Actualizar suma los nuevos. ARCA publica hasta el día de ayer.<% } %></p>
     <p class="ayuda">Total: <%= totalTodo %></p>
   </div>
   <div class="acciones-top">

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>O/P <%= orden.numero %></h1>
-    <p class="ayuda"><%= orden.contacto || 'Orden de pago' %>. Los adjuntos quedan en Sputnik y no se envían a Colppy.</p>
+    <p class="ayuda"><%= orden.contacto || 'Orden de pago' %><% if (esAdmin) { %>. Los adjuntos quedan en Sputnik y no se envían a Colppy.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/administracion/contabilidad">Volver</a>

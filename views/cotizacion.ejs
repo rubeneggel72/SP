@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Pre-Edición de Cotización</h1>
-    <p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio venta unitario queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p>
+    <% if (esAdmin) { %><p class="ayuda">El número busca la cotización en Odoo y completa el cliente y el título. Las aclaraciones quedan solo en EC-Sputnik. Arrastrá el asa de una fila para cambiar el orden. Si el precio venta unitario queda vacío, se usa el estimado.<% if (quote.odooNombre) { %> En Odoo figura como <%= quote.odooNombre %>.<% } %></p><% } else if (quote.odooNombre) { %><p class="ayuda">En Odoo figura como <%= quote.odooNombre %>.</p><% } %>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/cotizaciones">Volver</a>

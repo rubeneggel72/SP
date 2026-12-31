@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= title %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre el registro.<% if (verPrecios) { %> Actualizar copia el listado desde Odoo a Sputnik.<% } %></p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'registro' : 'registros' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Doble clic abre el registro.<% if (verPrecios) { %> Actualizar copia el listado desde Odoo a Sputnik.<% } %><% } %></p>
   </div>
   <% if (verPrecios) { %>
   <div class="acciones-top">

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Stock a reponer</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %> con STK y RV marcados y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'producto' : 'productos' %>.<% if (esAdmin) { %> Con STK y RV marcados y disponible menor que la cantidad mínima. El disponible es la existencia menos lo que todavía está comprometido. Doble clic abre el producto.<% } %></p>
   </div>
 </div>
 

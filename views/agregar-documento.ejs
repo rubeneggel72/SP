@@ -8,9 +8,7 @@
 <div class="encabezado">
   <div>
     <h1><%= doc ? (editable ? 'Cambiar documento' : 'Documento') : 'Agregar documento' %></h1>
-    <p class="ayuda"><%= editable
-      ? 'Pegá el enlace de Google Drive, marcá las áreas y elegí el avance.'
-      : 'Solo el usuario que lo creó o un administrador puede cambiar este documento.' %></p>
+    <% if (!editable) { %><p class="ayuda">Solo el usuario que lo creó o un administrador puede cambiar este documento.</p><% } else if (esAdmin) { %><p class="ayuda">Pegá el enlace de Google Drive, marcá las áreas y elegí el avance.</p><% } %>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/produccion/ordenes/<%= orden._id %><%= desde ? '?desde=' + desde : '' %>">Volver</a>

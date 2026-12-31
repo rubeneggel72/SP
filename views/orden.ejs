@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= orden.referencia || 'Orden de manufactura' %></h1>
-    <p class="ayuda">Datos de la orden y los cortes asociados.</p>
+    <% if (esAdmin) { %><p class="ayuda">Datos de la orden y los cortes asociados.</p><% } %>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/produccion/ordenes<%= desde ? '?desde=' + desde : '' %>">Volver</a>

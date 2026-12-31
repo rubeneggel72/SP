@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Órdenes de retrabajo</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>. Doble clic abre la orden.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'orden' : 'órdenes' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Doble clic abre la orden.<% } %></p>
   </div>
   <div class="acciones-top">
     <form method="post" action="/ingenieria/retrabajos">

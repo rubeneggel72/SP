@@ -3,7 +3,7 @@
 <div class="encabezado">
   <div>
     <h1><%= titulo %></h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'operación' : 'operaciones' %><% if (q) { %> para «<%= q %>»<% } %>. Quedan guardadas en Sputnik y sincronizadas con Odoo. Doble clic abre la <%= tipo === 'outgoing' ? 'entrega' : 'recepción' %>.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'operación' : 'operaciones' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Quedan guardadas en Sputnik y sincronizadas con Odoo. Doble clic abre la <%= tipo === 'outgoing' ? 'entrega' : 'recepción' %>.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="primario" href="<%= base %>/nueva"><%= tipo === 'outgoing' ? 'Nueva entrega' : 'Nueva recepción' %></a>
@@ -17,7 +17,7 @@
 <% if (tipo === 'outgoing') { %>
 <section class="panel tabla-panel">
   <h2>Entregas cargadas</h2>
-  <p class="ayuda">Se generan al despachar una orden de venta y quedan guardadas en Sputnik.</p>
+  <% if (esAdmin) { %><p class="ayuda">Se generan al despachar una orden de venta y quedan guardadas en Sputnik.</p><% } %>
   <div class="tabla-wrap">
     <table class="datos">
       <thead>

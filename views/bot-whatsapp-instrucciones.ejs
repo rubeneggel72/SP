@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Instrucciones aprendidas</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'instrucción' : 'instrucciones' %>. Cada renglón queda clasificado por el usuario que lo enseñó. Ese conocimiento lo usa el bot con todos los usuarios.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'instrucción' : 'instrucciones' %>.<% if (esAdmin) { %> Cada renglón queda clasificado por el usuario que lo enseñó. Ese conocimiento lo usa el bot con todos los usuarios.<% } %></p>
   </div>
   <div class="acciones-top">
     <a class="boton" href="/administrador/bot-whatsapp">Volver</a>

@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Plantilla de cotización</h1>
-    <p class="ayuda">La impresión sale de acá, con el mismo diseño que la cotización de Odoo. El descuento se resta del importe. No abre el PDF de Odoo.</p>
+    <% if (esAdmin) { %><p class="ayuda">La impresión sale de acá, con el mismo diseño que la cotización de Odoo. El descuento se resta del importe. No abre el PDF de Odoo.</p><% } %>
   </div>
   <a class="boton" href="/administrador">Volver</a>
 </div>

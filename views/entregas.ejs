@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>Entregas</h1>
-    <p class="ayuda"><%= total %> <%= total === 1 ? 'entrega' : 'entregas' %><% if (q) { %> para «<%= q %>»<% } %>. Se generan al entregar en Órdenes de entrega. Doble clic abre el detalle y el remito.</p>
+    <p class="ayuda"><%= total %> <%= total === 1 ? 'entrega' : 'entregas' %><% if (q) { %> para «<%= q %>»<% } %>.<% if (esAdmin) { %> Se generan al entregar en Órdenes de entrega. Doble clic abre el detalle y el remito.<% } %></p>
   </div>
 </div>
 <section class="panel tabla-panel">

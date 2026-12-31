@@ -8,7 +8,7 @@
 
 <section class="panel carga">
   <h2>Cargar o actualizar desde Excel</h2>
-  <p class="ayuda">Subí el archivo sensores y solenoides. La primera fila es la cabecera. El grupo y la descripción se completan hacia abajo dentro de cada grupo. Se actualizan los que comparten grupo e id y se agregan los nuevos.</p>
+  <% if (esAdmin) { %><p class="ayuda">Subí el archivo sensores y solenoides. La primera fila es la cabecera. El grupo y la descripción se completan hacia abajo dentro de cada grupo. Se actualizan los que comparten grupo e id y se agregan los nuevos.</p><% } %>
   <form method="post" action="/administrador/sensores/importar" enctype="multipart/form-data" onsubmit="if (this.reemplazar.checked && !confirm('Se van a borrar los sensores que no figuren en el Excel. ¿Continuar?')) return false;">
     <label class="archivo">Archivo
       <input type="file" name="archivo" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" required>

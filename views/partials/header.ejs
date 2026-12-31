@@ -313,7 +313,7 @@
   <% if (typeof currentUser !== 'undefined' && currentUser && nav && nav.administracion) { %>
   <dialog class="panel popup-arca" id="popup-arca">
     <h2>ARCA</h2>
-    <p class="ayuda">Elegí la empresa y después si querés las facturas recibidas o las emitidas.</p>
+    <% if (esAdmin) { %><p class="ayuda">Elegí la empresa y después si querés las facturas recibidas o las emitidas.</p><% } %>
     <div class="arca-empresas">
       <div class="arca-empresa">
         <button type="button" class="arca-logo" data-empresa="ec" aria-expanded="false" aria-controls="arca-menu-ec">
@@ -342,7 +342,7 @@
   </dialog>
   <dialog class="panel popup-arca" id="popup-colppy">
     <h2>COLPPY</h2>
-    <p class="ayuda">Elegí la empresa y después si querés las facturas recibidas o las emitidas.</p>
+    <% if (esAdmin) { %><p class="ayuda">Elegí la empresa y después si querés las facturas recibidas o las emitidas.</p><% } %>
     <div class="arca-empresas">
       <div class="arca-empresa">
         <button type="button" class="arca-logo" data-empresa="ec" aria-expanded="false" aria-controls="colppy-menu-ec">

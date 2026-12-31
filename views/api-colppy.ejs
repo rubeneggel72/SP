@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1>API Colppy</h1>
-    <p class="ayuda">Sputnik entra a Colppy con el usuario desarrollador de la API y el usuario operador. Las claves quedan guardadas y no se vuelven a mostrar.</p>
+    <% if (esAdmin) { %><p class="ayuda">Sputnik entra a Colppy con el usuario desarrollador de la API y el usuario operador. Las claves quedan guardadas y no se vuelven a mostrar.</p><% } %>
   </div>
   <a class="boton" href="/administrador">Volver</a>
 </div>

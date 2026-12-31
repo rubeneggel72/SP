@@ -2,7 +2,7 @@
 <div class="encabezado">
   <div>
     <h1><%= titulo %></h1>
-    <p class="ayuda"><%= ayuda %></p>
+    <p class="ayuda"><%= ayuda %><% if (esAdmin && typeof ayudaDetalle !== 'undefined' && ayudaDetalle) { %> <%= ayudaDetalle %><% } %></p>
     <% if (typeof totalTodo !== 'undefined' && totalTodo) { %>
       <p class="ayuda"><%= typeof totalEtiqueta !== 'undefined' && totalEtiqueta ? totalEtiqueta : 'Total de todo' %>: <%= totalTodo %></p>
     <% } %>
