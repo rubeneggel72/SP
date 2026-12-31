@@ -1722,6 +1722,9 @@ dialog.popup-vista-colppy.cerrando {
 .popup-factura-colppy .colppy-medios input,
 .popup-factura-colppy .colppy-medios select { width: 100%; padding: 3px 4px; }
 .popup-factura-colppy .colppy-medios td:nth-child(1) select { min-width: 170px; }
+.popup-factura-colppy .colppy-medios td:nth-child(3) input,
+.popup-factura-colppy .colppy-medios td:nth-child(4) input { width: 100%; }
+.popup-factura-colppy .colppy-medios td:nth-child(4) input { min-width: 118px; }
 .popup-factura-colppy .colppy-medios td:nth-child(5) input { text-align: right; }
 .popup-factura-colppy .colppy-origen {
   width: 100%;

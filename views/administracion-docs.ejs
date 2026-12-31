@@ -625,6 +625,12 @@
   const listaFondosTitulo = document.getElementById('colppy-fondos-titulo');
   const totalPagado = document.getElementById('colppy-total-pagado');
   let filaMedioActiva = null;
+  const hoyIso = () => {
+    const hoy = new Date();
+    const mes = String(hoy.getMonth() + 1).padStart(2, '0');
+    const dia = String(hoy.getDate()).padStart(2, '0');
+    return hoy.getFullYear() + '-' + mes + '-' + dia;
+  };
   const error = document.getElementById('colppy-error');
   const titulo = document.getElementById('colppy-titulo');
   const cuenta = document.getElementById('colppy-cuenta');
@@ -1138,7 +1144,7 @@
       <td><select name="medioPago">${opciones}</select></td>
       <td><button type="button" class="colppy-origen" hidden></button><input type="hidden" name="origenFondo"></td>
       <td><input type="text" name="numeroMedio"></td>
-      <td><input type="date" name="fechaMedio"></td>
+      <td><input type="date" name="fechaMedio" value="${hoyIso()}"></td>
       <td><input type="text" name="importeMedio" value="0,00"></td>
       <td><button type="button" class="colppy-medio-quitar" aria-label="Quitar línea">×</button></td>
     `;

@@ -390,7 +390,6 @@ async function altaProveedorDeCaptura(id) {
     CUIT: datos.cuit,
     idCondicionIva: datos.idCondicionIva,
     Activo: '1',
-    FechaAlta: fechaHoyColppy(),
     DirPostal: datos.direccion,
     DirPostalCiudad: datos.ciudad,
     DirPostalCodigoPostal: datos.codigoPostal,
@@ -402,8 +401,16 @@ async function altaProveedorDeCaptura(id) {
     DirFiscalProvincia: datos.provincia,
     DirFiscalPais: 'Argentina',
     Telefono: '',
+    Email: '',
+    Banco: '',
+    CBU: '',
+    Producto: '',
+    idTipoPercepcion: '0',
+    idRetGanancias: '0',
+    idPlanCuenta: '',
     porcentajeIVA: datos.idCondicionIva === '1' ? '21' : '0',
     idCondicionPago: '0',
+    FechaAlta: fechaColppy(fechaHoyColppy()),
   });
   const creado = json.response && json.response.data;
   let idProveedor = creado && typeof creado === 'object' ? String(creado.idProveedor || creado.id || '') : String(creado || '');
@@ -729,7 +736,7 @@ async function borradorDeCaptura(id) {
     fechaPago: sumarDias(fecha, condicion.dias),
     estado: 'Aprobada',
     idRetGanancias: String(proveedor.idRetGanancias || '0'),
-    descripcion: 'Factura de Compras',
+    descripcion: '',
     moneda: 'Peso argentino',
     tipoOperacion: '0',
     idPlanCuenta: cuenta ? String(cuenta.idPlanCuenta) : '',
@@ -874,7 +881,7 @@ async function altaDesdeCaptura(id, body, archivo) {
   const iva21 = Math.round(items.filter((item) => Number(item.IVA) === 21).reduce((suma, item) => suma + (item.subtotal * 0.21), 0) * 100) / 100;
   const iva105 = Math.round(items.filter((item) => Number(item.IVA) === 10.5).reduce((suma, item) => suma + (item.subtotal * 0.105), 0) * 100) / 100;
   const iva27 = Math.round(items.filter((item) => Number(item.IVA) === 27).reduce((suma, item) => suma + (item.subtotal * 0.27), 0) * 100) / 100;
-  const descripcion = String((body && body.descripcion) || borrador.descripcion || 'Factura de Compras').trim().slice(0, 100);
+  const descripcion = String((body && body.descripcion) != null ? body.descripcion : (borrador.descripcion || '')).trim().slice(0, 100);
   const factura = {
     idEmpresa: borrador.idEmpresa,
     idProveedor: borrador.idProveedor,
