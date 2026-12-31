@@ -15,7 +15,7 @@ const { formatPrecio } = require('../lib/format');
 const { enlazarGastosArca, urlsArcaDe, claveDe, elegir } = require('../lib/enlaceArca');
 const { enlazarGastosColppy } = require('../lib/enlaceColppy');
 const { sincronizarColppy, completarIvasColppy } = require('../lib/colppy');
-const { borradorDeCaptura, altaDesdeCaptura, vistaColppy } = require('../lib/facturaColppy');
+const { borradorDeCaptura, altaDesdeCaptura, altaProveedorDeCaptura, vistaColppy } = require('../lib/facturaColppy');
 const { vistaArca, actualizarRecibidas } = require('../lib/arca');
 const { terminarActualizacion } = require('../lib/actualizar');
 
@@ -466,7 +466,20 @@ router.get('/administracion/gastos/colppy/:id', requireSeccion('administracion')
     const borrador = await borradorDeCaptura(req.params.id);
     res.json(borrador);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message || 'No se pudo armar la factura de Colppy.' });
+    res.status(err.status || 500).json({
+      error: err.message || 'No se pudo armar la factura de Colppy.',
+      faltaProveedor: !!err.faltaProveedor,
+      proveedor: err.proveedor || null,
+    });
+  }
+}));
+
+router.post('/administracion/gastos/colppy/:id/proveedor', requireSeccion('administracion'), asyncRoute(async (req, res) => {
+  try {
+    const resultado = await altaProveedorDeCaptura(req.params.id);
+    res.json(resultado);
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Colppy no pudo crear el proveedor.' });
   }
 }));
 

@@ -1582,6 +1582,18 @@ dialog.panel.popup-tipo-colppy .colppy-cerrar { font-size: 1.7rem; }
 }
 .tipo-colppy-opciones button:hover,
 .tipo-colppy-opciones button:focus { background: #f3f3f3; }
+dialog.panel.popup-proveedor-colppy { width: min(520px, calc(100% - 24px)); }
+.popup-proveedor-colppy .proveedor-colppy-ayuda { margin: 12px 20px 0; }
+.popup-proveedor-colppy .proveedor-colppy-datos {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 8px 12px;
+  margin: 12px 20px 0;
+}
+.popup-proveedor-colppy .proveedor-colppy-datos dt { color: #5c6b62; }
+.popup-proveedor-colppy .proveedor-colppy-datos dd { margin: 0; font-weight: 600; }
+.popup-proveedor-colppy .colppy-acciones { padding: 0 20px 16px; }
+.popup-proveedor-colppy .colppy-error { margin: 10px 20px 0; }
 dialog.panel.popup-factura-colppy:not(.popup-vista-colppy)[open] {
   position: fixed;
   top: 50%;
@@ -1771,6 +1783,11 @@ dialog.popup-vista-colppy.cerrando {
 .popup-factura-colppy .colppy-medios-pago .tabla-wrap {
   flex: 1;
   overflow: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.popup-factura-colppy .colppy-medios-pago .tabla-wrap::-webkit-scrollbar {
+  display: none;
 }
 .popup-factura-colppy .colppy-medios.lista-abierta .colppy-medios-pago { display: none; }
 .popup-factura-colppy .colppy-medios tr.medio-espera select,
@@ -1788,6 +1805,11 @@ dialog.popup-vista-colppy.cerrando {
 .popup-factura-colppy #colppy-fondos-cuerpo {
   flex: 1;
   overflow: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.popup-factura-colppy #colppy-fondos-cuerpo::-webkit-scrollbar {
+  display: none;
 }
 .popup-factura-colppy .colppy-fondos-cabeza {
   display: flex;
@@ -2205,6 +2227,143 @@ dialog.panel.popup-factura-colppy.popup-pago-colppy {
     white-space: nowrap;
     flex-wrap: nowrap;
   }
+}
+#popup-factura-colppy[open] {
+  height: calc(100dvh - 16px);
+  max-height: calc(100dvh - 16px);
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+#popup-factura-colppy .colppy-cabeza,
+#popup-factura-colppy .colppy-tabs,
+#popup-factura-colppy .colppy-cargando,
+#popup-factura-colppy .colppy-error { flex: none; }
+#popup-factura-colppy .colppy-cabeza { padding: 6px 12px; }
+#popup-factura-colppy .colppy-tabs { padding: 6px 12px 0; }
+#popup-factura-colppy .colppy-tabs button { padding: 4px 10px; }
+#popup-factura-colppy form {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 12px 8px;
+}
+#popup-factura-colppy form[hidden],
+#popup-factura-colppy .colppy-panel[hidden],
+#popup-factura-colppy .colppy-medios[hidden] { display: none; }
+#popup-factura-colppy .colppy-panel[data-panel="info"] {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+}
+#popup-factura-colppy .colppy-grilla {
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+#popup-factura-colppy .colppy-grilla label.ancho { grid-column: span 2; }
+#popup-factura-colppy .colppy-items:not(.colppy-medios) {
+  flex: 1 1 108px;
+  min-height: 108px;
+  margin-top: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: auto minmax(78px, 1fr);
+  overflow: hidden;
+}
+#popup-factura-colppy .colppy-items h3 { padding: 4px 10px; }
+#popup-factura-colppy .colppy-items th,
+#popup-factura-colppy .colppy-items td { padding: 3px 6px; }
+#popup-factura-colppy .colppy-panel[data-panel="info"]:has(.colppy-medios:not([hidden])) .colppy-items:not(.colppy-medios) {
+  flex: 0 1 auto;
+}
+#popup-factura-colppy .colppy-items:not(.colppy-medios) h3 { grid-column: 1; grid-row: 1; }
+#popup-factura-colppy .colppy-items:not(.colppy-medios) .tabla-wrap {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-height: 0;
+  overflow: auto;
+}
+#popup-factura-colppy .colppy-items:not(.colppy-medios) .colppy-agregar {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  margin: 0 0 0 8px;
+}
+#popup-factura-colppy .colppy-agregar { flex: none; margin-top: 0; padding: 3px 10px; }
+#popup-factura-colppy .colppy-totales {
+  flex: none;
+  margin-top: 0;
+  grid-template-columns: minmax(420px, 1.3fr) minmax(220px, 1fr);
+  gap: 4px 16px;
+  align-items: stretch;
+}
+#popup-factura-colppy .colppy-sumas {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+#popup-factura-colppy .colppy-archivos { min-height: 0; padding: 6px 8px; }
+#popup-factura-colppy .colppy-archivos span { margin-bottom: 4px; }
+#popup-factura-colppy .colppy-archivo-ayuda { margin-top: 4px; }
+#popup-factura-colppy .colppy-medios {
+  flex: 1 1 190px;
+  margin-top: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#popup-factura-colppy .colppy-medios-marco {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+#popup-factura-colppy .colppy-medios-pago h3 { padding: 4px 10px; }
+#popup-factura-colppy .colppy-medios-pie { padding: 2px 8px; }
+#popup-factura-colppy .colppy-total-pagado { flex: none; margin-top: 2px; }
+#popup-factura-colppy .colppy-acciones { flex: none; margin-top: 6px; }
+@media (max-width: 980px) {
+  #popup-factura-colppy .colppy-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #popup-factura-colppy .colppy-grilla label.ancho { grid-column: 1 / -1; }
+  #popup-factura-colppy .colppy-totales { grid-template-columns: 1fr; }
+}
+@media (max-width: 1100px) {
+  #popup-factura-colppy .colppy-grilla label { white-space: normal; }
+}
+@media (max-width: 760px) {
+  #popup-factura-colppy .colppy-grilla { grid-template-columns: 1fr; }
+  #popup-factura-colppy .colppy-sumas { grid-template-columns: 1fr; }
+}
+@media (max-height: 740px) {
+  #popup-factura-colppy .colppy-panel[data-panel="info"] { gap: 4px; }
+  #popup-factura-colppy .colppy-items:not(.colppy-medios) {
+    min-height: 82px;
+    grid-template-rows: auto minmax(54px, 1fr);
+  }
+  #popup-factura-colppy .colppy-sumas { gap: 2px 10px; }
+  #popup-factura-colppy .colppy-totales { gap: 2px 12px; }
+  #popup-factura-colppy .colppy-archivos { padding: 4px 8px; }
+  #popup-factura-colppy .colppy-medios-pago h3 { padding: 2px 10px; }
+  #popup-factura-colppy .colppy-total-pagado { margin-top: 0; }
+}
+@media (max-height: 820px) {
+  #popup-factura-colppy .colppy-grilla { gap: 3px 8px; }
+  #popup-factura-colppy .colppy-archivo-ayuda { display: none; }
+  #popup-factura-colppy input,
+  #popup-factura-colppy select { padding: 2px 6px; }
+  #popup-factura-colppy .colppy-items input,
+  #popup-factura-colppy .colppy-items select,
+  #popup-factura-colppy .colppy-medios input,
+  #popup-factura-colppy .colppy-medios select { padding: 2px 4px; }
+}
+@media (max-width: 760px), (max-height: 640px) {
+  #popup-factura-colppy .colppy-panel[data-panel="info"] { overflow: auto; }
 }
 .luces-gastos { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .luces-gastos .boton.activo { outline: 2px solid var(--accent, #3d8bfd); }

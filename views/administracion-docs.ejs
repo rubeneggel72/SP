@@ -208,6 +208,19 @@
     <button type="button" data-tipo="credito">Nota de Crédito</button>
   </div>
 </dialog>
+<dialog class="panel popup-factura-colppy popup-tipo-colppy popup-proveedor-colppy" id="popup-proveedor-colppy">
+  <div class="colppy-cabeza">
+    <h2>Nuevo proveedor detectado</h2>
+    <button type="button" class="colppy-cerrar" id="proveedor-colppy-cerrar" aria-label="Cerrar">×</button>
+  </div>
+  <p class="ayuda proveedor-colppy-ayuda">Este CUIT no está en Colppy. Estos datos salieron de AFIP.</p>
+  <dl class="proveedor-colppy-datos" id="proveedor-colppy-datos"></dl>
+  <p class="colppy-error" id="proveedor-colppy-error" hidden></p>
+  <div class="colppy-acciones">
+    <button type="button" class="boton primario" id="proveedor-colppy-confirmar">Agregar a Colppy</button>
+    <button type="button" class="boton" id="proveedor-colppy-cancelar">Cancelar</button>
+  </div>
+</dialog>
 <dialog class="panel popup-factura-colppy" id="popup-factura-colppy">
   <div class="colppy-cabeza">
     <h2 id="colppy-titulo">Factura</h2>
@@ -257,7 +270,6 @@
             <option value="0">0</option>
           </select>
         </label>
-        <label class="ancho">Descripción<input type="text" name="descripcion"></label>
         <label>Moneda
           <select name="moneda">
             <option>Peso argentino</option>
@@ -268,6 +280,7 @@
             <option value="0">0</option>
           </select>
         </label>
+        <label class="ancho">Descripción<input type="text" name="descripcion"></label>
       </div>
       <div class="colppy-items">
         <h3>Items Factura</h3>
@@ -686,8 +699,13 @@
     if (!Number.isFinite(n)) return '';
     return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   };
+  const conComaDecimal = (valor) => {
+    const texto = String(valor || '');
+    if (texto.includes(',') || (texto.match(/\./g) || []).length !== 1) return texto;
+    return texto.replace('.', ',');
+  };
   const numero = (valor) => {
-    const n = Number(String(valor || '').replace(/\./g, '').replace(',', '.'));
+    const n = Number(conComaDecimal(valor).replace(/\./g, '').replace(',', '.'));
     return Number.isFinite(n) ? n : 0;
   };
   const mostrarError = (texto) => {
@@ -790,6 +808,71 @@
     });
     form.tipoFactura.value = letras.includes(letra) ? letra : '';
   };
+  const dialogoProveedor = document.getElementById('popup-proveedor-colppy');
+  const errorProveedor = document.getElementById('proveedor-colppy-error');
+  const mostrarErrorProveedor = (texto) => {
+    if (!errorProveedor) return;
+    errorProveedor.hidden = !texto;
+    errorProveedor.textContent = texto || '';
+  };
+  const mostrarProveedorNuevo = (id, proveedor) => {
+    if (!dialogoProveedor) return;
+    dialogoProveedor.dataset.id = id;
+    const datos = document.getElementById('proveedor-colppy-datos');
+    const filas = [
+      ['CUIT', proveedor.cuit],
+      ['Razón social', proveedor.razonSocial],
+      ['Condición IVA', proveedor.condicionIva],
+      ['Tipo', proveedor.tipoPersona],
+      ['Dirección', proveedor.direccion],
+      ['Localidad', proveedor.ciudad],
+      ['Provincia', proveedor.provincia],
+      ['Código postal', proveedor.codigoPostal],
+    ];
+    datos.replaceChildren();
+    filas.forEach(([nombre, valor]) => {
+      const dt = document.createElement('dt');
+      dt.textContent = nombre;
+      const dd = document.createElement('dd');
+      dd.textContent = valor || '—';
+      datos.appendChild(dt);
+      datos.appendChild(dd);
+    });
+    mostrarErrorProveedor('');
+    const confirmar = document.getElementById('proveedor-colppy-confirmar');
+    if (confirmar) confirmar.disabled = false;
+    if (dialogoProveedor.showModal) dialogoProveedor.showModal();
+  };
+  const cerrarProveedor = () => {
+    if (dialogoProveedor && dialogoProveedor.open) dialogoProveedor.close();
+  };
+  if (dialogoProveedor) {
+    document.getElementById('proveedor-colppy-cerrar').addEventListener('click', cerrarProveedor);
+    document.getElementById('proveedor-colppy-cancelar').addEventListener('click', cerrarProveedor);
+    dialogoProveedor.addEventListener('click', (event) => {
+      if (event.target === dialogoProveedor) cerrarProveedor();
+    });
+    document.getElementById('proveedor-colppy-confirmar').addEventListener('click', async () => {
+      const id = dialogoProveedor.dataset.id;
+      const confirmar = document.getElementById('proveedor-colppy-confirmar');
+      if (!id || !confirmar || confirmar.disabled) return;
+      confirmar.disabled = true;
+      mostrarErrorProveedor('');
+      try {
+        const res = await fetch('/administracion/gastos/colppy/' + id + '/proveedor', {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+        });
+        const datos = await res.json();
+        if (!res.ok) throw new Error(datos.error || 'No se pudo agregar el proveedor.');
+        cerrarProveedor();
+        abrir(id);
+      } catch (err) {
+        mostrarErrorProveedor(err.message || 'No se pudo agregar el proveedor.');
+        confirmar.disabled = false;
+      }
+    });
+  }
   const abrir = async (id) => {
     if (!id || abriendo) return;
     abriendo = id;
@@ -804,6 +887,11 @@
     const res = await fetch('/administracion/gastos/colppy/' + id, { headers: { Accept: 'application/json' } });
     const datos = await res.json();
     if (!res.ok) {
+      if (datos.faltaProveedor && datos.proveedor) {
+        if (dialogo.open) dialogo.close();
+        mostrarProveedorNuevo(id, datos.proveedor);
+        return;
+      }
       mostrarError(datos.error || 'No se pudo abrir la factura.');
       if (cargando) cargando.hidden = true;
       return;
@@ -921,6 +1009,16 @@
     if (cuenta && elegido.cuentaId) cuenta.value = elegido.cuentaId;
     recalcular();
   });
+  form.addEventListener('input', (event) => {
+    const campo = event.target;
+    if (!(campo instanceof HTMLInputElement)) return;
+    if (!campo.matches('[name="cantidad"], [name="precio"], [name="descuento"], [name="iva"], [name="percepcionIva"], [name="percepcionIibb"], [name="importeMedio"]')) return;
+    const convertido = conComaDecimal(campo.value);
+    if (convertido === campo.value) return;
+    const posicion = campo.selectionStart;
+    campo.value = convertido;
+    if (posicion != null) campo.setSelectionRange(posicion, posicion);
+  }, true);
   cuerpoItems.addEventListener('input', recalcular);
   cuerpoItems.addEventListener('click', (event) => {
     const boton = event.target.closest('.colppy-item-quitar');
@@ -949,7 +1047,7 @@
     origenFondo: tr.querySelector('[name="origenFondo"]').value,
     numero: tr.querySelector('[name="numeroMedio"]').value,
     fecha: tr.querySelector('[name="fechaMedio"]').value,
-    importe: tr.querySelector('[name="importeMedio"]').value,
+    importe: numero(tr.querySelector('[name="importeMedio"]').value),
   }));
   const sumarPagado = () => {
     const suma = mediosDelForm().reduce((total, fila) => total + numero(fila.importe), 0);

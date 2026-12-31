@@ -52,7 +52,11 @@ function soloDigitos(valor) {
 
 function numero(valor) {
   if (valor == null || valor === '') return null;
-  const n = Number(String(valor).replace(',', '.'));
+  if (typeof valor === 'number') return Number.isFinite(valor) ? Math.round(valor * 100) / 100 : null;
+  let texto = String(valor).trim();
+  if (texto.includes(',') && texto.includes('.')) texto = texto.replace(/\./g, '').replace(',', '.');
+  else texto = texto.replace(',', '.');
+  const n = Number(texto);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
@@ -230,6 +234,189 @@ async function proveedorPorCuit(idEmpresa, cuit) {
 async function leerProveedor(idEmpresa, idProveedor) {
   const json = await pedir('Proveedor', 'leer_proveedor', { idEmpresa, idProveedor: String(idProveedor) });
   return (json.response && json.response.detalle) || null;
+}
+
+const PROVINCIAS_COLPPY = [
+  'Buenos Aires', 'CABA', 'Catamarca', 'Chaco', 'Chubut', 'Córdoba', 'Corrientes', 'Entre Ríos',
+  'Formosa', 'Jujuy', 'La Pampa', 'La Rioja', 'Mendoza', 'Misiones', 'Neuquén', 'Río Negro',
+  'Salta', 'San Juan', 'San Luis', 'Santa Cruz', 'Santa Fe', 'Santiago del Estero', 'Tierra del Fuego', 'Tucumán',
+];
+
+function planoTexto(valor) {
+  return String(valor || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cuitConGuiones(cuit) {
+  const digitos = soloDigitos(cuit);
+  if (digitos.length !== 11) return '';
+  return `${digitos.slice(0, 2)}-${digitos.slice(2, 10)}-${digitos.slice(10)}`;
+}
+
+function provinciaColppy(nombre) {
+  const plano = planoTexto(nombre);
+  if (!plano) return '';
+  if (plano.includes('ciudad autonoma') || plano === 'caba' || plano === 'capital federal') return 'CABA';
+  const hallada = PROVINCIAS_COLPPY.find((item) => planoTexto(item) === plano);
+  return hallada || String(nombre || '').replace(/\s+/g, ' ').trim();
+}
+
+function condicionIvaColppy(iva, monotributo) {
+  const textoIva = planoTexto(iva);
+  const textoMono = planoTexto(monotributo);
+  if ((textoMono.includes('adherido') && !textoMono.includes('no adherido')) || textoIva.includes('monotribut')) {
+    return { id: '4', nombre: 'Monotributo' };
+  }
+  if (textoIva.includes('responsable inscripto')) return { id: '1', nombre: 'Responsable Inscripto' };
+  if (textoIva.includes('exento')) return { id: '2', nombre: 'Exento' };
+  if (textoIva.includes('consumidor final')) return { id: '3', nombre: 'Consumidor Final' };
+  if (textoIva.includes('no alcanzado') || textoIva.includes('no inscripto')) return { id: '3', nombre: 'Consumidor Final' };
+  return { id: '1', nombre: String(iva || 'Responsable Inscripto').trim() || 'Responsable Inscripto' };
+}
+
+function datoTablaAfip(html, etiqueta) {
+  const re = new RegExp(`${etiqueta}<\\/th>\\s*<td[^>]*>([^<]*)<\\/td>`, 'i');
+  const hallado = String(html || '').match(re);
+  return hallado ? hallado[1].replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim() : '';
+}
+
+async function domicilioAfip(cuit) {
+  const digitos = soloDigitos(cuit);
+  const vacio = { calle: '', ciudad: '', provincia: '', cp: '' };
+  if (digitos.length !== 11) return vacio;
+  const controlador = new AbortController();
+  const timer = setTimeout(() => controlador.abort(), 8000);
+  try {
+    const res = await fetch(`https://sistemas360.ar/cuit/${digitos}`, {
+      headers: { Accept: 'text/html', 'User-Agent': 'Mozilla/5.0' },
+      signal: controlador.signal,
+    });
+    if (!res.ok) return vacio;
+    const html = await res.text();
+    return {
+      calle: datoTablaAfip(html, 'Direcci[oó]n'),
+      ciudad: datoTablaAfip(html, 'Localidad'),
+      provincia: datoTablaAfip(html, 'Provincia'),
+      cp: datoTablaAfip(html, 'C[oó]digo Postal'),
+    };
+  } catch (err) {
+    return vacio;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function buscarProveedorAfip(cuit) {
+  const digitos = soloDigitos(cuit);
+  if (digitos.length !== 11) {
+    const error = new Error('La factura no tiene un CUIT válido para buscar el proveedor.');
+    error.status = 400;
+    throw error;
+  }
+  const controlador = new AbortController();
+  const timer = setTimeout(() => controlador.abort(), 12000);
+  let ficha = null;
+  try {
+    const res = await fetch(`https://consultacuit.fluxorhub.com/v1/cuit/${digitos}`, {
+      headers: { Accept: 'application/json' },
+      signal: controlador.signal,
+    });
+    if (res.ok) ficha = await res.json();
+  } catch (err) {
+    ficha = null;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!ficha || ficha.encontrado === false || !String(ficha.denominacion || '').trim()) {
+    const error = new Error('AFIP no encontró ese CUIT.');
+    error.status = 404;
+    throw error;
+  }
+  const situacion = ficha.situacion_fiscal || {};
+  const condicion = condicionIvaColppy(situacion.iva, situacion.monotributo);
+  const domicilio = await domicilioAfip(digitos);
+  const razonSocial = String(ficha.denominacion || '').replace(/\s+/g, ' ').trim();
+  return {
+    cuit: cuitConGuiones(digitos),
+    razonSocial,
+    nombreFantasia: razonSocial,
+    tipoPersona: String(ficha.tipo_persona || '').trim(),
+    condicionIva: condicion.id === '4' ? 'Monotributo' : (String(situacion.iva || '').trim() || condicion.nombre),
+    idCondicionIva: condicion.id,
+    direccion: domicilio.calle,
+    ciudad: domicilio.ciudad,
+    provincia: provinciaColppy(domicilio.provincia),
+    codigoPostal: domicilio.cp,
+  };
+}
+
+function fechaHoyColppy() {
+  const ahora = new Date();
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0');
+  const dia = String(ahora.getDate()).padStart(2, '0');
+  return `${ahora.getFullYear()}-${mes}-${dia}`;
+}
+
+async function altaProveedorDeCaptura(id) {
+  const scan = await Captura.findById(id).lean();
+  if (!scan || scan.tipo !== 'factura') {
+    const error = new Error('No está esa factura.');
+    error.status = 404;
+    throw error;
+  }
+  const idEmpresa = await idEmpresaColppy();
+  const existente = await proveedorPorCuit(idEmpresa, scan.cuit);
+  if (existente) {
+    return {
+      ok: true,
+      idProveedor: String(existente.idProveedor || ''),
+      razonSocial: existente.RazonSocial || existente.razonSocial || '',
+    };
+  }
+  const datos = await buscarProveedorAfip(scan.cuit);
+  if (!datos.provincia) {
+    const error = new Error('AFIP no devolvió la provincia del proveedor.');
+    error.status = 502;
+    throw error;
+  }
+  const json = await pedir('Proveedor', 'alta_proveedor', {
+    idEmpresa,
+    RazonSocial: datos.razonSocial,
+    NombreFantasia: datos.nombreFantasia,
+    CUIT: datos.cuit,
+    idCondicionIva: datos.idCondicionIva,
+    Activo: '1',
+    FechaAlta: fechaHoyColppy(),
+    DirPostal: datos.direccion,
+    DirPostalCiudad: datos.ciudad,
+    DirPostalCodigoPostal: datos.codigoPostal,
+    DirPostalProvincia: datos.provincia,
+    DirPostalPais: 'Argentina',
+    DirFiscal: datos.direccion,
+    DirFiscalCiudad: datos.ciudad,
+    DirFiscalCodigoPostal: datos.codigoPostal,
+    DirFiscalProvincia: datos.provincia,
+    DirFiscalPais: 'Argentina',
+    Telefono: '',
+    porcentajeIVA: datos.idCondicionIva === '1' ? '21' : '0',
+    idCondicionPago: '0',
+  });
+  const creado = json.response && json.response.data;
+  let idProveedor = creado && typeof creado === 'object' ? String(creado.idProveedor || creado.id || '') : String(creado || '');
+  if (!/^\d+$/.test(idProveedor)) {
+    const hallado = await proveedorPorCuit(idEmpresa, scan.cuit);
+    idProveedor = hallado ? String(hallado.idProveedor || '') : '';
+  }
+  if (!idProveedor) {
+    const error = new Error('Colppy no devolvió el proveedor nuevo.');
+    error.status = 502;
+    throw error;
+  }
+  return { ok: true, idProveedor, razonSocial: datos.razonSocial };
 }
 
 async function cuentasAsentables(idEmpresa) {
@@ -472,8 +659,11 @@ async function borradorDeCaptura(id) {
   const idEmpresa = await idEmpresaColppy();
   const proveedorLista = await proveedorPorCuit(idEmpresa, scan.cuit);
   if (!proveedorLista) {
-    const error = new Error('Ese proveedor no está en Colppy.');
-    error.status = 400;
+    const proveedor = await buscarProveedorAfip(scan.cuit);
+    const error = new Error('Nuevo proveedor detectado.');
+    error.status = 409;
+    error.faltaProveedor = true;
+    error.proveedor = proveedor;
     throw error;
   }
   const numeros = [
@@ -872,4 +1062,4 @@ async function vistaColppy(id) {
   };
 }
 
-module.exports = { borradorDeCaptura, altaDesdeCaptura, vistaColppy, CONDICIONES, MEDIOS_PAGO };
+module.exports = { borradorDeCaptura, altaDesdeCaptura, altaProveedorDeCaptura, vistaColppy, CONDICIONES, MEDIOS_PAGO };
