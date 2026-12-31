@@ -87,9 +87,56 @@
         <% }) %>
       </select>
     </label>
-    <label>Costo
-      <input type="text" name="costo" inputmode="decimal" value="<%= producto ? formatPrecio(producto.costo) : '' %>" placeholder="0,00" aria-label="Costo">
-    </label>
+    <div class="campo-costo">
+      <label for="costo-producto">Costo</label>
+      <div class="costo-fila">
+        <input id="costo-producto" type="text" name="costo" inputmode="decimal" value="<%= producto ? formatPrecio(producto.costo) : '' %>" placeholder="0,00" aria-label="Costo">
+        <span class="costo-unidad" id="costo-unidad"><%= producto && producto.unidad ? producto.unidad : 'Cantidad' %></span>
+        <% if (producto) { %>
+        <button type="button" class="ojo" id="ojo-costos" aria-expanded="false" aria-controls="costos-compra" title="Ver costos de compras" aria-label="Ver costos de compras">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>
+          </svg>
+        </button>
+        <% } %>
+      </div>
+      <% if (producto && typeof compraPesos !== 'undefined' && compraPesos) { %>
+      <% const costoUsd = dolarVenta ? formatPrecio(Math.round((Number(producto.costo) / Number(dolarVenta)) * 100) / 100) : ''; %>
+      <p class="costo-usd" id="costo-usd" data-dolar="<%= dolarVenta != null ? dolarVenta : '' %>"><%= costoUsd ? costoUsd + ' USD' : '— USD' %></p>
+      <% } %>
+    </div>
+    <% if (producto) { %>
+    <div class="ancho costos-compra" id="costos-compra" hidden>
+      <h2>Costos de compras anteriores</h2>
+      <div class="tabla-wrap">
+        <table class="datos">
+          <thead>
+            <tr>
+              <th>Nº orden de compra</th>
+              <th>Proveedor</th>
+              <th>Fecha</th>
+              <th class="num">Cantidad</th>
+              <th class="num">Precio</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% if (!usos || !usos.compras.length) { %>
+              <tr><td colspan="5" class="vacio">Este producto no tiene compras anteriores.</td></tr>
+            <% } else { usos.compras.forEach(function (fila) { %>
+              <tr>
+                <td><%= fila.numero || '—' %></td>
+                <td><%= fila.proveedor || '—' %></td>
+                <td><%= fila.fecha || '—' %></td>
+                <td class="num"><%= formatCantidad(fila.cantidad) %></td>
+                <td class="num"><%= formatPrecio(fila.precio) %><% if (fila.moneda) { %> <%= fila.moneda %><% } %></td>
+              </tr>
+            <% }) } %>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <% } %>
     <label class="ancho">Descripción de ventas
       <textarea name="descripcion" rows="4" aria-label="Descripción de ventas"><%= producto ? producto.descripcion : '' %></textarea>
     </label>
@@ -277,7 +324,68 @@
   <button class="primario" type="button" id="agregar-lista">Agregar lista de materiales</button>
 </div>
 <% } %>
+<script>
+(function () {
+  const unidad = document.getElementById('costo-unidad');
+  const select = document.querySelector('select[name="unidadId"]');
+  if (unidad && select) {
+    const pintar = () => {
+      const opcion = select.options[select.selectedIndex];
+      unidad.textContent = opcion ? opcion.textContent.trim() : '';
+    };
+    select.addEventListener('change', pintar);
+    pintar();
+  }
+  const costo = document.getElementById('costo-producto');
+  const usd = document.getElementById('costo-usd');
+  if (!costo || !usd) return;
+  const numero = (texto) => {
+    let limpio = String(texto || '').trim().replace(/\s/g, '');
+    if (!limpio) return null;
+    if (limpio.includes(',') && limpio.includes('.')) limpio = limpio.replace(/\./g, '').replace(',', '.');
+    else if (limpio.includes(',')) limpio = limpio.replace(',', '.');
+    const n = Number(limpio);
+    return Number.isFinite(n) ? n : null;
+  };
+  const pintarUsd = () => {
+    const valor = numero(costo.value);
+    const dolar = Number(usd.dataset.dolar);
+    if (valor == null || !Number.isFinite(dolar) || dolar <= 0) {
+      usd.textContent = '— USD';
+      return;
+    }
+    const enDolares = Math.round((valor / dolar) * 100) / 100;
+    usd.textContent = enDolares.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+  };
+  costo.addEventListener('input', pintarUsd);
+  pintarUsd();
+  fetch('/dolar')
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      const venta = data && data.venta ? numero(data.venta) : null;
+      if (venta == null || venta <= 0) return;
+      usd.dataset.dolar = String(venta);
+      pintarUsd();
+    })
+    .catch(() => {});
+})();
+</script>
 <% if (producto) { %>
+<script>
+(function () {
+  const boton = document.getElementById('ojo-costos');
+  const lista = document.getElementById('costos-compra');
+  if (!boton || !lista) return;
+  boton.addEventListener('click', () => {
+    const abrir = lista.hidden;
+    lista.hidden = !abrir;
+    boton.classList.toggle('abierto', abrir);
+    boton.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    boton.title = abrir ? 'Ocultar costos de compras' : 'Ver costos de compras';
+    boton.setAttribute('aria-label', boton.title);
+  });
+})();
+</script>
 <script src="/js/stock.js?v=3"></script>
 <script>
   const listasGuardadas = <%- JSON.stringify(typeof listas !== 'undefined' && listas ? listas : []).replace(/</g, '\\u003c') %>;

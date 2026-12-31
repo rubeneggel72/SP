@@ -1,5 +1,6 @@
 const XLSX = require('xlsx');
 const { formatDia } = require('./format');
+const { textoOrdenesCompra } = require('./pendienteEntrega');
 
 function cantidadExcel(valor) {
   const num = Number(valor) || 0;
@@ -31,6 +32,12 @@ function generarExcelPendiente(filas) {
     'Subtotal',
     'Despachado',
     'Pendiente',
+    'EPC',
+    'Órdenes EPC',
+    'Comprado sin recibir',
+    'Órdenes compradas',
+    'En trámite de compras',
+    'Órdenes en trámite',
   ];
   const datos = [encabezado];
   (filas || []).forEach((fila) => {
@@ -47,6 +54,12 @@ function generarExcelPendiente(filas) {
       precioExcel(fila.subtotal),
       cantidadExcel(fila.despachado),
       cantidadExcel(fila.pendiente),
+      cantidadExcel(fila.epc),
+      textoOrdenesCompra(fila.epcOrdenes) || '—',
+      cantidadExcel(fila.compradoSinRecibir && fila.compradoSinRecibir.cantidad),
+      textoOrdenesCompra(fila.compradoSinRecibir && fila.compradoSinRecibir.ordenes) || '—',
+      cantidadExcel(fila.tramiteCompras && fila.tramiteCompras.cantidad),
+      textoOrdenesCompra(fila.tramiteCompras && fila.tramiteCompras.ordenes) || '—',
     ]);
   });
   const hoja = XLSX.utils.aoa_to_sheet(datos);
@@ -63,6 +76,12 @@ function generarExcelPendiente(filas) {
     { wch: 12 },
     { wch: 12 },
     { wch: 12 },
+    { wch: 10 },
+    { wch: 28 },
+    { wch: 22 },
+    { wch: 36 },
+    { wch: 22 },
+    { wch: 36 },
   ];
   hoja['!autofilter'] = {
     ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(datos.length - 1, 0), c: encabezado.length - 1 } }),

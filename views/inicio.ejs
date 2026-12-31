@@ -5,9 +5,36 @@
 <div class="chiste-slide" aria-label="Chiste del día">
   <span class="chiste-etiqueta">Chiste del día</span>
   <div class="chiste-pista">
-    <p class="chiste-texto"><%= chiste %></p>
+    <p class="chiste-texto">
+      <span><%= chiste %></span>
+      <span aria-hidden="true"><%= chiste %></span>
+    </p>
   </div>
 </div>
+<script>
+(() => {
+  const pista = document.querySelector('.chiste-pista');
+  const cinta = document.querySelector('.chiste-texto');
+  const copia = cinta && cinta.querySelector('span');
+  if (!pista || !cinta || !copia) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ajustar = () => {
+    const ancho = copia.getBoundingClientRect().width;
+    if (!(ancho > 0)) return;
+    const copias = Math.max(2, Math.ceil(pista.clientWidth / ancho) + 1);
+    while (cinta.children.length < copias) {
+      const extra = copia.cloneNode(true);
+      extra.setAttribute('aria-hidden', 'true');
+      cinta.appendChild(extra);
+    }
+    cinta.style.setProperty('--chiste-paso', `-${ancho}px`);
+    cinta.style.animationDuration = `${Math.max(14, Math.round(ancho / 42))}s`;
+  };
+  ajustar();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(ajustar);
+  window.addEventListener('resize', ajustar);
+})();
+</script>
 <% } %>
 <section class="bienvenida">
   <div class="bienvenida-quien">

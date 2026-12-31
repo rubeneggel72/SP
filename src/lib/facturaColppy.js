@@ -2,9 +2,33 @@ const Captura = require('../models/Captura');
 const ComprobanteArca = require('../models/ComprobanteArca');
 const ComprobanteColppy = require('../models/ComprobanteColppy');
 const { pedir, listarTodo, listarEmpresas, esDemo } = require('./colppy');
+
+const TIPOS_CUENTA_COMPRA = new Set([
+  'Bienes de Cambio',
+  'Bienes de Uso',
+  'Otros Créditos',
+  'Gastos',
+  'Resultados Financieros',
+  'Otros Ingresos y Egresos',
+]);
 const { importesFactura } = require('./capturas');
 const { claveDe } = require('./enlaceArca');
 
+const MEDIOS_PAGO = [
+  'Cheque Emitido Comun',
+  'Cheque Emitido Diferido',
+  'Echeqs',
+  'Transferencia',
+  'Efectivo',
+  'Tarjeta de Credito',
+  'Cheque de Tercero',
+];
+const MEDIOS_CHEQUE = new Set([
+  'Cheque Emitido Comun',
+  'Cheque Emitido Diferido',
+  'Echeqs',
+  'Cheque de Tercero',
+]);
 const CONDICIONES = [
   { id: '0', nombre: 'Contado', colppy: 'Contado', dias: 0 },
   { id: '7', nombre: 'a 7 Dias', colppy: 'a 7 Dias', dias: 7 },
@@ -178,6 +202,124 @@ function nombreCuenta(cuenta) {
   return String((cuenta && cuenta.Descripcion) || '').replace(/^\s*\d+\s*-\s*/, '').replace(/\s+/g, ' ').trim();
 }
 
+function cuentasDeCompra(cuentas) {
+  return (cuentas || [])
+    .filter((fila) => TIPOS_CUENTA_COMPRA.has(String(fila.tipoCuenta || '')))
+    .map((fila) => ({
+      id: String(fila.idPlanCuenta || ''),
+      nombre: nombreCuenta(fila),
+    }))
+    .filter((fila) => fila.id && fila.nombre)
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+async function itemsInventario(idEmpresa) {
+  const filas = await listarTodo('Inventario', 'listar_itemsinventario', idEmpresa, {
+    order: [{ field: 'descripcion', dir: 'ASC' }],
+  });
+  return filas
+    .filter((fila) => !fila.fechaBaja)
+    .map((fila) => ({
+      id: String(fila.idItem || fila.id || ''),
+      codigo: String(fila.codigo || ''),
+      descripcion: String(fila.descripcion || '').trim(),
+      unidad: String(fila.unidadMedida || '$'),
+      iva: numero(fila.iva),
+      cuentaId: String(fila.ctaInventario || ''),
+      cuenta: String(fila.descCtaInventario || '').trim(),
+    }))
+    .filter((fila) => fila.descripcion)
+    .sort((a, b) => a.descripcion.localeCompare(b.descripcion, 'es'));
+}
+
+function nombreFondo(fila) {
+  return String((fila && fila.Nombre) || '').replace(/\s+/g, ' ').trim();
+}
+
+async function fondosDeTipo(idEmpresa, idTipo) {
+  const json = await pedir('Tesoreria', 'leer_origen_fondos2', {
+    idEmpresa: String(idEmpresa),
+    idTipo,
+    monedas: ['ARS'],
+  });
+  const data = json.response && json.response.data;
+  const filas = Array.isArray(data) ? data : (data && Array.isArray(data.data) ? data.data : []);
+  return filas.map((fila) => ({
+    nombre: nombreFondo(fila),
+    cuenta: String(fila.idPlanCuenta || '').trim(),
+    banco: String(fila.Banco || '').replace(/\s+/g, ' ').trim(),
+    numero: String(fila.nroCuenta || '').trim(),
+    moneda: String(fila.Moneda || 'ARS').trim(),
+  })).filter((fila) => fila.nombre);
+}
+
+async function fondosTesoreria(idEmpresa) {
+  const fondos = { banco: [], caja: [], tc: [], valores: [] };
+  for (const idTipo of ['banco', 'caja', 'tc']) {
+    try {
+      fondos[idTipo] = await fondosDeTipo(idEmpresa, idTipo);
+    } catch (err) {
+      fondos[idTipo] = [];
+    }
+  }
+  return fondos;
+}
+
+function fechaPagoMedio(valor) {
+  const iso = fechaIso(valor);
+  if (iso) return fechaColppy(iso).replace(/-/g, '/');
+  const texto = String(valor || '').trim();
+  const ar = texto.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (!ar) return '';
+  const anio = ar[3].length === 2 ? `20${ar[3]}` : ar[3];
+  return `${ar[1].padStart(2, '0')}/${ar[2].padStart(2, '0')}/${anio}`;
+}
+
+function mediosDeCuerpo(body, fondos) {
+  const lista = Array.isArray(body && body.medios) ? body.medios : [];
+  const nombres = new Set([
+    ...(fondos.banco || []).map((fila) => fila.nombre),
+    ...(fondos.caja || []).map((fila) => fila.nombre),
+    ...(fondos.tc || []).map((fila) => fila.nombre),
+    'Valores a Depositar',
+  ]);
+  return lista.map((fila) => {
+    const medio = String((fila && fila.medioPago) || '').trim();
+    const origen = String((fila && fila.origenFondo) || '').replace(/\s+/g, ' ').trim();
+    const importe = numero(fila && fila.importe) || 0;
+    return {
+      idMedioPago: medio,
+      idPlanCuenta: origen,
+      nroCheque: String((fila && fila.numero) || '').trim().slice(0, 20),
+      fechaValidez: fechaPagoMedio(fila && fila.fecha),
+      importe: plataColppy(importe),
+      idTabla: String((fila && fila.idTabla) || ''),
+      idElemento: String((fila && fila.idElemento) || ''),
+      idItem: String((fila && fila.idItem) || ''),
+      CED: '',
+      Conciliado: '',
+    };
+  }).filter((fila) => fila.idMedioPago && fila.idMedioPago !== 'Seleccionar medio de pago' && Number(fila.importe) > 0)
+    .map((fila) => {
+      if (!MEDIOS_PAGO.includes(fila.idMedioPago)) {
+        const error = new Error('Ese medio de pago no está en Colppy.');
+        error.status = 400;
+        throw error;
+      }
+      if (!fila.idPlanCuenta || !nombres.has(fila.idPlanCuenta)) {
+        const error = new Error('Elegí el origen de fondo de cada medio de pago.');
+        error.status = 400;
+        throw error;
+      }
+      if (MEDIOS_CHEQUE.has(fila.idMedioPago) && (!fila.nroCheque || !fila.fechaValidez)) {
+        const error = new Error('Los cheques necesitan número y fecha de pago.');
+        error.status = 400;
+        throw error;
+      }
+      return fila;
+    });
+}
+
 function cuentaDe(cuentas, valor) {
   const texto = String(valor || '').trim();
   if (!texto) return null;
@@ -247,6 +389,11 @@ async function borradorDeCaptura(id) {
     error.status = 404;
     throw error;
   }
+  if (scan.clase === 'reciboadelanto') {
+    const error = new Error('El recibo de adelanto no se carga en Colppy.');
+    error.status = 400;
+    throw error;
+  }
   const arca = scan.arcaId ? await ComprobanteArca.findById(scan.arcaId).lean() : null;
   const importes = importesFactura(scan);
   const idEmpresa = await idEmpresaColppy();
@@ -281,7 +428,14 @@ async function borradorDeCaptura(id) {
   const cuenta = cuentaDe(cuentas, proveedor.idPlanCuenta)
     || cuentaDe(cuentas, cuentaNombre)
     || cuentaDe(cuentas, 'Mercaderías');
-  const items = itemsDeScan(scan, importes);
+  const items = itemsDeScan(scan, importes).map((item) => ({
+    ...item,
+    codigo: '',
+    cuentaId: cuenta ? String(cuenta.idPlanCuenta || '') : '',
+    cuenta: cuenta ? nombreCuenta(cuenta) : '',
+  }));
+  const catalogo = await itemsInventario(idEmpresa);
+  const fondos = await fondosTesoreria(idEmpresa);
   const fecha = fechaIso(scan.fechaFactura) || fechaIso(arca && arca.fecha);
   const condicion = condicionDe(proveedor.idCondicionPago);
   const tipo = tipoDeScan(scan);
@@ -309,8 +463,12 @@ async function borradorDeCaptura(id) {
     moneda: 'Peso argentino',
     tipoOperacion: '0',
     idPlanCuenta: cuenta ? String(cuenta.idPlanCuenta) : '',
-    cuenta: cuenta ? String(cuenta.Descripcion || '') : cuentaNombre,
+    cuenta: cuenta ? nombreCuenta(cuenta) : cuentaNombre,
     items,
+    catalogo,
+    cuentas: cuentasDeCompra(cuentas),
+    fondos,
+    medios: MEDIOS_PAGO,
     netoGravado,
     netoNoGravado: 0,
     totalIva,
@@ -336,7 +494,7 @@ function itemsDeCuerpo(body) {
       ImporteUnitario: plataColppy(precio),
       porcDesc: plataColppy(descuento),
       IVA: plataColppy(numero(item.iva) == null ? 21 : numero(item.iva)),
-      idPlanCuenta: String(item.idPlanCuenta || body.idPlanCuenta || ''),
+      idPlanCuenta: String(item.cuenta || item.idPlanCuenta || body.idPlanCuenta || ''),
       subtotal: plataColppy(subtotal),
     };
   }).filter((item) => item.Descripcion || item.ImporteUnitario != null);
@@ -347,17 +505,19 @@ async function altaDesdeCaptura(id, body) {
   const cuentas = await cuentasAsentables(borrador.idEmpresa);
   const cuenta = cuentaDe(cuentas, (body && body.idPlanCuenta) || borrador.idPlanCuenta);
   const nombrePlan = nombreCuenta(cuenta);
-  if (!nombrePlan) {
-    const error = new Error('Falta la cuenta contable de esa factura.');
+  const items = itemsDeCuerpo({ ...borrador, ...(body || {}), idPlanCuenta: nombrePlan }).map((item) => {
+    const propia = cuentaDe(cuentas, item.idPlanCuenta) || cuenta;
+    const nombre = nombreCuenta(propia);
+    return { ...item, idPlanCuenta: nombre };
+  });
+  if (!items.length || items.some((item) => !item.idPlanCuenta)) {
+    const error = new Error(items.length ? 'Falta la cuenta contable de esa factura.' : 'Faltan los ítems de la factura.');
     error.status = 400;
     throw error;
   }
-  const items = itemsDeCuerpo({ ...borrador, ...(body || {}), idPlanCuenta: nombrePlan }).map((item) => ({
-    ...item,
-    idPlanCuenta: nombrePlan,
-  }));
-  if (!items.length) {
-    const error = new Error('Faltan los ítems de la factura.');
+  const nombreCabecera = items[0].idPlanCuenta || nombrePlan;
+  if (!nombreCabecera) {
+    const error = new Error('Falta la cuenta contable de esa factura.');
     error.status = 400;
     throw error;
   }
@@ -397,7 +557,7 @@ async function altaDesdeCaptura(id, body) {
     fechaFacturaDoc: fechaColppy(fecha),
     idCondicionPago: condicionDe((body && body.idCondicionPago) || borrador.idCondicionPago).colppy,
     fechaPago: fechaColppy(fechaPago),
-    idEstadoFactura: 'Aprobada',
+    idEstadoFactura: String((body && body.tipoComprobante) || borrador.tipoComprobante) === '7' ? 'Pagada' : 'Aprobada',
     idMoneda: '1',
     valorCambio: '1',
     descripcion,
@@ -414,13 +574,38 @@ async function altaDesdeCaptura(id, body) {
     IIBBOtro: '0.00',
     percepcionIIBB2: '0.00',
     totalFactura: plataColppy(total),
-    idPlanCuenta: nombrePlan,
+    idPlanCuenta: nombreCabecera,
     idRetGanancias: String((body && body.idRetGanancias) || borrador.idRetGanancias || '0'),
   };
+  const esContado = factura.idTipoComprobante === '7';
+  let itemsPagos = [];
+  if (esContado) {
+    const fondos = await fondosTesoreria(borrador.idEmpresa);
+    itemsPagos = mediosDeCuerpo(body, fondos);
+    const pagado = Math.round(itemsPagos.reduce((suma, fila) => suma + Number(fila.importe), 0) * 100) / 100;
+    if (!itemsPagos.length) {
+      const error = new Error('Cargá el medio de pago de la factura contado.');
+      error.status = 400;
+      throw error;
+    }
+    if (Math.abs(pagado - total) > 0.009) {
+      const error = new Error('El total pagado tiene que coincidir con el total de la factura.');
+      error.status = 400;
+      throw error;
+    }
+    factura.idCondicionPago = 'Contado';
+    factura.fechaPago = fechaColppy(fecha);
+  }
   const json = await pedir('FacturaCompra', 'alta_facturacompra', {
     ...factura,
     idEmpresa: borrador.idEmpresa,
     itemsFactura: items,
+    ...(esContado ? {
+      tipoFactura: 'Contado',
+      idMedioPago: '',
+      itemsPagos,
+      totalpagadofactura: plataColppy(total),
+    } : {}),
   });
   const data = json.response && json.response.data;
   let idFactura = data && typeof data === 'object' ? String(data.idFactura || '') : String(data || '');
@@ -445,7 +630,7 @@ async function altaDesdeCaptura(id, body) {
         idProveedor: borrador.idProveedor,
         fecha: `${partesFecha[2]}/${partesFecha[1]}/${partesFecha[0]}`,
         fechaOrden,
-        tipoComprobante: factura.idTipoComprobante === '7' ? 'Factura contado' : 'Factura',
+        tipoComprobante: factura.idTipoComprobante === '7' ? 'Factura contado' : factura.idTipoComprobante === '2' ? 'Nota de Crédito' : factura.idTipoComprobante === '3' ? 'Nota de Débito' : 'Factura',
         comprobante: `${punto}-${nro}`,
         cuit: soloDigitos(scan && scan.cuit),
         razonSocial: borrador.razonSocial,
@@ -537,4 +722,4 @@ async function vistaColppy(id) {
   };
 }
 
-module.exports = { borradorDeCaptura, altaDesdeCaptura, vistaColppy, CONDICIONES };
+module.exports = { borradorDeCaptura, altaDesdeCaptura, vistaColppy, CONDICIONES, MEDIOS_PAGO };

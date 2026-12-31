@@ -58,7 +58,7 @@
   </form>
   <p class="meta">Página <%= pagina %> de <%= paginas %>.</p>
   <% const importes = typeof columnasImportes !== 'undefined' && columnasImportes; %>
-  <% const columnas = gastos ? 21 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
+  <% const columnas = gastos ? 22 : (importes ? 11 : (typeof libro !== 'undefined' && libro ? 9 : 8)); %>
   <% function textoImporte(valor, moneda) {
     if (valor == null) return '—';
     return formatPrecio(valor) + (moneda ? ' ' + moneda : '');
@@ -101,7 +101,7 @@
           <tr><td colspan="<%= columnas %>" class="vacio"><%= (q || (gastos && (desde || hasta || (typeof empresa !== 'undefined' && empresa) || (luces && luces.length) || (filtros && Object.keys(filtros).length)))) ? 'Ningún documento coincide con la búsqueda.' : 'Todavía no hay documentos en este apartado.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
-          <tr class="abre <%= i % 2 ? 'banda' : '' %><%= gastos ? ' gasto-fila' : '' %>" tabindex="0"<% if (gastos) { %> data-panel="1" data-scan="<%= fila._id || '' %>" data-arca="<%= fila.arcaId || '' %>" data-colppy="<%= fila.colppyId || '' %>" data-cargar="<%= fila._id && !fila.colppyId ? fila._id : '' %>"<% } else { %> data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>"<% } %>>
+          <tr class="abre <%= i % 2 ? 'banda' : '' %><%= gastos ? ' gasto-fila' : '' %>" tabindex="0"<% if (gastos) { %> data-panel="1" data-scan="<%= fila._id || '' %>" data-arca="<%= fila.arcaId || '' %>" data-colppy="<%= fila.colppyId || '' %>" data-cargar="<%= fila._id && !fila.colppyId && fila.clase !== 'reciboadelanto' ? fila._id : '' %>"<% } else { %> data-href="<%= fila._id ? '/capturas/' + fila._id : (fila.arcaUrl || '') %>"<% } %>>
             <% if (gastos) { %>
               <td class="logo-col">
                 <% if (fila.empresa === 'ecu') { %>
@@ -138,6 +138,7 @@
               </td>
               <td><% if (fila._id) { %><a href="/capturas/<%= fila._id %>"><%= fila.fechaFactura || '—' %></a><% } else if (fila.arcaUrl) { %><a href="<%= fila.arcaUrl %>"><%= fila.fechaFactura || '—' %></a><% } else { %><%= fila.fechaFactura || '—' %><% } %></td>
               <td><%= fila.tipoVista || '—' %></td>
+              <td><%= fila.claseVista || '—' %></td>
               <td><%= fila.numero || '—' %></td>
               <td><%= fila.cuit || '—' %></td>
               <td><%= fila.razonSocial || '—' %></td>
@@ -183,6 +184,17 @@
   <% } %>
 </section>
 <% if (gastos) { %>
+<dialog class="panel popup-factura-colppy popup-tipo-colppy" id="popup-tipo-colppy">
+  <div class="colppy-cabeza">
+    <h2>Agregar factura</h2>
+    <button type="button" class="colppy-cerrar" id="tipo-colppy-cerrar" aria-label="Cerrar">×</button>
+  </div>
+  <div class="tipo-colppy-opciones">
+    <button type="button" data-tipo="cuenta">Cuenta Corriente</button>
+    <button type="button" data-tipo="contado">Contado</button>
+    <button type="button" data-tipo="credito">Nota de Crédito</button>
+  </div>
+</dialog>
 <dialog class="panel popup-factura-colppy" id="popup-factura-colppy">
   <div class="colppy-cabeza">
     <h2 id="colppy-titulo">Factura</h2>
@@ -221,6 +233,7 @@
         <label>Estado
           <select name="estado">
             <option>Aprobada</option>
+            <option>Pagada</option>
           </select>
         </label>
         <label>Ret. Ganancias
@@ -255,6 +268,7 @@
                 <th>%Desc</th>
                 <th>IVA</th>
                 <th>Subtotal</th>
+                <th>Cuenta</th>
               </tr>
             </thead>
             <tbody id="colppy-items"></tbody>
@@ -275,6 +289,44 @@
           <span>Archivos</span>
           <a class="boton colppy-adjuntar" id="colppy-archivo" href="#" target="_blank" rel="noopener">Ver factura</a>
         </div>
+      </div>
+      <div class="colppy-items colppy-medios" id="colppy-medios" hidden>
+        <h3>Medios de Pago</h3>
+        <div class="tabla-wrap">
+          <table class="datos">
+            <thead>
+              <tr>
+                <th>Medio de pago</th>
+                <th>Origen Fondo</th>
+                <th>Número</th>
+                <th>Fecha pago</th>
+                <th>Importe</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="colppy-medios-cuerpo"></tbody>
+          </table>
+        </div>
+        <div class="colppy-medios-pie">
+          <button type="button" class="boton colppy-agregar" id="colppy-medios-agregar">Agregar 3 líneas</button>
+          <p class="colppy-medios-listas">
+            <button type="button" data-lista="banco" disabled>Listado de bancos</button>
+            <span>|</span>
+            <button type="button" data-lista="caja" disabled>Listado de cajas</button>
+            <span>|</span>
+            <button type="button" data-lista="tc" disabled>Listado de tarjetas</button>
+            <span>|</span>
+            <button type="button" data-lista="valores" disabled>Listado Valores a Depositar</button>
+          </p>
+        </div>
+        <div class="colppy-fondos" id="colppy-fondos" hidden>
+          <div class="colppy-fondos-cabeza">
+            <strong id="colppy-fondos-titulo">Listado</strong>
+            <button type="button" id="colppy-fondos-volver">Volver a Medios de Pago</button>
+          </div>
+          <div id="colppy-fondos-cuerpo"></div>
+        </div>
+        <label class="colppy-total-pagado">Total pagado<input type="text" id="colppy-total-pagado" value="0,00" readonly></label>
       </div>
     </div>
     <div class="colppy-panel" data-panel="extra" hidden>
@@ -525,6 +577,13 @@
   const form = document.getElementById('form-factura-colppy');
   if (!dialogo || !form) return;
   const cuerpoItems = document.getElementById('colppy-items');
+  const bloqueMedios = document.getElementById('colppy-medios');
+  const cuerpoMedios = document.getElementById('colppy-medios-cuerpo');
+  const listaFondos = document.getElementById('colppy-fondos');
+  const listaFondosCuerpo = document.getElementById('colppy-fondos-cuerpo');
+  const listaFondosTitulo = document.getElementById('colppy-fondos-titulo');
+  const totalPagado = document.getElementById('colppy-total-pagado');
+  let filaMedioActiva = null;
   const error = document.getElementById('colppy-error');
   const titulo = document.getElementById('colppy-titulo');
   const cuenta = document.getElementById('colppy-cuenta');
@@ -532,6 +591,8 @@
   const cargando = document.getElementById('colppy-cargando');
   let actual = null;
   let abriendo = '';
+  let tipoCarga = '';
+  const dialogoTipo = document.getElementById('popup-tipo-colppy');
   const plata = (valor) => {
     const n = Number(valor);
     if (!Number.isFinite(n)) return '';
@@ -553,23 +614,45 @@
       panel.hidden = panel.dataset.panel !== clave;
     });
   };
-  const filaItem = (item, codigo) => {
+  const escapar = (valor) => String(valor == null ? '' : valor)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const opcionesDescripcion = (elegida) => {
+    const catalogo = (actual && actual.catalogo) || [];
+    const textos = catalogo.map((item) => item.descripcion);
+    const actualTexto = String(elegida || '').trim();
+    const extra = actualTexto && !textos.includes(actualTexto) ? [actualTexto] : [];
+    return ['<option value=""></option>'].concat(extra.concat(textos).map((texto) => (
+      '<option value="' + escapar(texto) + '"' + (texto === actualTexto ? ' selected' : '') + '>' + escapar(texto) + '</option>'
+    ))).join('');
+  };
+  const opcionesCuenta = (elegidaId, elegidaNombre) => {
+    const cuentas = (actual && actual.cuentas) || [];
+    const id = String(elegidaId || '');
+    const nombre = String(elegidaNombre || '');
+    return ['<option value=""></option>'].concat(cuentas.map((cuenta) => {
+      const marcada = (id && cuenta.id === id) || (!id && nombre && cuenta.nombre === nombre);
+      return '<option value="' + escapar(cuenta.id) + '"' + (marcada ? ' selected' : '') + '>' + escapar(cuenta.nombre) + '</option>';
+    })).join('');
+  };
+  const filaItem = (item) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td><input type="text" name="codigo" value="${codigo || ''}" readonly></td>
-      <td><input type="text" name="descripcion" value="${String(item.descripcion || '').replace(/"/g, '&quot;')}"></td>
+      <td><input type="text" name="codigo" value="${escapar(item.codigo || '')}" readonly></td>
+      <td><select name="descripcion">${opcionesDescripcion(item.descripcion)}</select></td>
       <td><input type="text" name="otr" value="" readonly></td>
-      <td><input type="text" name="unidad" value="${item.unidad || '$'}"></td>
+      <td><input type="text" name="unidad" value="${escapar(item.unidad || '$')}"></td>
       <td><input type="text" name="cantidad" value="${plata(item.cantidad == null ? 1 : item.cantidad)}"></td>
       <td><input type="text" name="precio" value="${item.precio == null ? '' : plata(item.precio)}"></td>
       <td><input type="text" name="descuento" value="${plata(item.descuento || 0)}"></td>
       <td><input type="text" name="iva" value="${plata(item.iva == null ? 21 : item.iva)}"></td>
       <td><input type="text" name="subtotal" value="${item.subtotal == null ? '' : plata(item.subtotal)}" readonly></td>
+      <td><select name="cuenta">${opcionesCuenta(item.cuentaId, item.cuenta)}</select></td>
     `;
     return tr;
   };
   const itemsDelForm = () => [...cuerpoItems.querySelectorAll('tr')].map((tr) => ({
     descripcion: tr.querySelector('[name="descripcion"]').value,
+    cuenta: tr.querySelector('[name="cuenta"]').value,
     unidad: tr.querySelector('[name="unidad"]').value,
     cantidad: numero(tr.querySelector('[name="cantidad"]').value),
     precio: numero(tr.querySelector('[name="precio"]').value),
@@ -633,7 +716,20 @@
     });
     form.idCondicionPago.value = datos.idCondicionPago || '15';
     form.fechaPago.value = datos.fechaPago || '';
-    form.estado.value = datos.estado || 'Aprobada';
+    if (tipoCarga === 'cuenta') {
+      form.tipoComprobante.value = '1';
+      if (form.idCondicionPago.value === '0') form.idCondicionPago.value = datos.idCondicionPago && datos.idCondicionPago !== '0' ? datos.idCondicionPago : '15';
+    } else if (tipoCarga === 'contado') {
+      form.tipoComprobante.value = '7';
+      form.idCondicionPago.value = '0';
+      form.fechaPago.value = form.fechaFactura.value || form.fechaPago.value;
+    } else if (tipoCarga === 'credito') {
+      form.tipoComprobante.value = '2';
+    }
+    if (tipoCarga === 'credito') titulo.textContent = 'Nota de Crédito de ' + (datos.razonSocial || '');
+    else if (tipoCarga === 'contado') titulo.textContent = 'Factura contado de ' + (datos.razonSocial || '');
+    form.estado.value = tipoCarga === 'contado' || form.tipoComprobante.value === '7' ? 'Pagada' : (datos.estado || 'Aprobada');
+    pintarMedios();
     const retencion = String(datos.idRetGanancias || '0');
     if (![...form.idRetGanancias.options].some((opcion) => opcion.value === retencion)) {
       const opcion = document.createElement('option');
@@ -646,7 +742,7 @@
     form.percepcionIva.value = plata(datos.percepcionIva || 0);
     form.percepcionIibb.value = plata(datos.percepcionIibb || 0);
     cuerpoItems.replaceChildren();
-    (datos.items || []).forEach((item) => cuerpoItems.appendChild(filaItem(item, datos.idPlanCuenta)));
+    (datos.items || []).forEach((item) => cuerpoItems.appendChild(filaItem(item)));
     cuenta.textContent = datos.cuenta ? ('Cuenta: ' + datos.cuenta) : '';
     archivo.href = datos.archivo || '#';
     recalcular();
@@ -659,22 +755,216 @@
       abriendo = '';
     }
   };
+  const pedirTipo = (id) => {
+    if (!id || !dialogoTipo) return;
+    dialogoTipo.dataset.id = id;
+    if (dialogoTipo.showModal) dialogoTipo.showModal();
+  };
+  const cerrarTipo = () => {
+    if (dialogoTipo && dialogoTipo.open) dialogoTipo.close();
+  };
+  if (dialogoTipo) {
+    dialogoTipo.querySelectorAll('[data-tipo]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        const id = dialogoTipo.dataset.id;
+        tipoCarga = boton.dataset.tipo || '';
+        cerrarTipo();
+        abrir(id);
+      });
+    });
+    document.getElementById('tipo-colppy-cerrar').addEventListener('click', cerrarTipo);
+    dialogoTipo.addEventListener('click', (event) => {
+      if (event.target === dialogoTipo) cerrarTipo();
+    });
+  }
   document.addEventListener('click', (event) => {
     const boton = event.target.closest('.cargar-colppy');
     if (!boton) return;
     event.preventDefault();
     event.stopPropagation();
-    abrir(boton.dataset.id);
+    pedirTipo(boton.dataset.id);
   });
   dialogo.querySelectorAll('.colppy-tabs button').forEach((boton) => {
     boton.addEventListener('click', () => pintarTabs(boton.dataset.tab));
   });
   document.getElementById('colppy-agregar').addEventListener('click', () => {
-    for (let i = 0; i < 5; i += 1) cuerpoItems.appendChild(filaItem({ cantidad: 1, descuento: 0, iva: 21 }, actual && actual.idPlanCuenta));
+    for (let i = 0; i < 5; i += 1) {
+      cuerpoItems.appendChild(filaItem({
+        cantidad: 1,
+        descuento: 0,
+        iva: 21,
+        cuentaId: actual && actual.idPlanCuenta,
+        cuenta: actual && actual.cuenta,
+      }));
+    }
+  });
+  cuerpoItems.addEventListener('change', (event) => {
+    const select = event.target.closest('select[name="descripcion"]');
+    if (!select) return;
+    const fila = select.closest('tr');
+    const elegido = ((actual && actual.catalogo) || []).find((item) => item.descripcion === select.value);
+    if (!fila || !elegido) return;
+    fila.querySelector('[name="codigo"]').value = elegido.codigo || '';
+    if (elegido.unidad) fila.querySelector('[name="unidad"]').value = elegido.unidad;
+    if (elegido.iva != null) fila.querySelector('[name="iva"]').value = plata(elegido.iva);
+    const cuenta = fila.querySelector('[name="cuenta"]');
+    if (cuenta && elegido.cuentaId) cuenta.value = elegido.cuentaId;
+    recalcular();
   });
   cuerpoItems.addEventListener('input', recalcular);
   form.percepcionIva.addEventListener('input', recalcular);
   form.percepcionIibb.addEventListener('input', recalcular);
+  const LISTAS_FONDO = {
+    banco: 'Listado de bancos',
+    caja: 'Listado de cajas',
+    tc: 'Listado de tarjetas',
+    valores: 'Listado Valores a Depositar',
+  };
+  const listaDeMedio = (medio) => {
+    if (medio === 'Efectivo') return 'caja';
+    if (medio === 'Tarjeta de Credito') return 'tc';
+    if (medio === 'Cheque de Tercero') return 'valores';
+    if (medio) return 'banco';
+    return '';
+  };
+  const mediosDelForm = () => [...cuerpoMedios.querySelectorAll('tr')].map((tr) => ({
+    medioPago: tr.querySelector('[name="medioPago"]').value,
+    origenFondo: tr.querySelector('[name="origenFondo"]').value,
+    numero: tr.querySelector('[name="numeroMedio"]').value,
+    fecha: tr.querySelector('[name="fechaMedio"]').value,
+    importe: tr.querySelector('[name="importeMedio"]').value,
+  }));
+  const sumarPagado = () => {
+    const suma = mediosDelForm().reduce((total, fila) => total + numero(fila.importe), 0);
+    if (totalPagado) totalPagado.value = plata(suma);
+  };
+  const habilitarListas = (medio) => {
+    const activa = listaDeMedio(medio);
+    bloqueMedios.querySelectorAll('[data-lista]').forEach((boton) => {
+      boton.disabled = boton.dataset.lista !== activa;
+    });
+  };
+  const cerrarListaFondos = () => {
+    if (listaFondos) listaFondos.hidden = true;
+  };
+  const abrirListaFondos = (clave) => {
+    if (!listaFondos || !filaMedioActiva) return;
+    const fondos = (actual && actual.fondos) || {};
+    listaFondosTitulo.textContent = LISTAS_FONDO[clave] || 'Listado';
+    listaFondosCuerpo.replaceChildren();
+    if (clave === 'valores') {
+      const aviso = document.createElement('p');
+      aviso.className = 'colppy-fondos-vacio';
+      aviso.textContent = 'Colppy no entrega por la API los cheques en cartera. El origen queda en Valores a Depositar; completá número, fecha e importe.';
+      listaFondosCuerpo.appendChild(aviso);
+      const fila = document.createElement('button');
+      fila.type = 'button';
+      fila.className = 'colppy-fondo-fila';
+      fila.innerHTML = '<span>Valores a Depositar</span><span></span><span></span>';
+      fila.addEventListener('click', () => {
+        filaMedioActiva.querySelector('[name="origenFondo"]').value = 'Valores a Depositar';
+        filaMedioActiva.querySelector('.colppy-origen').textContent = 'Valores a Depositar';
+        cerrarListaFondos();
+      });
+      listaFondosCuerpo.appendChild(fila);
+    } else {
+      const filas = fondos[clave] || [];
+      if (!filas.length) {
+        const aviso = document.createElement('p');
+        aviso.className = 'colppy-fondos-vacio';
+        aviso.textContent = 'Colppy no devolvió cuentas para este listado.';
+        listaFondosCuerpo.appendChild(aviso);
+      }
+      filas.forEach((fondo) => {
+        const fila = document.createElement('button');
+        fila.type = 'button';
+        fila.className = 'colppy-fondo-fila';
+        fila.innerHTML = '<span>' + escapar(fondo.nombre) + '</span><span>' + escapar(fondo.banco || '') + '</span><span>' + escapar(fondo.moneda || '') + '</span>';
+        fila.addEventListener('click', () => {
+          filaMedioActiva.querySelector('[name="origenFondo"]').value = fondo.nombre;
+          filaMedioActiva.querySelector('.colppy-origen').textContent = fondo.nombre;
+          cerrarListaFondos();
+        });
+        listaFondosCuerpo.appendChild(fila);
+      });
+    }
+    listaFondos.hidden = false;
+  };
+  const filaMedio = () => {
+    const tr = document.createElement('tr');
+    const opciones = ['<option value="">Seleccionar medio de pago</option>'].concat(((actual && actual.medios) || []).map((medio) => (
+      '<option value="' + escapar(medio) + '">' + escapar(medio) + '</option>'
+    ))).join('');
+    tr.innerHTML = `
+      <td><select name="medioPago">${opciones}</select></td>
+      <td><button type="button" class="colppy-origen">Seleccionar origen</button><input type="hidden" name="origenFondo"></td>
+      <td><input type="text" name="numeroMedio"></td>
+      <td><input type="date" name="fechaMedio"></td>
+      <td><input type="text" name="importeMedio" value="0,00"></td>
+      <td><button type="button" class="colppy-medio-quitar" aria-label="Quitar línea">×</button></td>
+    `;
+    tr.querySelector('[name="medioPago"]').addEventListener('change', () => {
+      const medio = tr.querySelector('[name="medioPago"]').value;
+      filaMedioActiva = tr;
+      tr.querySelector('[name="origenFondo"]').value = '';
+      tr.querySelector('.colppy-origen').textContent = 'Seleccionar origen';
+      habilitarListas(medio);
+      if (medio === 'Cheque de Tercero') {
+        tr.querySelector('[name="origenFondo"]').value = 'Valores a Depositar';
+        tr.querySelector('.colppy-origen').textContent = 'Valores a Depositar';
+      }
+      if (medio && medio !== 'Cheque de Tercero' && cuerpoMedios.querySelector('tr') === tr && numero(tr.querySelector('[name="importeMedio"]').value) === 0) {
+        tr.querySelector('[name="importeMedio"]').value = form.total.value || '0,00';
+        sumarPagado();
+      }
+      if (medio) abrirListaFondos(listaDeMedio(medio));
+      else cerrarListaFondos();
+    });
+    tr.querySelector('.colppy-origen').addEventListener('click', () => {
+      const medio = tr.querySelector('[name="medioPago"]').value;
+      filaMedioActiva = tr;
+      if (!medio) {
+        mostrarError('Primero elegí el medio de pago.');
+        return;
+      }
+      mostrarError('');
+      habilitarListas(medio);
+      abrirListaFondos(listaDeMedio(medio));
+    });
+    tr.querySelector('[name="importeMedio"]').addEventListener('input', sumarPagado);
+    tr.querySelector('.colppy-medio-quitar').addEventListener('click', () => {
+      if (filaMedioActiva === tr) filaMedioActiva = null;
+      tr.remove();
+      sumarPagado();
+    });
+    return tr;
+  };
+  const pintarMedios = () => {
+    if (!bloqueMedios || !cuerpoMedios) return;
+    const contado = form.tipoComprobante.value === '7';
+    bloqueMedios.hidden = !contado;
+    cerrarListaFondos();
+    filaMedioActiva = null;
+    cuerpoMedios.replaceChildren();
+    if (!contado) return;
+    form.estado.value = 'Pagada';
+    for (let i = 0; i < 3; i += 1) cuerpoMedios.appendChild(filaMedio());
+    habilitarListas('');
+    sumarPagado();
+  };
+  if (bloqueMedios) {
+    document.getElementById('colppy-medios-agregar').addEventListener('click', () => {
+      for (let i = 0; i < 3; i += 1) cuerpoMedios.appendChild(filaMedio());
+    });
+    bloqueMedios.querySelectorAll('[data-lista]').forEach((boton) => {
+      boton.addEventListener('click', () => {
+        if (boton.disabled) return;
+        abrirListaFondos(boton.dataset.lista);
+      });
+    });
+    document.getElementById('colppy-fondos-volver').addEventListener('click', cerrarListaFondos);
+    form.tipoComprobante.addEventListener('change', pintarMedios);
+  }
   form.idCondicionPago.addEventListener('change', () => {
     const elegida = ((actual && actual.condiciones) || []).find((item) => item.id === form.idCondicionPago.value);
     if (!elegida || !form.fechaFactura.value) return;
@@ -720,6 +1010,7 @@
           percepcionIva: numero(form.percepcionIva.value),
           percepcionIibb: numero(form.percepcionIibb.value),
           total: numero(form.total.value),
+          medios: form.tipoComprobante.value === '7' ? mediosDelForm() : [],
         }),
       });
       const datos = await res.json();
@@ -780,7 +1071,7 @@
     if (habiaMisma && !mantener) return null;
     const sub = document.createElement('tr');
     sub.className = 'gasto-sub';
-    sub.innerHTML = '<td colspan="21"><div class="gasto-subpanel"></div></td>';
+    sub.innerHTML = '<td colspan="22"><div class="gasto-subpanel"></div></td>';
     fila.after(sub);
     fila.classList.add('abierta');
     if (reducido()) sub.classList.add('abierto');

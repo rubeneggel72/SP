@@ -47,7 +47,8 @@ const { enviarDocumento, enviarTexto } = require('../lib/botWhatsappApi');
 const { guardarMensajeBot, telefonoDeUsuario } = require('../lib/botWhatsapp');
 const { registrarExpedicion } = require('../lib/expedicion');
 const { cotizacionOficial } = require('../lib/dolar');
-const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, agruparResumenPendiente, idsLineaPendiente } = require('../lib/pendienteEntrega');
+const { listarPendienteEntrega, filtrarPendiente, leerFiltrosColumna, valoresFiltroPendiente, agruparResumenPendiente, idsLineaPendiente, aplicarComprasPendientes, aplicarComprasAGrupos } = require('../lib/pendienteEntrega');
+const { aplicarEpcPendiente } = require('../lib/epc');
 const { generarPdfResumenPendiente } = require('../lib/pdfResumenPendiente');
 const { generarExcelPendiente } = require('../lib/excelPendiente');
 const { cobrosDeOrdenes } = require('../lib/clientesAdmin');
@@ -602,6 +603,7 @@ const ORDEN_PENDIENTE = {
   subtotal: (fila) => fila.subtotal,
   despachado: (fila) => fila.despachado,
   pendiente: (fila) => fila.pendiente,
+  epc: (fila) => fila.epc,
 };
 
 function compararPendiente(col, dir) {
@@ -621,6 +623,7 @@ router.get('/ventas/pendiente-entrega', requireAlgunaSeccion(['ventas', 'ordenes
   const dir = req.query.dir === 'asc' ? 'asc' : 'desc';
   const filtros = leerFiltrosColumna(req.query);
   const todas = await listarPendienteEntrega();
+  try { await aplicarEpcPendiente(todas); } catch (err) { todas.forEach((fila) => { fila.epc = 0; fila.epcOrdenes = []; }); }
   const valores = valoresFiltroPendiente(todas, q, filtros);
   let filas = filtrarPendiente(todas, q, filtros);
   filas.sort(compararPendiente(col, dir));
@@ -689,7 +692,10 @@ async function armarResumenPendiente(body) {
   const elegidos = new Set(ids);
   const filas = (await listarPendienteEntrega()).filter((fila) => elegidos.has(Number(fila.lineaId)));
   if (!filas.length) return { error: 'Esos renglones ya no tienen cantidad pendiente.' };
-  return generarPdfResumenPendiente({ grupos: agruparResumenPendiente(filas) });
+  try { await aplicarEpcPendiente(filas); } catch (err) { filas.forEach((fila) => { fila.epc = 0; fila.epcOrdenes = []; }); }
+  const grupos = agruparResumenPendiente(filas);
+  await aplicarComprasAGrupos(grupos);
+  return generarPdfResumenPendiente({ grupos });
 }
 
 router.post('/ventas/pendiente-entrega/resumen', requireAlgunaSeccion(['ventas', 'ordenesVenta']), asyncRoute(async (req, res) => {
@@ -727,6 +733,8 @@ router.post('/ventas/pendiente-entrega/excel', requireAlgunaSeccion(['ventas', '
       avisar(req, 'error', 'Esos renglones ya no tienen cantidad pendiente.');
       return res.redirect('/ventas/pendiente-entrega');
     }
+    await aplicarComprasPendientes(filas);
+    try { await aplicarEpcPendiente(filas); } catch (err) { filas.forEach((fila) => { fila.epc = 0; fila.epcOrdenes = []; }); }
     const armado = generarExcelPendiente(filas);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${armado.nombre}"`);

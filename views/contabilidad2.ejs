@@ -233,10 +233,10 @@
       cuerpoComp.innerHTML = '<tr><td colspan="9" class="vacio">No se pudieron leer los comprobantes.</td></tr>';
     }
   };
-  raiz.querySelectorAll('[data-activo]').forEach((boton) => {
+  raiz.querySelectorAll('.conta2-estados [data-activo]').forEach((boton) => {
     boton.addEventListener('click', () => {
       activo = boton.dataset.activo;
-      raiz.querySelectorAll('[data-activo]').forEach((item) => {
+      raiz.querySelectorAll('.conta2-estados [data-activo]').forEach((item) => {
         const on = item === boton;
         item.classList.toggle('primario', on);
         item.classList.toggle('boton', !on);

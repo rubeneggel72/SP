@@ -58,6 +58,13 @@ const ordenCompraSchema = new mongoose.Schema(
       }, { _id: false })],
       default: [],
     },
+    lineasEpc: {
+      type: [new mongoose.Schema({
+        lineaId: { type: Number, required: true },
+        cantidad: { type: Number, default: 0 },
+      }, { _id: false })],
+      default: [],
+    },
   },
   { collection: 'Ordenes de compra', timestamps: true }
 );

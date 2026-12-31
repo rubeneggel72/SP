@@ -50,6 +50,29 @@ function notaLinea(grupo, item) {
   return detalle;
 }
 
+function textoCompra(etiqueta, dato) {
+  const cantidad = formatCantidad(dato && dato.cantidad);
+  const ordenes = (dato && dato.ordenes || []).map((orden) => {
+    const fecha = orden.fecha ? formatDia(orden.fecha) : '';
+    return fecha ? `${orden.numero || '—'} ${fecha}` : (orden.numero || '—');
+  }).filter(Boolean);
+  return `${etiqueta}: ${cantidad || '0'}${ordenes.length ? ` · ${ordenes.join(', ')}` : ''}`;
+}
+
+function textoEpc(grupo) {
+  const cantidad = formatCantidad(grupo.epc) || '0';
+  const ordenes = (grupo.epcOrdenes || []).map((orden) => orden.numero).filter(Boolean);
+  return `Listo en el proveedor (EPC): ${cantidad}${ordenes.length ? ` · ${ordenes.join(', ')}` : ''}`;
+}
+
+function textosCompra(grupo) {
+  return [
+    textoEpc(grupo),
+    textoCompra('Comprado sin recibir', grupo.compradoSinRecibir),
+    textoCompra('En trámite de compras', grupo.tramiteCompras),
+  ];
+}
+
 function textoDetalle(grupo, item) {
   const partes = [item.numero || '—', item.cliente || '—'];
   if (item.titulo) partes.push(item.titulo);
@@ -198,11 +221,13 @@ function generar(datos, logo) {
       const nombre = grupo.producto || '—';
       doc.font(FUENTE_NEGRITA).fontSize(9);
       const nombreAlto = doc.heightOfString(nombre, { width: desc.w - PAD * 2 });
+      const compras = textosCompra(grupo);
+      doc.font(FUENTE).fontSize(8);
+      const altosCompra = compras.map((texto) => Math.max(12, doc.heightOfString(texto, { width: desc.w - PAD * 2 }) + 2));
       const detalles = grupo.detalles || [];
       const textos = detalles.map((item) => textoDetalle(grupo, item));
-      doc.font(FUENTE).fontSize(8);
       const altosDetalle = textos.map((texto) => Math.max(12, doc.heightOfString(texto, { width: desc.w - PAD * 2 - 10 }) + 4));
-      const altoGrupo = nombreAlto + 8 + altosDetalle.reduce((suma, alto) => suma + alto, 0);
+      const altoGrupo = nombreAlto + 8 + altosCompra.reduce((suma, alto) => suma + alto, 0) + altosDetalle.reduce((suma, alto) => suma + alto, 0);
       asegurarLinea(Math.min(Math.max(altoGrupo, 18) + 8, pieTabla - MARGEN - 36));
       if (!primeraLinea) {
         doc.moveTo(MARGEN, y).lineTo(derecha, y).strokeColor(LINEA).lineWidth(0.35).stroke();
@@ -214,6 +239,12 @@ function generar(datos, logo) {
       doc.text(nombre, desc.x + PAD, y, { width: desc.w - PAD * 2 });
       pintarCantidades(grupo, inicio, true);
       y = inicio + nombreAlto + 4;
+      compras.forEach((texto, indice) => {
+        doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+        doc.text(texto, desc.x + PAD, y, { width: desc.w - PAD * 2 });
+        y += altosCompra[indice];
+      });
+      y += 2;
       textos.forEach((texto, indice) => {
         const item = detalles[indice];
         const altoFila = altosDetalle[indice];
@@ -227,6 +258,12 @@ function generar(datos, logo) {
           doc.font(FUENTE_NEGRITA).fontSize(9).fillColor(TINTA);
           doc.text(nombre, desc.x + PAD, y, { width: desc.w - PAD * 2 });
           y += nombreAlto + 4;
+          compras.forEach((textoCompraFila, indiceCompra) => {
+            doc.font(FUENTE).fontSize(8).fillColor(TINTA);
+            doc.text(textoCompraFila, desc.x + PAD, y, { width: desc.w - PAD * 2 });
+            y += altosCompra[indiceCompra];
+          });
+          y += 2;
         }
         doc.font(FUENTE).fontSize(8).fillColor(SUAVE);
         doc.text(texto, desc.x + PAD + 10, y, { width: desc.w - PAD * 2 - 10 });

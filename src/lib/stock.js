@@ -1640,7 +1640,7 @@ async function usosDelProducto(producto) {
       .select('numero cliente fecha moneda lineas.productoId lineas.precio lineas.tipo')
       .lean(),
     OrdenCompra.find({ estado: { $ne: 'cancel' }, 'lineas.productoId': id })
-      .select('numero proveedor plazo confirmacion moneda lineas.productoId lineas.precio lineas.tipo')
+      .select('numero proveedor plazo confirmacion moneda lineas.productoId lineas.precio lineas.cantidad lineas.tipo')
       .lean(),
     OrdenManufactura.find({ $or: condiciones })
       .select('referencia cliente fechaVenta fechaCreacion cantidad')
@@ -1667,6 +1667,7 @@ async function usosDelProducto(producto) {
         numero: orden.numero || '',
         proveedor: orden.proveedor || '',
         fecha: diaTexto(cuando),
+        cantidad: Number(linea.cantidad) || 0,
         precio: Number(linea.precio) || 0,
         moneda: orden.moneda || '',
         orden: tiempoDe(cuando),

@@ -39,6 +39,7 @@ const {
   etiquetaEstado,
 } = require('../lib/stock');
 const { formatPrecio } = require('../lib/format');
+const { cotizacionOficial } = require('../lib/dolar');
 const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const { etiquetaProducto } = require('../lib/etiquetaProducto');
 const { generarPdfStockLista } = require('../lib/pdfStockLista');
@@ -348,11 +349,20 @@ router.get('/stock/productos', verProducto, asyncRoute(async (req, res) => {
   });
 }));
 
+function compraEnPesos(usos) {
+  const compras = (usos && usos.compras) || [];
+  const fila = compras.find((item) => Number(item.precio) > 0) || null;
+  if (!fila) return false;
+  const moneda = String(fila.moneda || 'ARS').trim().toUpperCase();
+  return moneda === 'ARS' || moneda === 'AR$' || moneda === '$AR';
+}
+
 async function formularioProducto(res, producto, volver) {
   const opciones = await opcionesProducto();
-  const [listas, usos] = await Promise.all([
+  const [listas, usos, dolar] = await Promise.all([
     producto ? leerListasMaterial(producto) : [],
     producto ? usosDelProducto(producto) : null,
+    producto ? cotizacionOficial() : null,
   ]);
   res.render('stock-producto', {
     title: producto ? 'Editar producto' : 'Crear producto',
@@ -363,6 +373,8 @@ async function formularioProducto(res, producto, volver) {
     categorias: opciones.categorias,
     unidades: opciones.unidades,
     formatPrecio,
+    compraPesos: compraEnPesos(usos),
+    dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     volver: volverListaProductos(volver),
   });
 }

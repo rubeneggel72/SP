@@ -30,17 +30,18 @@ function filtroDe(clase, q, usuarioId) {
 }
 
 function filtroGastos(q) {
-  const partes = [{
-    tipo: 'factura',
-    clase: { $ne: 'reciboadelanto' },
-    $or: [
-      { clase: { $ne: 'viaticos' } },
-      { numero: { $nin: [null, ''] } },
-      { cuit: { $nin: [null, ''] } },
-    ],
-  }];
+  const partes = [{ tipo: 'factura' }];
   terminosBusqueda(q).forEach((termino) => partes.push({ texto: termRegex(termino) }));
   return { $and: partes };
+}
+
+function seCargaEnColppy(doc) {
+  return Boolean(doc && doc._id && !doc.colppyId && doc.clase !== 'reciboadelanto');
+}
+
+function esPorCargar(fila) {
+  if (seCargaEnColppy(fila)) return true;
+  return Boolean(fila && (fila.arcaId || fila.arcaUrl) && !fila._id);
 }
 
 function esAdelanto(doc) {
@@ -142,7 +143,9 @@ function importesGasto(doc) {
     iva21: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 21),
     iva27: importeIvaAlicuota({ ...doc, neto: precioNeto, alicuotaIva: alicuota, iva }, 27),
     tipoVista: (doc && doc.tipoComprobante) || (doc && doc.tipoFactura ? `Factura ${doc.tipoFactura}` : ''),
-    sumaNetoReal: doc && doc.clase !== 'recuperoiva',
+    claseVista: etiquetaClase(doc && doc.clase),
+    razonSocial: (doc && doc.razonSocial) || ((doc && doc.clase === 'reciboadelanto' && doc.usuario) ? doc.usuario : ''),
+    sumaNetoReal: doc && doc.clase !== 'recuperoiva' && doc.clase !== 'reciboadelanto',
   };
 }
 
@@ -171,6 +174,7 @@ const COLUMNAS_GASTOS = [
   ['cppy', 'COLPPY', false],
   ['fecha', 'Fecha Factura', false],
   ['tipo', 'Tipo', false],
+  ['clase', 'Clase', false],
   ['comprobante', 'Comprobante', false],
   ['cuit', 'CUIT/DNI', false],
   ['razon', 'Razón Social', false],
@@ -264,6 +268,7 @@ function valorGasto(fila, col) {
   if (col === 'cppy') return fila.colppyId ? 'Verde' : 'Roja';
   if (col === 'fecha') return fila.fechaFactura || '—';
   if (col === 'tipo') return fila.tipoVista || '—';
+  if (col === 'clase') return fila.claseVista || '—';
   if (col === 'comprobante') return fila.numero || '—';
   if (col === 'cuit') return fila.cuit || '—';
   if (col === 'razon') return fila.razonSocial || '—';
@@ -343,6 +348,7 @@ function filaColppy(doc) {
     fechaFactura: doc.fecha || '',
     fechaIso: fechaIso(doc.fecha),
     tipoVista: doc.tipoComprobante || '',
+    claseVista: '',
     numero: doc.comprobante || '',
     cuit: cuitVista(doc.cuit),
     razonSocial: doc.razonSocial || '',
@@ -389,6 +395,7 @@ function filaArca(doc, url) {
     fechaFactura: doc.fecha || '',
     fechaIso: fechaIso(doc.fecha),
     tipoVista: doc.tipoComprobante || '',
+    claseVista: '',
     numero: doc.comprobante || '',
     cuit: cuitVista(doc.cuit),
     razonSocial: doc.razonSocial || '',
@@ -606,7 +613,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     if (luces.includes('arca') && !(fila.arcaId || fila.arcaUrl)) return false;
     if (luces.includes('spnk') && !fila._id) return false;
     if (luces.includes('cppy') && !fila.colppyId) return false;
-    if (porCargar && !(fila._id && !fila.colppyId)) return false;
+    if (porCargar && !esPorCargar(fila)) return false;
     if (empresas.length && !empresas.includes(fila.empresa)) return false;
     if (!terminos.length) return true;
     const texto = fold([
@@ -615,6 +622,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
       String(fila.cuit || '').replace(/\D/g, ''),
       fila.numero,
       fila.razonSocial,
+      fila.claseVista,
       nombreEmpresa(fila.empresa),
     ].join(' '));
     return coincideBusqueda(texto, terminos);
@@ -635,6 +643,11 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
   });
   filtradas = filtradas.filter((fila) => COLUMNAS_GASTOS.every(([clave]) => !filtros[clave] || fold(valorGasto(fila, clave)) === fold(filtros[clave])));
   filtradas.sort((a, b) => {
+    if (porCargar) {
+      const pa = a._id ? 0 : 1;
+      const pb = b._id ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+    }
     const va = valorGasto(a, col);
     const vb = valorGasto(b, col);
     const cmp = col === 'fecha'
@@ -657,7 +670,7 @@ router.get('/administracion/gastos', requireSeccion('administracion'), asyncRout
     title: 'Facturas',
     seccion: 'gastos',
     titulo: 'Facturas',
-    ayuda: `${total} ${total === 1 ? 'registro' : 'registros'}${q ? ` para «${q}»` : ''}. Entran las facturas de Sputnik, los comprobantes recibidos de ARCA y las facturas de compra de Colppy. El neto real suma las facturas de Sputnik.`,
+    ayuda: `${total} ${total === 1 ? 'registro' : 'registros'}${q ? ` para «${q}»` : ''}. Entran las facturas de Sputnik, incluidos viáticos, recupero IVA y recibos de adelanto, los comprobantes recibidos de ARCA y las facturas de compra de Colppy. La columna Clase dice de qué apartado es cada documento de Sputnik. El neto real suma las facturas de Sputnik, salvo recupero IVA y recibo adelanto.`,
     totalTodo: textoTotal(sumaNetoReal(filtradas)),
     totalEtiqueta: 'Neto real',
     ruta: '/administracion/gastos',

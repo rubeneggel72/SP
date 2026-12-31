@@ -30,7 +30,7 @@
     <table class="datos orden-vivo pendiente-entrega">
       <thead>
         <tr>
-          <% const columnas = [['numero', 'Nº orden'], ['cliente', 'Cliente'], ['fecha', 'Fecha de venta'], ['entrega', 'Fecha de entrega'], ['producto', 'Producto'], ['cantidad', 'Cant'], ['precio', 'Precio u. USD'], ['descuento', 'Descuento %'], ['precio1', 'Precio 1 USD'], ['subtotal', 'Subtotal'], ['despachado', 'Despachado'], ['pendiente', 'Pendiente']]; %>
+          <% const columnas = [['numero', 'Nº orden'], ['cliente', 'Cliente'], ['fecha', 'Fecha de venta'], ['entrega', 'Fecha de entrega'], ['producto', 'Producto'], ['cantidad', 'Cant'], ['precio', 'Precio u. USD'], ['descuento', 'Descuento %'], ['precio1', 'Precio 1 USD'], ['subtotal', 'Subtotal'], ['despachado', 'Despachado'], ['pendiente', 'Pendiente'], ['epc', 'EPC']]; %>
           <th class="ordenable<%= col === 'numero' ? ' activa' : '' %><%= filtros.numero ? ' filtrada' : '' %>">
             <button type="button" class="abrir-filtro" data-col="numero" aria-haspopup="true" aria-expanded="false">
               Nº orden<i><%= col === 'numero' ? (dir === 'desc' ? '↓' : '↑') : '' %></i>
@@ -40,7 +40,7 @@
             <input type="checkbox" id="marcar-pendiente" aria-label="Marcar los renglones de esta página">
           </th>
           <% columnas.slice(1).forEach(function (item) { %>
-            <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente'].includes(item[0]) ? ' num' : '' %><%= item[0] === 'fecha' || item[0] === 'entrega' ? ' fecha' : '' %><%= col === item[0] ? ' activa' : '' %><%= filtros[item[0]] ? ' filtrada' : '' %>">
+            <th class="ordenable<%= ['cantidad', 'precio', 'descuento', 'precio1', 'subtotal', 'despachado', 'pendiente', 'epc'].includes(item[0]) ? ' num' : '' %><%= item[0] === 'fecha' || item[0] === 'entrega' ? ' fecha' : '' %><%= col === item[0] ? ' activa' : '' %><%= filtros[item[0]] ? ' filtrada' : '' %>"<% if (item[0] === 'epc') { %> title="Cantidad que el proveedor tiene lista para entregar"<% } %>>
               <button type="button" class="abrir-filtro" data-col="<%= item[0] %>" aria-haspopup="true" aria-expanded="false">
                 <%= item[1] %><i><%= col === item[0] ? (dir === 'desc' ? '↓' : '↑') : '' %></i>
               </button>
@@ -50,7 +50,7 @@
       </thead>
       <tbody>
         <% if (!filas.length) { %>
-          <tr><td colspan="13" class="vacio"><%= hayFiltro ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
+          <tr><td colspan="14" class="vacio"><%= hayFiltro ? 'Ningún renglón coincide con la búsqueda.' : 'No hay cantidades pendientes de entrega.' %></td></tr>
         <% } %>
         <% filas.forEach(function (fila, i) { %>
           <tr class="abre <%= i % 2 ? 'banda' : '' %>" tabindex="0" data-href="/ventas/<%= fila.ordenId %>">
@@ -69,6 +69,7 @@
             <td class="num"><%= formatPrecio(fila.subtotal) %></td>
             <td class="num"><%= formatCantidad(fila.despachado) %></td>
             <td class="num"><%= formatCantidad(fila.pendiente) %></td>
+            <td class="num" title="<%= (fila.epcOrdenes || []).map(function (orden) { return orden.numero; }).filter(Boolean).join(', ') || 'Cantidad que el proveedor tiene lista para entregar' %>"><%= formatCantidad(fila.epc) %></td>
           </tr>
         <% }) %>
       </tbody>

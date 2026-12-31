@@ -934,6 +934,10 @@ async function guardarOrden(id, body) {
     { odooId: id },
     { $set: local }
   );
+  if (body.epc != null) {
+    const { guardarEpcOrden } = require('./epc');
+    await guardarEpcOrden(id, body);
+  }
 }
 
 async function buscarProveedoresPorTerminos(terminos) {

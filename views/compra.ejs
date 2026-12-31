@@ -169,7 +169,7 @@
       const divisorCompra = monedaCompra === 'ARS' && cambioCompra > 0 ? cambioCompra : 1;
       const unoCompra = Math.round((sumaUno / divisorCompra) * 100) / 100;
       const dosCompra = orden.via2 ? Math.round((sumaDos / divisorCompra) * 100) / 100 : 0;
-      const colsCompra = 10 + (orden.sinIva ? 0 : 1) + (orden.via2 ? 3 : 0);
+      const colsCompra = 11 + (orden.sinIva ? 0 : 1) + (orden.via2 ? 3 : 0);
     %>
     <label>Neto
       <input type="text" id="campo-neto" value="<%= formatPrecio(sumaNeto) %>" readonly>
@@ -219,6 +219,7 @@
           <th>Notas</th>
           <th class="num">Cantidad</th>
           <th class="num">Recibida</th>
+          <th class="num" title="Cantidad que el proveedor tiene lista para entregar">EPC</th>
           <th class="num">Facturada</th>
           <th class="num">P.Unitario</th>
           <th class="num col-iva">IVA</th>
@@ -241,6 +242,7 @@
                 <input type="hidden" name="cantidad" value="">
                 <input type="hidden" name="precio" value="">
                 <input type="hidden" name="unoPorc" value="100">
+                <input type="hidden" name="epc" value="">
                 <input type="hidden" name="notas" value="<%= linea.notas %>">
                 <input class="linea-nota" type="text" name="detalle" value="<%= linea.detalle %>" <%= orden.editable ? '' : 'readonly' %>>
               </td>
@@ -273,6 +275,7 @@
               <td><input type="text" name="notas" value="<%= linea.notas %>" <%= orden.editable ? '' : 'readonly' %>></td>
               <td class="num"><input class="linea-num linea-cant" type="text" inputmode="decimal" name="cantidad" value="<%= linea.cantidadTexto %>" <%= orden.editable ? '' : 'readonly' %>></td>
               <td class="num"><%= formatCantidad(linea.recibida) %></td>
+              <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="epc" value="<%= formatCantidad(linea.epc || 0) %>" aria-label="EPC de <%= linea.producto || 'producto' %>" <%= orden.puedeEpc ? '' : 'readonly' %>></td>
               <td class="num"><%= formatCantidad(linea.facturada) %></td>
               <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="precio" value="<%= linea.precioTexto %>" <%= !orden.editable || linea.precioBloqueado ? 'readonly' : '' %>></td>
               <td class="num col-iva">
@@ -306,6 +309,8 @@
             <td class="col-espec"></td>
             <td colspan="2"></td>
             <td class="num"><input class="linea-num" type="text" inputmode="decimal" name="nuevaCantidad" value="1"></td>
+            <td></td>
+            <td></td>
             <td></td>
             <td></td>
             <td class="num"><input class="linea-num linea-precio" type="text" inputmode="decimal" name="nuevoPrecio" placeholder="0"></td>
@@ -349,6 +354,8 @@
 
   <% if (orden.editable) { %>
     <button class="primario" type="submit">Guardar</button>
+  <% } else if (orden.puedeEpc) { %>
+    <button class="primario" type="submit" formaction="/compras/<%= orden.id %>/epc">Guardar EPC</button>
   <% } %>
 </form>
 <%
@@ -565,7 +572,7 @@
     const conIva = !(sinIva && sinIva.checked);
     tablaVia.classList.toggle('mostrar-iva', conIva);
     if (ivaCaja) ivaCaja.hidden = !conIva;
-    let columnas = 10 + (conIva ? 1 : 0) + (via2 && via2.checked ? 3 : 0);
+    let columnas = 11 + (conIva ? 1 : 0) + (via2 && via2.checked ? 3 : 0);
     tablaVia.querySelectorAll('[data-colspan-compra]').forEach((celda) => {
       celda.colSpan = columnas;
     });

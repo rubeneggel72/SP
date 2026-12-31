@@ -7,6 +7,7 @@ const { terminarActualizacion } = require('../lib/actualizar');
 const { pageNum, paginar } = require('../lib/paginacion');
 const { terminosBusqueda, fold, termRegex, coincideBusqueda } = require('../lib/texto');
 const { leerCompras, sincronizarCompras, asegurarComprasAlDia, olvidarCompras, asegurarAvatar, leerOrden, guardarOrden, accionOrden, subirFactura, crearPedido, buscarProveedores, buscarProductos, asignarMaterialesAOrden } = require('../lib/compras');
+const { aplicarEpcCompras, aplicarEpcOrden, guardarEpcOrden, guardarEpcLista } = require('../lib/epc');
 const { volverConDestino, renderElegirProductos } = require('../lib/elegirProductos');
 const { listarMaterialesCompra, componentesSeleccionados, crearEntregasAlmacen, aprobarEntregaAlmacen, listarEntregasAlmacen } = require('../lib/materialesCompra');
 const { listarOrdenesDeposito, aprobarOrdenDeposito } = require('../lib/produccionDeposito');
@@ -79,6 +80,7 @@ const ORDEN = {
   destino: (compra) => compra.destino,
   of: (compra) => compra.of,
   porc: (compra) => compra.porcOrden,
+  epc: (compra) => compra.epcTexto || '',
 };
 const NUMERICAS = new Set(['confirmacion', 'llegada', 'total', 'porc', 'facturas']);
 
@@ -143,6 +145,7 @@ router.get('/compras', requireAlgunaSeccion(['compras', 'administracion']), asyn
   }
   const terminos = terminosBusqueda(q);
   let lista = compras.filter((compra) => coincideBusqueda(compra.texto, terminos));
+  try { await aplicarEpcCompras(lista); } catch (err) { /* La columna EPC queda vacía si no se pueden leer las cantidades guardadas. */ }
   const total = lista.length;
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pagina = Math.min(pageNum(req.query.page), paginas);
@@ -168,6 +171,7 @@ router.get('/compras', requireAlgunaSeccion(['compras', 'administracion']), asyn
     seccion: desde === 'administracion' ? 'compras-admin' : 'compras',
     desde,
     consulta: consultaCompras(req.session.user) || desde === 'administracion',
+    puedeEpc: veSeccion(req.session.user, 'compras') && !(consultaCompras(req.session.user) || desde === 'administracion'),
     compras: lista,
     q,
     col,
@@ -506,6 +510,7 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion', 'ad
     });
   }
   if (!orden) return res.status(404).render('error', { title: 'No encontrado', mensaje: 'La orden no existe.' });
+  try { await aplicarEpcOrden(orden); } catch (err) { /* La columna EPC queda vacía si no se pueden leer las cantidades guardadas. */ }
   const desdeTercerizacion = req.query.desde === 'tercerizacion';
   const desdeAdministracion = desdeCompras(req) === 'administracion';
   if (!veSeccion(req.session.user, 'compras') || desdeAdministracion) {
@@ -535,6 +540,7 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion', 'ad
   const puedeAsignar = orden.estado === 'purchase' && !desdeAdministracion && veSeccion(req.session.user, 'compras') && puedeAsignarRemito(req.session.user, { tipo: 'remito', clase: 'proveedor' });
   const remitosLibres = puedeAsignar ? await listarRemitosParaAsignar('proveedor') : [];
   const dolar = await cotizacionOficial();
+  orden.puedeEpc = veSeccion(req.session.user, 'compras') && !desdeAdministracion;
   res.render('compra', {
     title: orden.numero || 'Orden de compra',
     seccion: desdeTercerizacion ? 'produccion' : (desdeAdministracion ? 'compras-admin' : 'compras'),
@@ -550,6 +556,30 @@ router.get('/compras/:id', requireAlgunaSeccion(['compras', 'tercerizacion', 'ad
     dolarVenta: dolar && dolar.venta != null ? Number(dolar.venta) : null,
     claseCuerpo: 'con-actividad',
   });
+}));
+
+router.post('/compras/epc', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const volver = String(req.body.volver || '/compras');
+  const destino = volver.startsWith('/compras') ? volver : '/compras';
+  try {
+    await guardarEpcLista(req.body || {});
+    avisar(req, 'ok', 'Se guardaron las cantidades EPC.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudieron guardar las cantidades EPC.'));
+  }
+  return res.redirect(destino);
+}));
+
+router.post('/compras/:id/epc', requireSeccion('compras'), asyncRoute(async (req, res) => {
+  const id = idCompra(req.params.id);
+  if (!id) return res.redirect('/compras');
+  try {
+    await guardarEpcOrden(id, req.body || {});
+    avisar(req, 'ok', 'Se guardaron las cantidades EPC.');
+  } catch (err) {
+    avisar(req, 'error', mensajeError(err, 'No se pudieron guardar las cantidades EPC.'));
+  }
+  return res.redirect(`/compras/${id}`);
 }));
 
 router.post('/compras/:id/guardar', requireSeccion('compras'), asyncRoute(async (req, res) => {
